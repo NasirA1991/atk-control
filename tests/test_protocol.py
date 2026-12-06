@@ -69,6 +69,51 @@ class DpiTests(unittest.TestCase):
         self.assertIn(10050, options)
 
 
+class SnapDpiTests(unittest.TestCase):
+    ULTRA = protocol.dpi_values(10, 42000, "ultra")
+    STEP50 = protocol.dpi_values(50, 42000, "step50")
+
+    def test_arrow_up_above_10k_reaches_the_next_value(self) -> None:
+        # Spin step is 10 on ultra sensors, but the grid is 50 above 10,000.
+        self.assertEqual(protocol.snap_dpi(12010, 12000, self.ULTRA, 10), 12050)
+        self.assertEqual(protocol.snap_dpi(10010, 10000, self.ULTRA, 10), 10050)
+
+    def test_arrow_down_above_10k_reaches_the_previous_value(self) -> None:
+        self.assertEqual(protocol.snap_dpi(12040, 12050, self.ULTRA, 10), 12000)
+        self.assertEqual(protocol.snap_dpi(10040, 10050, self.ULTRA, 10), 10000)
+
+    def test_arrow_above_30k_on_step50_sensor(self) -> None:
+        # Step 50, but the grid is 100 above 30,000.
+        self.assertEqual(protocol.snap_dpi(30050, 30000, self.STEP50, 50), 30100)
+        self.assertEqual(protocol.snap_dpi(30050, 30100, self.STEP50, 50), 30000)
+
+    def test_typed_value_goes_to_nearest(self) -> None:
+        self.assertEqual(protocol.snap_dpi(12301, 800, self.ULTRA, 10), 12300)
+        self.assertEqual(protocol.snap_dpi(12340, None, self.ULTRA, 10), 12350)
+
+    def test_on_grid_values_are_unchanged(self) -> None:
+        self.assertEqual(protocol.snap_dpi(1610, 1600, self.ULTRA, 10), 1610)
+        self.assertEqual(protocol.snap_dpi(12050, 12000, self.ULTRA, 10), 12050)
+
+    def test_ends_of_the_range(self) -> None:
+        self.assertEqual(protocol.snap_dpi(42010, 42000, self.ULTRA, 10), 42000)
+        self.assertEqual(protocol.snap_dpi(0, 10, self.ULTRA, 10), 10)
+
+    def test_every_arrow_press_lands_on_the_grid(self) -> None:
+        for options, step in ((self.ULTRA, 10), (self.STEP50, 50)):
+            value = options[0]
+            while value < options[-1]:
+                nxt = protocol.snap_dpi(value + step, value, options, step)
+                self.assertIn(nxt, options)
+                self.assertGreater(nxt, value)
+                value = nxt
+            while value > options[0]:
+                nxt = protocol.snap_dpi(value - step, value, options, step)
+                self.assertIn(nxt, options)
+                self.assertLess(nxt, value)
+                value = nxt
+
+
 class ColourTests(unittest.TestCase):
     def test_rgb_roundtrip(self) -> None:
         packed = protocol.pack_rgb("#ff6b3d")

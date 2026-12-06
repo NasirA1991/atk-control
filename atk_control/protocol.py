@@ -383,6 +383,25 @@ def clamp_dpi(value: int, options: list[int]) -> int:
     return min(options, key=lambda item: abs(item - value))
 
 
+def snap_dpi(value: int, previous: int | None, options: list[int], step: int) -> int:
+    """Snap a spin-button value onto the sensor's DPI grid.
+
+    The grid is finer below 10,000 than above it, but a spin button has one
+    step size.  A change of at most ``step`` from ``previous`` is an arrow
+    press or scroll, so it moves to the next selectable value in that
+    direction; anything larger (typed input) goes to the nearest value.
+    """
+    if not options or value in options:
+        return value
+    if previous is not None and 0 < abs(value - previous) <= step:
+        if value > previous:
+            above = [item for item in options if item >= value]
+            return above[0] if above else options[-1]
+        below = [item for item in options if item <= value]
+        return below[-1] if below else options[0]
+    return clamp_dpi(value, options)
+
+
 def pack_rgb(color: str) -> bytes | None:
     text = color.strip().lstrip("#")
     if len(text) != 6:

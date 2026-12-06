@@ -29,7 +29,7 @@ from .controller import (  # noqa: E402
     BUTTON_ACTIONS,
     removes_last_left_click,
 )
-from .protocol import clamp_dpi  # noqa: E402
+from .protocol import clamp_dpi, snap_dpi  # noqa: E402
 from .state import MouseState  # noqa: E402
 from .view_state import state_signature  # noqa: E402
 
@@ -443,6 +443,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._loading = False
         self._angle_timer = 0
         self._dpi_timers: dict[tuple[int, str], int] = {}
+        self._dpi_last: dict[tuple[int, str], int] = {}
         self._color_timers: dict[int, int] = {}
         self._tray_style = config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE)
         self._button_action_keys = BUTTON_ACTION_ORDER + ("custom",)
@@ -1588,6 +1589,19 @@ class MainWindow(Adw.ApplicationWindow):
         if self._loading:
             return
         key = (index, axis)
+        # Keep the spin on the sensor's grid.  Above 10,000 DPI the selectable
+        # values are 50 or 100 apart, so a raw arrow step could show a value
+        # that _send_dpi() would then round to something else.
+        value = int(round(spin.get_value()))
+        step = int(spin.get_adjustment().get_step_increment()) or 1
+        snapped = snap_dpi(value, self._dpi_last.get(key), self._caps().dpi_options, step)
+        if snapped != value:
+            self._loading = True
+            try:
+                spin.set_value(snapped)
+            finally:
+                self._loading = False
+        self._dpi_last[key] = snapped
         timer = self._dpi_timers.get(key)
         if timer:
             GLib.source_remove(timer)
@@ -2093,6 +2107,8 @@ class MainWindow(Adw.ApplicationWindow):
                 if not spin.has_focus() and int(spin.get_value()) != value:
                     spin.set_value(value)
                 spin.set_sensitive(writable)
+            self._dpi_last[(index, "x")] = int(row["x"].get_value())
+            self._dpi_last[(index, "y")] = int(row["y"].get_value())
             if writable and caps.stage_colors and state.supports_stage_colors:
                 color = state.stage_colors[index] if index < len(state.stage_colors) else "#ff6b3d"
                 current = row["color"].get_rgba()
