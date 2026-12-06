@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.6 — 2026-12-06
 
 - **Stage add/remove no longer rewrites polling.** `add-stage` and
   `remove-stage` write only the stage-count and active-stage pairs instead of
@@ -42,6 +42,8 @@
   installation guides use the `atk-control-X.Y.Z` placeholder, and
   `scripts/check_docs.py` checks that placeholder instead of requiring the
   checkout's version in a filename.
+- **README rewrite.** The project page now leads with a screenshot, supported
+  hardware and install, with protocol detail moved into the guides.
 - Promoted the **ATK A9 Ultimate** to verified after its owner confirmed
   settings writes, read-back and reconnect persistence on both the cable and
   the 8K dongle. Lift-off code `6` remains unmapped and the model records that
@@ -49,9 +51,6 @@
 - Clarified that **Verified** means owner-confirmed on the exact model with
   recorded evidence and caveats; it no longer implies every advertised control
   was scripted.
-
-## 0.9.6 — 2026-11-15
-
 - **Installer permission fixes.** `install.sh --udev-only` installs only the
   host rule in `/etc/udev/rules.d`, and the installer now checks Python/GTK
   dependencies with distro-specific commands before copying anything.

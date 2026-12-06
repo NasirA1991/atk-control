@@ -83,9 +83,9 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
-    <release version="0.9.6" date="2026-11-15">
+    <release version="0.9.6" date="2026-12-06">
       <description>
-        <p>Installer and permission hardening. The install script checks distro dependencies before copying, can install only the host udev rule, and refuses to overwrite package-owned files. The uninstaller mirrors every install mode. Discovery now distinguishes a permission block from a missing mouse, and the app offers a one-prompt fix on native installs or copyable commands in Flatpak.</p>
+        <p>Installer and permission hardening, with the one-line installer installing published releases again. Adds experimental support for the ATK A9 Plus 3.0 and ATK F1 V3 Ultimate+, and recognises the VXE Dragonfly R2 read-only. Fixes the debug HID dump polluting stdout, DPI spin values falling off the sensor grid, accidental loss of the last Left click, and stage add/remove rewriting polling. The README is rewritten for new users.</p>
       </description>
     </release>
     <release version="0.9.5" date="2026-11-14">
