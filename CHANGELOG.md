@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Left-click lockout guard.** Remapping the last button that has Left click
+  is refused unless confirmed: the GUI shows a confirmation dialog and
+  `atkctl button` needs `--force`.
+- **DPI spin buttons stay on the sensor grid.** Above 10,000 DPI (ultra
+  sensors) and 30,000 DPI (step-50 sensors) an arrow press now moves to the
+  next selectable value. Before, the spin could show a value such as 12,010
+  while 12,000 was written.
+- **Stage add/remove no longer rewrites polling.** `add-stage` and
+  `remove-stage` write only the stage-count and active-stage pairs instead of
+  the whole system row, so a polling change made in between is not reverted.
+- **`--debug` keeps stdout clean.** The raw HID dump now goes to the debug log
+  on stderr, so `atkctl --debug --json …` stays parseable.
+- Removed a CI log archive that had been committed under `.cache/` and was
+  included in release tarballs.
 - Promoted the **ATK A9 Ultimate** to verified after its owner confirmed
   settings writes, read-back and reconnect persistence on both the cable and
   the 8K dongle. Lift-off code `6` remains unmapped and the model records that
