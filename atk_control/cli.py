@@ -361,6 +361,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("button", help="remap a physical button (1-6)")
     p.add_argument("index", type=int, help="button number from `atkctl status --json`/UI")
     p.add_argument("action", choices=list(BUTTON_ACTION_ORDER))
+    p.add_argument(
+        "--force", action="store_true",
+        help="allow a change that leaves no button on Left click",
+    )
 
     sub.add_parser("buttons-reset", help="restore default mouse button assignments")
 
@@ -501,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
             mode = int(args.mode) if args.mode.isdigit() else values[args.mode]
             return _set_and_print("Sensor mode", _sensor_mode_label(controller.set_sensor_mode(mode)))
         if args.command == "button":
-            label = controller.set_button_action(args.index - 1, args.action)
+            label = controller.set_button_action(args.index - 1, args.action, force=args.force)
             return _set_and_print("Button", label)
         if args.command == "buttons-reset":
             controller.reset_buttons()

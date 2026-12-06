@@ -113,6 +113,35 @@ def pack_button_record(key_class: int, value1: int, value2: int) -> bytes:
                   (0x55 - total) & 0xFF))
 
 
+class LeftClickLockout(ProtocolError):
+    """The requested remap would leave no button on Left click."""
+
+
+def removes_last_left_click(buttons, index: int, action: str) -> bool:
+    """True when mapping ``index`` to ``action`` drops the only Left click.
+
+    Only a change away from Left click on the last button that has it counts.
+    A mouse whose current map already has no Left click (a macro on button 1,
+    say) is not blocked from other edits.
+    """
+    if action == "left" or not 0 <= index < len(buttons):
+        return False
+    if buttons[index].action_id != "left":
+        return False
+    return not any(
+        button.action_id == "left"
+        for other, button in enumerate(buttons)
+        if other != index
+    )
+
+
+LEFT_CLICK_LOCKOUT_MESSAGE = (
+    "This would leave no button on Left click, and you could lose the ability "
+    "to click. Map another button to Left click first, or confirm the change "
+    "(atkctl: --force). Recover with `atkctl button 1 left` or `atkctl buttons-reset`."
+)
+
+
 def lod_mm(code: int | None) -> float | None:
     if code is None:
         return None
@@ -788,7 +817,7 @@ class Controller:
         mode = self.set_sensor_mode(1 if enabled else 0)
         return mode != 0
 
-    def set_button_action(self, index: int, action: str) -> str:
+    def set_button_action(self, index: int, action: str, force: bool = False) -> str:
         self._require(
             self.state.supports_button_remap,
             "Button remapping has not been verified for this model",
@@ -804,6 +833,8 @@ class Controller:
                 f"The {BUTTON_NAMES[index]} button record is unreadable; "
                 "restore defaults before remapping it"
             )
+        if not force and removes_last_left_click(self.state.buttons, index, action):
+            raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
         key_class, value1, value2, label = BUTTON_ACTIONS[action]
         address = button_address(index)
         packed = pack_button_record(key_class, value1, value2)
@@ -1522,13 +1553,15 @@ class V2Controller:
     def set_performance_mode(self, enabled: bool) -> bool:
         return self.set_sensor_mode(1 if enabled else 0) != 0
 
-    def set_button_action(self, index: int, action: str) -> str:
+    def set_button_action(self, index: int, action: str, force: bool = False) -> str:
         self._require(not self.read_only, "Button remapping is read-only on this 0xFF05 device")
         self._require(self.state.supports_button_remap, "Button remapping has not been verified for this model")
         self._require(0 <= index < len(BUTTON_NAMES), "Button index out of range")
         self._require(action in V2_BUTTON_ACTIONS, "Unsupported button action")
         if index == 5 and self.model is not None and not self.model.bottom_button:
             raise ProtocolError("This mouse has no bottom button")
+        if not force and removes_last_left_click(self.state.buttons, index, action):
+            raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
         self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
         self._read_buttons(self.state)
         actual = self.state.buttons[index].action_id if index < len(self.state.buttons) else ""

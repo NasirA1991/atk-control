@@ -576,7 +576,9 @@ OPERATIONS: dict[str, Callable[..., Any]] = {
     "angle": _set_angle,
     "performance": lambda c, enabled: c.set_performance_mode(bool(enabled)),
     "sensor_mode": lambda c, mode: c.set_sensor_mode(int(mode)),
-    "button": lambda c, index, action: c.set_button_action(int(index), str(action)),
+    "button": lambda c, index, action, force=False: c.set_button_action(
+        int(index), str(action), force=bool(force)
+    ),
     "buttons_reset": lambda c: c.reset_buttons(),
     "add_stage": lambda c: c.add_stage(),
     "remove_stage": lambda c: c.remove_last_stage(),

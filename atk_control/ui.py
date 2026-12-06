@@ -24,7 +24,11 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import config, devices, diagnostics  # noqa: E402
-from .controller import BUTTON_ACTION_ORDER, BUTTON_ACTIONS  # noqa: E402
+from .controller import (  # noqa: E402
+    BUTTON_ACTION_ORDER,
+    BUTTON_ACTIONS,
+    removes_last_left_click,
+)
 from .protocol import clamp_dpi  # noqa: E402
 from .state import MouseState  # noqa: E402
 from .view_state import state_signature  # noqa: E402
@@ -1074,7 +1078,45 @@ class MainWindow(Adw.ApplicationWindow):
         action = self._button_action_keys[selected]
         if action == "custom":
             return
+        state = self._state
+        if state is not None and removes_last_left_click(state.buttons, index, action):
+            self._confirm_left_click_removal(index, action)
+            return
         self.worker.submit("button", index, action, key=f"button:{index}")
+
+    def _confirm_left_click_removal(self, index: int, action: str) -> None:
+        label = BUTTON_ACTIONS[action][3] if action in BUTTON_ACTIONS else action
+        dialog = Adw.AlertDialog(
+            heading="Remove the only Left click?",
+            body=f"No other button is mapped to Left click. After this change to "
+                 f"\u201c{label}\u201d you may not be able to click with this mouse. "
+                 "To undo it, use the keyboard or run `atkctl button 1 left`.",
+        )
+        dialog.add_response("cancel", "Keep Left click")
+        dialog.add_response("apply", "Change anyway")
+        dialog.set_response_appearance("apply", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.choose(
+            self, None,
+            lambda dlg, result: self._left_click_removal_done(dlg, result, index, action),
+        )
+
+    def _left_click_removal_done(self, dialog, result, index: int, action: str) -> None:
+        try:
+            response = dialog.choose_finish(result)
+        except GLib.Error:
+            response = "cancel"
+        if response == "apply":
+            self.worker.submit("button", index, action, True, key=f"button:{index}")
+            return
+        # Put the dropdown back without re-triggering _button_selected.
+        if self._state is not None:
+            self._loading = True
+            try:
+                self._update_buttons(self._state)
+            finally:
+                self._loading = False
 
     def _confirm_button_reset(self) -> None:
         dialog = Adw.AlertDialog(

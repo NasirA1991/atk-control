@@ -208,6 +208,12 @@ Assigning a different standard action replaces the existing assignment; use
 `buttons-reset` to restore defaults. The GUI disables remapping for a corrupted
 button record until defaults are restored.
 
+A change that would leave no button on Left click is refused, because it can
+leave you unable to click. Map another button to `left` first, or pass
+`--force` (for example `atkctl button 1 right --force`). The GUI asks for
+confirmation instead. To recover, run `atkctl button 1 left` or
+`atkctl buttons-reset`.
+
 ### Lighting and profiles
 
 ```bash
