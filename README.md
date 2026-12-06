@@ -79,6 +79,7 @@ guessing a distance.
 
 | Hardware | Notes |
 | --- | --- |
+| **VXE Dragonfly R2** | CID/MID `2,19` over `0xFF05`, 1K receiver `373b:1216`; identity only until the owner attaches the raw report |
 | 25 additional ATK/VXE models | model and sensor from the ATK HUB catalogue; writes blocked until a report and a test |
 | Other ATK/VXE mice | identity only; discovery report available |
 The catalog covers selected F1, X1, Z1, U2, A9, VXE R1 SE/R1S+, V3 and X3 models.

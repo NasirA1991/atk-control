@@ -16,6 +16,9 @@
   All of those are writable except DPI and stage colours: the report omitted
   the raw registers and the sensor is unidentified, so the DPI codec is still
   unverified.
+- Recognized the **VXE Dragonfly R2** (CID/MID `2,19` over `0xFF05`) as a
+  read-only catalog entry from the issue report. The attached report is
+  missing, so settings stay blocked until the owner provides the raw blocks.
 - **The one-line installer installs published releases again.** `get.sh` no
   longer refuses a release older than the checkout's `VERSION`. When a release
   predates `install.sh --udev-only`, the installer writes the host udev rule

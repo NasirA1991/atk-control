@@ -614,6 +614,18 @@ class V2ControllerTests(unittest.TestCase):
         self.assertFalse(state.dpi_writable)
         self.assertFalse(state.supports_button_remap)
 
+    def test_recognized_v2_catalog_entry_is_read_only(self) -> None:
+        session = self._controller()
+        session.transport.identity = (2, 19)
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE Dragonfly R2")
+        self.assertEqual(state.support, devices.SUPPORT_RECOGNISED)
+        self.assertTrue(state.read_only)
+        self.assertTrue(state.experimental)
+        self.assertFalse(state.telemetry_only)
+        self.assertFalse(state.dpi_writable)
+        self.assertFalse(state.supports_button_remap)
+
     def test_missing_identity_does_not_fall_back_to_usb_id(self) -> None:
         session = self._controller()
 

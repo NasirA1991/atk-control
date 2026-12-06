@@ -256,6 +256,17 @@ V2_MODELS: tuple[Model, ...] = (
           bottom_button=True,
           usb_ids=((0x373B, 0x1216),),
           normalizes_default_buttons=True),
+    # VXE Dragonfly R2 (CID/MID 2,19) over the shared 373b:1216 1K receiver.
+    # The issue body identifies the model and protocol but the attached report
+    # is missing, so no capability rows or raw blocks were available.  Keep
+    # this read-only: the identity is useful, every write is rejected until
+    # the owner attaches the report.
+    Model(2, 19, "VXE Dragonfly R2", "VXE", "Unknown sensor", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=False, sensor_max=False, button_remap=False,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x1216),),
+          support=SUPPORT_RECOGNISED),
     # VXE R1 NK (NearLink) reuses CID/MID 2,8, which the v1 table maps to the
     # older wired VXE R1 Pro, but it speaks 0xff05.  Its receiver (373b:1216)
     # also answers for an R1 S NK (2,9) and for the A9 Plus, so the identity -

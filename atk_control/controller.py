@@ -1300,6 +1300,7 @@ class V2Controller:
         state.read_only = model is None or model.read_only
         state.telemetry_only = model is None
         state.support = model.support if model else "unknown"
+        state.experimental = bool(model and model.experimental)
         state.supports_angle = False
         state.supports_performance_mode = bool(model and model.performance_mode)
         state.supports_sensor_max = bool(model and model.sensor_max)
