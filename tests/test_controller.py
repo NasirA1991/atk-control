@@ -282,6 +282,28 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.ctl.remove_last_stage(), 4)
         self.assertEqual(self.ctl.state.stage_count, 4)
 
+    def test_removing_the_only_left_click_needs_force(self) -> None:
+        writes_before = list(self.fake.writes)
+        for action in ("disabled", "right", "dpi_cycle"):
+            with self.assertRaises(controller.LeftClickLockout):
+                self.ctl.set_button_action(0, action)
+        self.assertEqual(self.fake.writes, writes_before)
+        self.assertEqual(self.ctl.state.buttons[0].action_id, "left")
+        self.assertEqual(self.ctl.set_button_action(0, "right", force=True), "Right click")
+        self.assertEqual(self.ctl.state.buttons[0].action_id, "right")
+
+    def test_left_click_may_move_once_another_button_has_it(self) -> None:
+        self.assertEqual(self.ctl.set_button_action(4, "left"), "Left click")
+        self.assertEqual(self.ctl.set_button_action(0, "back"), "Back")
+        # Button 5 is now the only Left click, so it is protected in turn.
+        with self.assertRaises(controller.LeftClickLockout):
+            self.ctl.set_button_action(4, "forward")
+
+    def test_lockout_guard_ignores_maps_that_already_lack_left_click(self) -> None:
+        self.ctl.set_button_action(0, "middle", force=True)
+        # No Left click anywhere: other edits are not blocked by the guard.
+        self.assertEqual(self.ctl.set_button_action(2, "back"), "Back")
+
     def test_stage_count_writes_leave_polling_alone(self) -> None:
         # The mouse (or another tool) switches polling to 1000 Hz while
         # add_stage() is busy writing the new DPI record.  The stage-count
@@ -604,6 +626,14 @@ class V2ControllerTests(unittest.TestCase):
         self.assertEqual(session.state.buttons[2].action_id, "back")
         session.reset_buttons()
         self.assertEqual(session.state.buttons[2].action_id, "middle")
+
+    def test_v2_removing_the_only_left_click_needs_force(self) -> None:
+        session = self._controller()
+        session.read_full()
+        with self.assertRaises(controller.LeftClickLockout):
+            session.set_button_action(0, "disabled")
+        self.assertEqual(session.state.buttons[0].action_id, "left")
+        self.assertEqual(session.set_button_action(0, "disabled", force=True), "Disabled")
 
     def test_lighting_and_profile(self) -> None:
         session = self._controller()

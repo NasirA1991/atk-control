@@ -75,6 +75,32 @@ class DpiStageTests(unittest.TestCase):
         self.assertEqual(ctl.stage, ctl.state.active_stage)
 
 
+class _ButtonRecordingController(_FakeController):
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, str, bool]] = []
+
+    def set_button_action(self, index, action, force=False):
+        self.calls.append((index, action, force))
+        return action
+
+
+class ButtonCommandTests(unittest.TestCase):
+    def _run(self, argv):
+        ctl = _ButtonRecordingController()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(argv), 0)
+        return ctl
+
+    def test_button_does_not_force_by_default(self) -> None:
+        ctl = self._run(["button", "1", "disabled"])
+        self.assertEqual(ctl.calls, [(0, "disabled", False)])
+
+    def test_button_force_flag_is_passed_through(self) -> None:
+        ctl = self._run(["button", "1", "disabled", "--force"])
+        self.assertEqual(ctl.calls, [(0, "disabled", True)])
+
+
 class CliTests(unittest.TestCase):
     def test_version_command(self) -> None:
         out = io.StringIO()
