@@ -1778,7 +1778,7 @@ class MainWindow(Adw.ApplicationWindow):
             )
         elif experimental:
             self.notice_label.set_text(
-                "Read-only catalog entry: ATK HUB lists this mouse, but no hardware "
+                "Read-only entry: this model is recognized, but no usable hardware "
                 "report has been acted on for it yet. Identity, battery and readable "
                 "settings are shown; writes are disabled. Save a report from the "
                 "Device page to help."
