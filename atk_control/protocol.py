@@ -15,6 +15,7 @@ public ATK HUB web driver; this project is not affiliated with ATK or VXE.
 from __future__ import annotations
 
 import errno
+import logging
 import os
 import select
 import time
@@ -22,6 +23,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .locking import DeviceLock, LockBusy
+
+# Raw HID traffic goes to the package logger (stderr), never to stdout, so
+# `atkctl --debug --json ...` still prints parseable JSON.
+logger = logging.getLogger(__name__)
 
 REPORT_ID = 0x08
 PAYLOAD_SIZE = 16
@@ -690,7 +695,7 @@ class CompxTransport:
         if written not in (len(report), len(payload)):
             raise ProtocolError(f"short HID write ({written} bytes)")
         if self.debug:
-            print(">>", report.hex(" "))
+            logger.debug("HID >> %s", report.hex(" "))
 
     def _read_report(self, timeout: float) -> bytes | None:
         if self.fd < 0:
@@ -707,7 +712,7 @@ class CompxTransport:
                 raise DeviceNotFound(f"device disappeared: {exc}") from exc
             raise ProtocolError(f"read failed: {exc}") from exc
         if self.debug and data:
-            print("<<", data.hex(" "))
+            logger.debug("HID << %s", data.hex(" "))
         return data
 
     def drain(self, settle: float = 0.025) -> None:
@@ -848,7 +853,7 @@ class V2Transport(CompxTransport):
         if written not in (len(report), len(report) - 1):
             raise ProtocolError(f"short HID write ({written} bytes)")
         if self.debug:
-            print(">>", report.hex(" "))
+            logger.debug("HID >> %s", report.hex(" "))
 
     def _command(self, command: int, param_length: int, command_length: int,
                  data: bytes = b"", target: int | None = None) -> bytes:

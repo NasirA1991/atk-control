@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import unittest
 
@@ -49,6 +51,22 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             transport._exchange(b"\x00" * 16, lambda _reply: True, retries=2)
         self.assertEqual(transport.writes, 2)
+
+    def test_debug_dump_goes_to_logger_not_stdout(self) -> None:
+        # `atkctl --debug --json` must keep stdout parseable.
+        read_fd, write_fd = os.pipe()
+        transport = CompxTransport("/dev/null", debug=True)
+        transport.fd = write_fd
+        stdout = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(stdout), \
+                    self.assertLogs("atk_control.protocol", level="DEBUG") as logs:
+                transport._write(b"\x07" + b"\x00" * 15)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertTrue(any("HID >>" in line for line in logs.output))
+        finally:
+            os.close(read_fd)
+            transport.close()
 
     def test_closed_write_raises(self) -> None:
         transport = CompxTransport("/dev/null")
