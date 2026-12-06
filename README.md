@@ -29,9 +29,8 @@ vendor tool for firmware and the features under [Limitations](#limitations).
 
 ## Supported hardware
 
-**Verified** means an owner confirmed it on that exact model; **Experimental** means
-writes are enabled and read back but the exact unit is not yet confirmed; **Read-only**
-models are recognised but writes are blocked.
+**Verified** means an owner confirmed it on that exact model; **Experimental** means writes are enabled and read back
+but not every control has been confirmed on that exact model yet; **Read-only** models are recognised but writes are blocked.
 
 ### Verified
 
@@ -71,7 +70,9 @@ Missing your model or a broken setting? Send a [device support report](#device-r
 curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh | bash
 
 # or download, read and run
-curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh -o get.sh && less get.sh && bash get.sh
+curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh -o get.sh
+less get.sh
+bash get.sh
 ```
 
 Arch-based: `paru -S atk-control` (or `yay -S atk-control`).
@@ -84,7 +85,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 
 - **DPI and polling.** X/Y DPI stages, the active stage, and a report rate within the receiver and sensor limits.
 - **Sensor controls.** Lift-off distance, debounce, sleep timer, Motion Sync, ripple control, straight-line correction and rotation where supported.
-- **Sensor modes.** Basic, Competitive and Competitive MAX where the firmware allows them; Competitive MAX 13K is read-only.
+- **Sensor modes.** Basic, Competitive and Competitive MAX where the firmware allows them; Competitive MAX 13K can be read but not selected.
 - **Buttons.** Remap the five main buttons plus the optional bottom button, or restore defaults.
 - **Lighting and profiles.** DPI indicator off/steady/breathing and four onboard profile banks where supported; the experimental A9 writes to its active profile directly.
 - **Tray and CLI.** Live battery, charging, quick DPI/profile changes and receiver switching; `atkctl` covers every supported setting without GTK.
@@ -92,9 +93,9 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 
 ## Screenshots
 
-| Overview | Buttons |
+| Device | Buttons |
 | --- | --- |
-| <img src="docs/screenshots/overview.png" width="430" alt="ATK Control overview showing battery, DPI, polling and quick controls"> | <img src="docs/screenshots/buttons.png" width="430" alt="Buttons page with button assignments"> |
+| <img src="docs/screenshots/device.png" width="430" alt="Device page showing configuration devices, report actions and hardware details"> | <img src="docs/screenshots/buttons.png" width="430" alt="Buttons page with button assignments"> |
 | **Performance** | **DPI** |
 | <img src="docs/screenshots/performance.png" width="430" alt="Performance page with polling and sensor options"> | <img src="docs/screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
 | **Lighting** | **Tray styles** |
@@ -105,6 +106,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 ## Getting started
 
 Start from your application menu, or run `atk-control`. The first supported mouse is selected automatically; use the **Device** page to choose a receiver when more than one is connected, and ATK Control can fail over to another connected mouse when the selected one goes offline.
+
 The window can be closed to the tray; use the tray menu to reopen it, refresh the device or quit. `atk-control --no-tray` runs without a tray host, and `atk-control --tray` starts hidden where the desktop supports it. On GNOME you need a StatusNotifier/AppIndicator extension; see [Troubleshooting](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing).
 
 ## CLI
@@ -126,10 +128,10 @@ Run `atkctl --help` or see the [CLI reference](docs/CLI.md) for every command, J
 
 - Support is model-specific; a family name does not mean every variant has been verified on hardware. Polling is capped by the receiver and model; see [Supported hardware](#supported-hardware).
 - Experimental models are writable but not verified control-by-control. The `0xFF05` path has no rotation control and no way to add or remove stages; Bluetooth exposes no configuration interface.
-- For `0xFF05` mice the lift-off byte is a vendor level, not millimetres: levels 1-3 map to 1 mm / 2 mm / 0.7 mm. The ATK A9 Ultimate's level `6` is outside that map, so the app shows `Lift-off: level 6 (unmapped)` instead of guessing a distance.
+- Lift-off codes are vendor levels, not millimetres: codes 1-3 map to 1 mm / 2 mm / 0.7 mm, and any other code is shown as `Lift-off: level N (unmapped)` rather than a guessed distance.
+- The ATK A9 Ultimate (`0xFF02`) and ATK A9 Plus 3.0 (`0xFF05`) both report code `6`, which is outside that map.
 - Firmware flashing is not implemented. Use [ATK HUB](https://hub.atk.pro) for firmware updates.
 - Macro recording, keyboard-shortcut assignment, config import/export, receiver pairing and factory reset are not implemented. Existing assignments are preserved and shown as unsupported.
-- Competitive MAX 13K sensor mode can be read but not selected.
 
 ## Security and permissions
 
@@ -137,7 +139,7 @@ ATK Control has no network client, telemetry or account and does not upload sett
 
 Writing settings needs read/write access to the mouse's hidraw node. The udev rule grants the active local user access through `uaccess` and matches vendor IDs `373b` and `3554`, so it is broader than one product ID. AUR and system installs include it; Flatpak, AppImage and per-user installs need `sudo ./install.sh --udev-only` once.
 
-Writes are validated and read back. v1 settings use a profile round-trip (roughly 0.4 seconds) and restore the original profile if it fails. Button reset keeps a recovery copy; unknown or read-only models reject writes; the GUI and CLI share a per-device lock. Support reports contain the model, USB IDs, firmware, link state, readable settings, button map and sanitised system details. RF/USB serials, hostnames and paths are redacted by default; raw registers are opt-in and never uploaded automatically. Read [Device support reports](docs/DEVICE_REPORTS.md) before sharing one, and [SECURITY.md](SECURITY.md) for the permission scope.
+Writes are validated and read back; unknown or read-only models reject writes, and the GUI and CLI share a per-device lock. Support reports are redacted and never uploaded; see [Device support reports](docs/DEVICE_REPORTS.md) for contents and [SECURITY.md](SECURITY.md) for the permission scope.
 
 ## Troubleshooting
 
@@ -168,8 +170,6 @@ If no configuration interface opens, ATK Control writes a **discovery report** l
 | [Documentation index](docs/README.md) | All guides, grouped for users and contributors |
 | [Installation](docs/INSTALLATION.md) | AUR, Flatpak, AppImage, source, dependencies, udev and uninstall |
 | [CLI reference](docs/CLI.md) | Every command, JSON output, exit codes and scripting examples |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Detection, permissions, tray, persistence and packaging problems |
-| [Device support reports](docs/DEVICE_REPORTS.md) | What to send, what is redacted and how to open a support request |
 
 ## Contributing
 
@@ -177,4 +177,4 @@ Bug reports, hardware reports and focused pull requests are welcome. For device 
 
 ## License and project information
 
-ATK Control is released under the [MIT License](LICENSE). It is an independent community project and is not affiliated with ATK, VXE, MADLIONS or the ATK HUB team. ATK Control is developed with AI assistance. Hardware and protocol claims are based on evidence linked in the issues and documentation; untested models are labelled experimental or read-only rather than presented as verified. Firmware is not modified or distributed here; use ATK HUB for firmware updates and features not implemented in ATK Control.
+ATK Control is released under the [MIT License](LICENSE). It is an independent community project and is not affiliated with ATK, VXE, MADLIONS or the ATK HUB team. ATK Control is developed with AI assistance. Hardware and protocol claims are based on evidence linked in the issues and documentation; untested models are labelled experimental or read-only rather than presented as verified. Firmware is not modified or distributed here.
