@@ -197,6 +197,8 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
         print("Support    : verified (tested on this model, evidence recorded)")
     elif state.read_only:
         print("Support    : unknown model / read-only")
+    if not state.dpi_writable and not state.read_only:
+        print("DPI writes : disabled until the sensor is identified")
     if state.telemetry_only:
         print("Settings   : read-only (unverified 0xff05 device)")
         return 0

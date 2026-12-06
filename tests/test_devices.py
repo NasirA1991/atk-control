@@ -69,6 +69,44 @@ class ModelTests(unittest.TestCase):
         self.assertFalse(model.experimental)
         self.assertIs(devices.MODEL_BY_USB[(0x373B, 0x11B6)], model)
 
+    def test_atk_f1_v3_ultimate_identity(self) -> None:
+        model = devices.model_for(
+            1, 62, 0x373B, 0x1278, "Compx Wireless mouse 8k dongle-L"
+        )
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "ATK F1 V3 Ultimate+")
+        self.assertEqual(model.sensor, "Unknown sensor")
+        self.assertFalse(model.dpi_writable)
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertTrue(model.button_remap)
+        self.assertTrue(model.angle_supported)
+        self.assertTrue(model.dpi_lighting)
+        self.assertTrue(model.performance_mode)
+        self.assertFalse(model.stage_colors)
+        # The 8K dongle is shared, so the USB id must not identify the model.
+        self.assertIsNone(devices.MODEL_BY_USB.get((0x373B, 0x1278)))
+
+    def test_atk_a9_plus_3_identity(self) -> None:
+        model = devices.v2_model_for(2, 34, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "ATK A9 Plus 3.0")
+        self.assertEqual(model.sensor, "Unknown sensor")
+        self.assertFalse(model.dpi_writable)
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertTrue(model.button_remap)
+        self.assertTrue(model.normalizes_default_buttons)
+        self.assertFalse(model.angle_supported)
+        self.assertFalse(model.dpi_lighting)
+        self.assertFalse(model.stage_colors)
+        self.assertFalse(model.performance_mode)
+        receiver = devices.receiver_for(0x1216, "ATK NK mouse NANO dongle")
+        self.assertIsNotNone(receiver)
+        assert receiver is not None
+        caps = devices.capabilities_for(model=model, receiver=receiver)
+        self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
+
     def test_vxe_r1_nk_is_a_separate_v2_identity(self) -> None:
         model = devices.v2_model_for(2, 8, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
         self.assertIsNotNone(model)

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Added **experimental support for the ATK A9 Plus 3.0** (CID/MID `2,34`,
+  firmware `1.0.20`, over the `373b:1216` 1K receiver). The owner's report
+  (issue #17) shows a `0xFF05` settings block: polling 1000 Hz, lift-off level
+  6, debounce 8 ms, Motion Sync on, ripple off, sleep 30 s and class-0 button
+  records. Polling, lift-off, debounce, Motion Sync, ripple, sleep and button
+  remapping are writable. The sensor is unidentified, so DPI and stage colours
+  stay read-only; the model has no lighting, rotation or performance mode.
+- Added **experimental support for the ATK F1 V3 Ultimate+** (CID/MID `1,62`,
+  firmware `1.21`, over the `373b:1278` 8K dongle). The owner's report (issue
+  #19) shows a complete `0xFF02` settings surface with 8 kHz polling, five DPI
+  stages, rotation, lighting, performance mode and the standard button records.
+  All of those are writable except DPI and stage colours: the report omitted
+  the raw registers and the sensor is unidentified, so the DPI codec is still
+  unverified.
 - **The one-line installer installs published releases again.** `get.sh` no
   longer refuses a release older than the checkout's `VERSION`. When a release
   predates `install.sh --udev-only`, the installer writes the host udev rule

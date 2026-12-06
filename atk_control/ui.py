@@ -1767,7 +1767,9 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_state_signature = signature
         telemetry = bool(state.telemetry_only)
         experimental = bool(state.experimental)
-        self.notice.set_reveal_child(bool(state.read_only or state.protocol == "v2"))
+        self.notice.set_reveal_child(
+            bool(state.read_only or state.protocol == "v2" or not state.dpi_writable)
+        )
         if telemetry:
             self.notice_label.set_text(
                 "Experimental battery-only support: this mouse uses the newer 0xFF05 "
@@ -1787,11 +1789,20 @@ class MainWindow(Adw.ApplicationWindow):
                 "been tested on hardware with read-back and the evidence is recorded."
             )
         elif state.protocol == "v2":
-            self.notice_label.set_text(
+            text = (
                 "Experimental 0xFF05 support. Read and write commands follow the "
                 "public ATK Hub protocol and every write is verified by read-back, "
                 "but this model is not verified control-by-control on hardware yet. "
                 "Keep a copy of your settings."
+            )
+            if not state.dpi_writable:
+                text += " DPI and stage colours stay read-only until the sensor is identified."
+            self.notice_label.set_text(text)
+        elif not state.dpi_writable and not state.read_only:
+            self.notice_label.set_text(
+                "Experimental support: the sensor is not identified yet, so DPI "
+                "and stage-colour writes are disabled. Other settings are writable "
+                "and verified by read-back."
             )
         elif state.read_only:
             self.notice_label.set_text(
@@ -2008,16 +2019,18 @@ class MainWindow(Adw.ApplicationWindow):
         return [model.get_string(i) for i in range(model.get_n_items())]
 
     def _update_dpi(self, state: MouseState, caps) -> None:
+        writable = bool(state.dpi_writable)
         self.dpi_active_number.set_text(f"{state.dpi:,}")
         self.dpi_active_meta.set_text(
             f"Stage {state.active_stage + 1} of {state.stage_count} · {state.dpi:,} × {state.dpi_y:,}"
         )
         self.dpi_active_note.set_text(
             f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
+            + ("" if writable else " · writes need an identified sensor")
         )
         can_change_count = bool(state.supports_stage_count)
-        self.add_stage_button.set_sensitive(can_change_count and state.stage_count < 8)
-        self.remove_stage_button.set_sensitive(can_change_count and state.stage_count > 1)
+        self.add_stage_button.set_sensitive(writable and can_change_count and state.stage_count < 8)
+        self.remove_stage_button.set_sensitive(writable and can_change_count and state.stage_count > 1)
         step = 10 if caps.sensor.family == "ultra" and caps.sensor.max_dpi <= 42000 else 50
         for index, row in enumerate(self.dpi_rows):
             visible = index < state.stage_count
@@ -2037,7 +2050,8 @@ class MainWindow(Adw.ApplicationWindow):
                 spin.get_adjustment().set_page_increment(step * 10)
                 if not spin.has_focus() and int(spin.get_value()) != value:
                     spin.set_value(value)
-            if caps.stage_colors and state.supports_stage_colors:
+                spin.set_sensitive(writable)
+            if writable and caps.stage_colors and state.supports_stage_colors:
                 color = state.stage_colors[index] if index < len(state.stage_colors) else "#ff6b3d"
                 current = row["color"].get_rgba()
                 target = _gdk_rgba(color)
@@ -2048,7 +2062,7 @@ class MainWindow(Adw.ApplicationWindow):
             else:
                 row["color"].set_visible(False)
             row["status"].set_text("ACTIVE" if active else "")
-            row["activate"].set_sensitive(not active)
+            row["activate"].set_sensitive(writable and not active)
             row["activate"].set_label("Active" if active else "Use")
         self._update_light_dots(state)
 

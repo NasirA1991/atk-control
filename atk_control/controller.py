@@ -449,6 +449,7 @@ class Controller:
             stages=stages,
             active_stage=active,
             stage_count=count,
+            dpi_writable=bool(self.model and self.model.dpi_writable),
             polling_rate=polling,
             supports_sensor_max=bool(self.model and self.model.sensor_max),
             supports_button_remap=bool(self.model and self.model.button_remap),
@@ -1337,6 +1338,7 @@ class V2Controller:
             receiver_name=self.receiver.name if self.receiver else "",
             receiver_pid=self.receiver.product_id if self.receiver else None,
             wired=not self.info.is_receiver,
+            dpi_writable=bool(self.model and self.model.dpi_writable),
             protocol="v2",
         )
         self._apply_flags(state)

@@ -159,6 +159,17 @@ MODELS: tuple[Model, ...] = (
                    "path confirmed; owner reported settings persisted across "
                    "reconnect on both links, 2026-11-16 (issue #11). "
                    "Lift-off code 6 remains unmapped."),
+    # ATK F1 V3 Ultimate+ (CID/MID 1,62) on the 373b:1278 8K dongle-L.  The
+    # owner's report (issue #19, firmware 1.21) shows a complete 0xFF02
+    # settings surface: polling 8000 Hz, five DPI stages, lift-off 2.0 mm,
+    # debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation 0/on,
+    # lighting and the standard button records.  The report omitted the raw
+    # registers and the sensor is still unidentified, so DPI and stage-colour
+    # writes stay blocked until the DPI codec is confirmed.  The 8K dongle is
+    # shared with other mice, so no USB id is attached; the identity is the key.
+    Model(1, 62, "ATK F1 V3 Ultimate+", "ATK", "Unknown sensor", 8000,
+          button_remap=True, performance_mode=True, stage_colors=False,
+          support=SUPPORT_EXPERIMENTAL),
     Model(2, 114, "VXE R1 Ultra", "VXE", "PAW3395", 8000),
 )
 
@@ -231,6 +242,20 @@ V2_MODELS: tuple[Model, ...] = (
           performance_mode=True, sensor_max=True, button_remap=True,
           bottom_button=True,
           usb_ids=((0x373B, 0x11DC), (0x373B, 0x1264))),
+    # ATK A9 Plus 3.0 (CID/MID 2,34) over the shared 373b:1216 1K receiver.
+    # The owner's report (issue #17, firmware 1.0.20) shows a 0xFF05 config
+    # block with polling 1000 Hz, debounce 8 ms, Motion Sync on, ripple off,
+    # sleep 30 s and an unmapped lift-off level 6.  It has no angle, lighting,
+    # stage colours or performance mode, and every button record is all-zero,
+    # which this firmware uses for a slot's factory default.  The sensor is
+    # unidentified, so DPI and stage colours stay read-only until the DPI
+    # codec is known.
+    Model(2, 34, "ATK A9 Plus 3.0", "ATK", "Unknown sensor", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=False, sensor_max=False, button_remap=True,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x1216),),
+          normalizes_default_buttons=True),
     # VXE R1 NK (NearLink) reuses CID/MID 2,8, which the v1 table maps to the
     # older wired VXE R1 Pro, but it speaks 0xff05.  Its receiver (373b:1216)
     # also answers for an R1 S NK (2,9) and for the A9 Plus, so the identity -

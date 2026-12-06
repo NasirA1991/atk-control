@@ -54,6 +54,8 @@ class MouseState:
     active_stage: int = 0
     stage_count: int = 1
     stage_colors: list[str] = field(default_factory=list)
+    # DPI writes need an identified sensor: its codec selects the encoding.
+    dpi_writable: bool = True
 
     # Performance
     polling_rate: int = 1000

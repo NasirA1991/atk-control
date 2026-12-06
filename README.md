@@ -71,6 +71,8 @@ guessing a distance.
 | **ATK Dragonfly A9 Pro Max 2.0** | USB `373b:1264`, 8K dongle `373b:11dc` | owner confirmed settings and power-cycle persistence on both links; the control-by-control test is pending. No rotation or stage-count changes, and Bluetooth has no configuration channel |
 | **VXE R1 NK (NearLink)** | 1K receiver `373b:1216`, cable `373b:124c` | CID/MID `2,8` over `0xFF05`, wired/1K only |
 | **VXE R1 SE+** | 1K receiver `373b:1085` | CID/MID `2,31` over `0xFF02`; polling and DPI writes confirmed by its owner on 0.9.2, remaining controls not yet tested |
+| **ATK A9 Plus 3.0** | 1K receiver `373b:1216` | CID/MID `2,34` over `0xFF05`; sensor unidentified, so DPI and stage colours are read-only; polling, lift-off, debounce, Motion Sync, ripple, sleep and buttons are writable. No lighting, rotation or performance mode |
+| **ATK F1 V3 Ultimate+** | 8K dongle `373b:1278` | CID/MID `1,62` over `0xFF02`; sensor unidentified, so DPI and stage colours are read-only; polling up to 8 kHz, lift-off, debounce, Motion Sync, ripple, sleep, rotation, lighting, performance mode and buttons are writable |
 | MAD R, MAD R MAJOR, MAD R MAJOR+, VXE R1, R1 Pro Max, ATK X1 Pro Max, ATK A9 Plus NearLink, VXE R1 Ultra | varies | same firmware family as a verified model, but the exact variant has not been tested |
 
 ### Recognised, read-only

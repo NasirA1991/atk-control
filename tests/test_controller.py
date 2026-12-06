@@ -611,6 +611,7 @@ class V2ControllerTests(unittest.TestCase):
         state = session.read_full()
         self.assertTrue(state.read_only)
         self.assertTrue(state.telemetry_only)
+        self.assertFalse(state.dpi_writable)
         self.assertFalse(state.supports_button_remap)
 
     def test_missing_identity_does_not_fall_back_to_usb_id(self) -> None:
@@ -704,6 +705,77 @@ class R1NKControllerTests(unittest.TestCase):
         self.assertFalse(state.supports_stage_colors)
         self.assertFalse(state.supports_performance_mode)
         self.assertTrue(state.supports_button_remap)
+
+
+class _A9Plus3Transport(_FakeV2Transport):
+    """ATK A9 Plus 3.0: 0xFF05, no lighting/angle/performance, class-0 buttons."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.identity = (2, 34)
+        self.config[2] = protocol.V2_RATE_TO_CODE[1000]
+        self.config[5] = 5
+        self.config[6] = 1
+        self.config[8] = 0
+        self.config[9:11] = (30).to_bytes(2, "little")
+        self.config[11] = 8
+        self.dpi = bytearray(66)
+        self.dpi[0] = 1
+        self.dpi[1] = 8
+        for index, dpi in enumerate((400, 800, 1600, 3200)):
+            self._put_stage(index, dpi, dpi, "#ffffff")
+        self.buttons = bytearray(30)
+        self.light = b"\x00\x00\x00"
+
+
+class A9Plus3ControllerTests(unittest.TestCase):
+    def _controller(self):
+        info = DeviceInfo(
+            "/dev/hidraw-a9plus3", 0x373B, 0x1216,
+            "ATK NK mouse NANO dongle", "0800", "0100",
+            True, b"", "v2", True,
+        )
+        session = controller.V2Controller(info)
+        session.transport = _A9Plus3Transport()
+        return session
+
+    def test_partial_support_from_the_report(self) -> None:
+        state = self._controller().read_full()
+        self.assertEqual(state.model_name, "ATK A9 Plus 3.0")
+        self.assertEqual(state.sensor, "Unknown sensor")
+        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(state.read_only)
+        self.assertFalse(state.telemetry_only)
+        self.assertFalse(state.dpi_writable)
+        self.assertTrue(state.supports_button_remap)
+        self.assertFalse(state.supports_lighting)
+        self.assertFalse(state.supports_stage_colors)
+        self.assertFalse(state.supports_performance_mode)
+        self.assertEqual(state.lod_code, 6)
+        self.assertTrue(state.motion_sync)
+        self.assertEqual(state.debounce_ms, 8)
+        self.assertEqual(state.sleep_seconds, 30)
+        self.assertEqual(
+            [button.action_id for button in state.buttons],
+            ["left", "right", "middle", "back", "forward", "dpi_cycle"],
+        )
+
+    def test_polling_and_button_writes_are_verified(self) -> None:
+        session = self._controller()
+        session.read_full()
+        self.assertEqual(session.set_polling(500), 500)
+        self.assertEqual(session.set_button_action(2, "back"), "Back")
+        self.assertEqual(session.state.buttons[2].action_id, "back")
+
+    def test_dpi_writes_are_refused_until_the_sensor_is_known(self) -> None:
+        session = self._controller()
+        session.read_full()
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_stage_dpi(1, 1600, 1600)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_active_stage(1)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_stage_color(0, "#112233")
 
 
 class _A9UltimateIdentity(FakeTransport):
@@ -831,6 +903,63 @@ class R1SEPlusTests(unittest.TestCase):
         self.assertEqual(session.set_stage_dpi(0, 1600, 1600), (1600, 1600))
         with self.assertRaises(protocol.ProtocolError):
             session.set_stage_dpi(0, 20000, 20000)
+
+
+class _F1V3Transport(FakeTransport):
+    def read_identity(self):
+        return 1, 62
+
+    def read_firmware(self, attempts=1):
+        return "1.21"
+
+
+class F1V3ControllerTests(unittest.TestCase):
+    def _controller(self):
+        info = DeviceInfo(
+            "/dev/hidraw-f1v3", 0x373B, 0x1278,
+            "Compx Wireless mouse 8k dongle-L", "0501", "0121",
+            True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = _F1V3Transport()
+        return session
+
+    def test_experimental_identity_keeps_dpi_read_only(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "ATK F1 V3 Ultimate+")
+        self.assertEqual(state.sensor, "Unknown sensor")
+        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(state.read_only)
+        self.assertFalse(state.dpi_writable)
+        self.assertTrue(state.supports_button_remap)
+        self.assertTrue(state.supports_angle)
+        self.assertTrue(state.supports_lighting)
+        self.assertTrue(state.supports_performance_mode)
+        self.assertFalse(session.caps.stage_colors)
+        self.assertEqual(session.caps.link_ceiling, 8000)
+        self.assertIn(8000, session.caps.polling_rates)
+
+    def test_non_dpi_writes_are_available(self) -> None:
+        session = self._controller()
+        session.read_full()
+        self.assertEqual(session.set_polling(4000), 4000)
+        self.assertEqual(session.set_lift_off_code(2), 2)
+        self.assertEqual(session.set_debounce(4), 4)
+        self.assertEqual(session.set_led_mode(1, 1, 1)[0], 1)
+        self.assertEqual(session.set_button_action(2, "back"), "Back")
+        self.assertEqual(session.set_angle(5, True), (5, True))
+
+    def test_dpi_writes_are_refused_until_the_sensor_is_known(self) -> None:
+        session = self._controller()
+        session.read_full()
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_stage_dpi(0, 1600, 1600)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_stage_color(0, "#112233")
+        # Switching the active stage does not encode a DPI value, so it stays
+        # available even while the codec is unknown.
+        self.assertEqual(session.set_active_stage(1), 1)
 
 
 if __name__ == "__main__":

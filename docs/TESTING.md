@@ -78,6 +78,12 @@ For the models added since 0.9.0, a healthy read-only pass looks like this:
 | Buttons | named, e.g. `Back` | named, e.g. `Back` — not `Custom / unsupported` | named, e.g. `Back` |
 | `status` → Dongle fw | wired: absent | `Dongle fw` line when a receiver is used | `1.0.19` on the dongle |
 
+The ATK A9 Plus 3.0 and ATK F1 V3 Ultimate+ are experimental with an
+unidentified sensor: `status` prints `DPI writes : disabled until the sensor is
+identified`, and `caps` keeps the conservative 50–30000 DPI range. That is
+expected — stage values and colours are read-only while the DPI codec is
+unknown; the other settings are writable.
+
 `status` also prints the CID/MID implicitly through the model name; if the
 model reads `Unknown ATK/VXE mouse` on a receiver, the paired mouse did not
 answer — wake it and retry.
