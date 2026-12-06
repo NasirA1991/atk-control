@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Left-click lockout guard.** Remapping the last button that has Left click
+  is refused unless confirmed: the GUI shows a confirmation dialog and
+  `atkctl button` needs `--force`.
+- **DPI spin buttons stay on the sensor grid.** Above 10,000 DPI (ultra
+  sensors) and 30,000 DPI (step-50 sensors) an arrow press now moves to the
+  next selectable value. Before, the spin could show a value such as 12,010
+  while 12,000 was written.
+- **`--debug` keeps stdout clean.** The raw HID dump now goes to the debug log
+  on stderr, so `atkctl --debug --json …` stays parseable.
+- Removed a CI log archive that had been committed under `.cache/` and was
+  included in release tarballs.
 - Added **experimental support for the ATK A9 Plus 3.0** (CID/MID `2,34`,
   firmware `1.0.20`, over the `373b:1216` 1K receiver). The owner's report
   (issue #17) shows a `0xFF05` settings block: polling 1000 Hz, lift-off level
