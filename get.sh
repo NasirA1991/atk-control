@@ -4,7 +4,6 @@ set -euo pipefail
 umask 022
 
 REPO="NasirA1991/atk-control"
-MIN_VERSION="0.9.6"
 APP_ID="io.github.atkcontrol.AtkControl"
 AUR_PACKAGE="atk-control"
 BASE_URL="${GET_SH_BASE_URL:-}"
@@ -119,12 +118,6 @@ confirm() {
         y|Y|yes|YES) return 0 ;;
         *) die "aborted" ;;
     esac
-}
-
-version_ge() {
-    [ "$(printf '%s
-%s
-' "$1" "$2" | sort -V | head -n 1)" = "$2" ]
 }
 
 normalize_version() {
@@ -306,6 +299,43 @@ install_aur() {
     fi
 }
 
+install_host_udev() {
+    local src="$1"
+    need_sudo
+    if "$src/install.sh" --help 2>/dev/null | grep -q -- '--udev-only'; then
+        log "installing the host udev rule"
+        sudo "$src/install.sh" --udev-only
+        return 0
+    fi
+    # The one-line installer predates --udev-only in releases before 0.9.6.
+    # Install the rule the helper would have written instead of refusing the
+    # whole release.
+    local rule="$src/data/udev/71-atk-control.rules"
+    [ -f "$rule" ] || die "release v$VERSION ships no udev rule; copy /etc/udev/rules.d/71-atk-control.rules from a current release"
+    log "release v$VERSION predates the udev helper; installing the rule directly"
+    sudo install -Dm644 "$rule" /etc/udev/rules.d/71-atk-control.rules
+    if have udevadm; then
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --subsystem-match=hidraw
+    fi
+}
+
+remove_host_udev() {
+    local src="$1"
+    need_sudo
+    if "$src/uninstall.sh" --help 2>/dev/null | grep -q -- '--udev-only'; then
+        log "removing the host udev rule"
+        sudo "$src/uninstall.sh" --udev-only
+        return 0
+    fi
+    log "removing the host udev rule"
+    sudo rm -f /etc/udev/rules.d/71-atk-control.rules
+    if have udevadm; then
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --subsystem-match=hidraw
+    fi
+}
+
 install_flatpak() {
     have flatpak || die "flatpak is not installed; choose --method tarball"
     fetch_assets "atk-control-$VERSION-x86_64.flatpak" "atk-control-$VERSION.tar.gz"
@@ -316,11 +346,9 @@ install_flatpak() {
     fi
     log "installing the Flatpak"
     flatpak install --user -y "$TMP_DIR/atk-control-$VERSION-x86_64.flatpak"
-    need_sudo
     local src
     src="$(extract_source)"
-    log "installing the host udev rule"
-    sudo "$src/install.sh" --udev-only
+    install_host_udev "$src"
 }
 
 run_source_install() {
@@ -361,15 +389,10 @@ install_tarball() {
     fetch_assets "atk-control-$VERSION.tar.gz"
     local src
     src="$(extract_source)"
-    if ! "$src/install.sh" --help 2>/dev/null | grep -q -- '--udev-only'; then
-        die "release v$VERSION is older than the installer requires; use --method aur or wait for the next release"
-    fi
     if [ "$USER_INSTALL" -eq 1 ]; then
         log "installing for the current user"
         run_source_install "$src" --user
-        need_sudo
-        log "installing the host udev rule"
-        sudo "$src/install.sh" --udev-only
+        install_host_udev "$src"
     else
         need_sudo
         log "installing system-wide"
@@ -400,8 +423,7 @@ EOF
         if [ "$scope" = "user" ]; then
             log "removing the per-user install"
             "$src/uninstall.sh" --user
-            need_sudo
-            sudo "$src/uninstall.sh" --udev-only
+            remove_host_udev "$src"
         else
             need_sudo
             sudo "$src/uninstall.sh"
@@ -463,9 +485,6 @@ main() {
     latest_version
     detect_method
     require_tools
-    if [ "$METHOD" != "aur" ] && ! version_ge "$VERSION" "$MIN_VERSION"; then
-        die "release v$VERSION is older than the installer requires; use --method aur or wait for the next release"
-    fi
 
     if [ "$METHOD" != "aur" ]; then
         make_temp

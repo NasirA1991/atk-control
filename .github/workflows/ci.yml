@@ -79,7 +79,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          su -s /bin/bash tester -c "cd '$GITHUB_WORKSPACE' && ./get.sh --version 0.9.6 --dry-run --yes --user" > /tmp/get-sh.out 2>&1
+          # A published release older than the checkout must still plan: this
+          # is the regression from issue #16.
+          su -s /bin/bash tester -c "cd '$GITHUB_WORKSPACE' && ./get.sh --version 0.9.5 --dry-run --yes --user" > /tmp/get-sh.out 2>&1
           cat /tmp/get-sh.out
           grep -F 'method  : ${{ matrix.expected }}' /tmp/get-sh.out
 

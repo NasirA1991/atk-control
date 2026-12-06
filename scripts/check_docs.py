@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate documentation links, anchors and pinned download versions."""
+"""Validate documentation links, anchors and download version placeholders."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 VERSION_RE = re.compile(r"atk-control-(\d+\.\d+\.\d+)-x86_64")
+PLACEHOLDER_RE = re.compile(r"atk-control-X\.Y\.Z")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
@@ -43,6 +44,7 @@ def main() -> int:
     problems: list[str] = []
     checked_links = 0
     checked_versions = 0
+    checked_placeholders = 0
 
     for doc in DOCS:
         if not doc.exists():
@@ -78,8 +80,10 @@ def main() -> int:
                     f"does not match VERSION {version}"
                 )
 
-    if checked_versions == 0:
-        problems.append("no versioned download filenames found")
+        checked_placeholders += len(PLACEHOLDER_RE.findall(text))
+
+    if checked_placeholders == 0:
+        problems.append("no atk-control-X.Y.Z download placeholder found")
 
     if problems:
         for problem in problems:
@@ -89,7 +93,8 @@ def main() -> int:
 
     print(
         f"documentation checks passed: {len(DOCS)} files, "
-        f"{checked_links} local links, {checked_versions} version references"
+        f"{checked_links} local links, {checked_versions} pinned versions, "
+        f"{checked_placeholders} version placeholders"
     )
     return 0
 

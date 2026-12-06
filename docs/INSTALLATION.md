@@ -17,6 +17,10 @@ self-contained alternatives that still need host access to the mouse.
 | AppImage | Trying the app without installing packages | Uses host GTK/Python libraries | Manual, on the host |
 | Source | Development or unsupported distributions | Host libraries | Manual or via `install.sh` |
 
+Download examples use `X.Y.Z` for the release you downloaded. Check the
+[release page](https://github.com/NasirA1991/atk-control/releases/latest) for
+the current version.
+
 The AUR and source installs put `atk-control` and `atkctl` on your `PATH`.
 Flatpak and AppImage launch the app from their bundle; the Flatpak CLI is
 available as `flatpak run --command=atkctl io.github.atkcontrol.AtkControl`.
@@ -65,7 +69,7 @@ Download the `.flatpak` bundle from the
 then install it for your user:
 
 ```bash
-flatpak install --user ./atk-control-0.9.6-x86_64.flatpak
+flatpak install --user ./atk-control-X.Y.Z-x86_64.flatpak
 flatpak run io.github.atkcontrol.AtkControl
 ```
 
@@ -114,8 +118,8 @@ then make it executable:
 
 ```bash
 sha256sum --check SHA256SUMS
-chmod +x atk-control-0.9.6-x86_64.AppImage
-./atk-control-0.9.6-x86_64.AppImage
+chmod +x atk-control-X.Y.Z-x86_64.AppImage
+./atk-control-X.Y.Z-x86_64.AppImage
 ```
 
 The AppImage contains the application but **not** GTK, PyGObject or the other
@@ -136,7 +140,7 @@ run `sudo ./install.sh --udev-only` once. If access is blocked, the app's
 To check the app without a tray host:
 
 ```bash
-./atk-control-0.9.6-x86_64.AppImage --no-tray
+./atk-control-X.Y.Z-x86_64.AppImage --no-tray
 ```
 
 There is nothing to uninstall; delete the AppImage when finished.

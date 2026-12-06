@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The one-line installer installs published releases again.** `get.sh` no
+  longer refuses a release older than the checkout's `VERSION`. When a release
+  predates `install.sh --udev-only`, the installer writes the host udev rule
+  directly instead of aborting, so Flatpak and tarball installs work while
+  `main` is ahead of the latest tag (issue #16).
+- **Install docs no longer pin an unpublished download.** README and the
+  installation guides use the `atk-control-X.Y.Z` placeholder, and
+  `scripts/check_docs.py` checks that placeholder instead of requiring the
+  checkout's version in a filename.
 - Promoted the **ATK A9 Ultimate** to verified after its owner confirmed
   settings writes, read-back and reconnect persistence on both the cable and
   the 8K dongle. Lift-off code `6` remains unmapped and the model records that
