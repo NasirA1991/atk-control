@@ -883,7 +883,6 @@ class Controller:
         # Preflight every shared read before the first write.  In particular,
         # a failed colour-group read must never be replaced by zero bytes: the
         # other four bytes belong to a neighbouring stage.
-        system = bytearray(self.transport.read_eeprom(ADDR_SYSTEM, 10))
         group_address = None
         group = None
         if packed_color is not None and self.caps.stage_colors:
@@ -906,8 +905,10 @@ class Controller:
                 "The mouse did not retain the new stage colour",
             )
 
-        system[2:4] = pack_pair(new_index + 1)
-        self.transport.write_eeprom(ADDR_SYSTEM, bytes(system[:6]))
+        # Write only the stage-count pair.  Rewriting the whole system row
+        # from an earlier read could undo a polling or active-stage change the
+        # mouse made in between (the same race set_polling() avoids).
+        self.transport.write_eeprom(ADDR_SYSTEM + 2, pack_pair(new_index + 1))
         time.sleep(0.05)
         system_after = self.transport.read_eeprom(ADDR_SYSTEM, 10)
         self._require(
@@ -921,12 +922,14 @@ class Controller:
 
     def remove_last_stage(self) -> int:
         self._require(self.state.stage_count > 1, "At least one DPI stage is required")
-        system = bytearray(self.transport.read_eeprom(ADDR_SYSTEM, 10))
         new_count = self.state.stage_count - 1
         active = min(self.state.active_stage, new_count - 1)
-        system[2:4] = pack_pair(new_count)
-        system[4:6] = pack_pair(active)
-        self.transport.write_eeprom(ADDR_SYSTEM, bytes(system[:6]))
+        # Stage count and active stage go out in one write so the mouse never
+        # holds an active stage beyond the count; the polling pair at
+        # ADDR_SYSTEM is left alone.
+        self.transport.write_eeprom(
+            ADDR_SYSTEM + 2, pack_pair(new_count) + pack_pair(active)
+        )
         time.sleep(0.05)
         system_after = self.transport.read_eeprom(ADDR_SYSTEM, 10)
         self._require(

@@ -115,6 +115,15 @@ class _ColorReadFailure(FakeTransport):
         return super().read_eeprom(addr, length)
 
 
+class _PollingChangesMidway(FakeTransport):
+    """Polling changes to 1000 Hz on the mouse after the first DPI write."""
+
+    def write_eeprom(self, addr: int, data: bytes) -> None:
+        super().write_eeprom(addr, data)
+        if 0x000C <= addr < 0x002C:
+            self.mem[0:2] = pack_pair(0x01)
+
+
 class _BadBattery(FakeTransport):
     def read_battery(self):
         return {"percent": 255, "charging": False, "millivolts": 3980}
@@ -272,6 +281,29 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.fake.read_eeprom(group + 4, 4), b"\x11\x22\x33\x00")
         self.assertEqual(self.ctl.remove_last_stage(), 4)
         self.assertEqual(self.ctl.state.stage_count, 4)
+
+    def test_stage_count_writes_leave_polling_alone(self) -> None:
+        # The mouse (or another tool) switches polling to 1000 Hz while
+        # add_stage() is busy writing the new DPI record.  The stage-count
+        # write must not put the old polling value back.
+        fake = _PollingChangesMidway()
+        self.ctl.transport = fake
+        self.assertEqual(self.ctl.add_stage(), 5)
+        self.assertEqual(bytes(fake.mem[0:2]), pack_pair(0x01))
+        self.assertEqual(self.ctl.remove_last_stage(), 4)
+        self.assertEqual(bytes(fake.mem[0:2]), pack_pair(0x01))
+        system_writes = [(addr, data) for addr, data in fake.writes if addr < 0x000A]
+        self.assertTrue(system_writes)
+        for addr, _data in system_writes:
+            self.assertGreaterEqual(addr, 0x0002, "a stage-count write touched polling")
+
+    def test_remove_last_stage_moves_active_stage_in_range(self) -> None:
+        self.ctl.set_active_stage(3)
+        self.assertEqual(self.ctl.remove_last_stage(), 3)
+        system = self.fake.read_eeprom(0x0000, 6)
+        self.assertEqual(protocol.decode_pair(system[2], system[3]), 3)
+        self.assertEqual(protocol.decode_pair(system[4], system[5]), 2)
+        self.assertEqual(self.ctl.state.active_stage, 2)
 
     def test_commit_settings_round_trips_profile(self) -> None:
         self.ctl.transport.profile = 0  # the mouse is on profile 1
