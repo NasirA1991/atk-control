@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Stage add/remove no longer rewrites polling.** `add-stage` and
+  `remove-stage` write only the stage-count and active-stage pairs instead of
+  the whole system row, so a polling change made in between is not reverted.
 - **Left-click lockout guard.** Remapping the last button that has Left click
   is refused unless confirmed: the GUI shows a confirmation dialog and
   `atkctl button` needs `--force`.
