@@ -20,9 +20,9 @@ The app verifies every reply checksum and reads every write back.
 
 ## 0xFF05 / 64-byte protocol
 
-Newer devices (ATK Dragonfly A9 Pro Max 2.0 family) expose a vendor usage page
-`0xff05` collection with report ID `8` and a 63-byte report. The 64-byte frame
-including the report ID is:
+Newer devices (ATK Dragonfly A9 Pro Max 2.0 family, wired `373b:1264` and 8K
+dongle `373b:11dc`) expose a vendor usage page `0xff05` collection with report
+ID `8` and a 63-byte report. The 64-byte frame including the report ID is:
 
 ```
 08 <checksum> 72 <param_len> <sn> <target> <command> <cmd_len> <data...>
@@ -68,6 +68,7 @@ firmware quirks are handled:
 
 That receiver also answers for an R1 S NK (`2,9`) and for other NearLink mice,
 so the model must come from CID/MID, never from the USB id.
+The mouse has no lighting, stage colours or performance-mode hardware.
 
 ## Reference cross-check
 
@@ -152,8 +153,35 @@ the shared map: polling 1000 Hz, four stages (950 / 1650 / 1200 / 2950 DPI, all
 multiples of 50 inside the PAW3395SE table), lift-off code `1`, debounce 8 ms,
 Motion Sync on, sleep 60 s, rotation `0` / off, LED off with brightness and
 speed `1`, two stage colours and the six standard button records. The model is
-writable from 0.9.2, but no write has been exercised on that hardware yet, so it
-stays labelled experimental in the README.
+writable from 0.9.2; its owner confirmed polling and DPI writes, but the
+remaining controls have not been exercised, so it stays labelled experimental
+in the README.
+
+## Model notes
+
+These entries were added from owner reports after the protocol sections above.
+They record the CID/MID identity and the settings surface from the report; the
+README only shows the current support level.
+
+- **ATK A9 Plus 3.0** (CID/MID `2,34`, firmware `1.0.20`, `0xFF05`, 1K receiver
+  `373b:1216`). The config block reads polling 1000 Hz, lift-off level `6`
+  (unmapped), debounce 8 ms, Motion Sync on, ripple off, sleep 30 s and class-0
+  button records. Polling, lift-off, debounce, Motion Sync, ripple, sleep,
+  profiles and button remapping are writable. There is no lighting, rotation or
+  performance mode. The sensor is unidentified, so DPI and stage colours stay
+  read-only.
+- **ATK F1 V3 Ultimate+** (CID/MID `1,62`, firmware `1.21`, `0xFF02`, 8K dongle
+  `373b:1278`). The report shows polling 8000 Hz, five stages
+  (400/800/1600/3200/3200, active stage 2), lift-off 2.0 mm, debounce 4 ms,
+  Motion Sync off, ripple on, sleep 60 s, rotation `0` / on, performance mode
+  and the six standard button records. Polling up to 8 kHz, lift-off, debounce,
+  Motion Sync, ripple, sleep, rotation, lighting, Basic/Competitive performance
+  mode, profiles and buttons are writable. The report omitted the raw registers
+  and the sensor is unidentified, so DPI and stage colours stay read-only.
+- **VXE Dragonfly R2** (CID/MID `2,19`, firmware `1.0.18`, `0xFF05`, 1K receiver
+  `373b:1216`). The issue identifies the model and protocol, but the attached
+  report is missing, so this is an identity-only read-only entry until the raw
+  blocks are provided.
 
 ## Receiver identification
 

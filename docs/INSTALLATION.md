@@ -12,6 +12,7 @@ self-contained alternatives that still need host access to the mouse.
 
 | Method | Best for | Dependency handling | udev rule |
 | --- | --- | --- | --- |
+| One-line installer (`get.sh`) | Any distribution; picks AUR, Flatpak or tarball | Verified download; dependency check | Depends on the chosen method |
 | AUR (`atk-control`) | Arch Linux, CachyOS, EndeavourOS, Manjaro | Installed by the package | Included |
 | Flatpak | Distribution-independent desktop install | Bundled app; GNOME runtime required | Manual, on the host |
 | AppImage | Trying the app without installing packages | Uses host GTK/Python libraries | Manual, on the host |
@@ -39,6 +40,30 @@ permissions.
 A StatusNotifierItem host is optional. KDE Plasma provides one; GNOME needs an
 extension such as AppIndicator. The app works without a tray using
 `atk-control --no-tray`.
+
+## One-line installer
+
+`get.sh` is served from `main` and downloads a release. It picks the AUR on
+Arch-based systems, Flatpak where it is installed, and the release tarball
+otherwise:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh | bash
+```
+
+Read it first if you prefer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh -o get.sh
+less get.sh
+bash get.sh
+```
+
+It refuses to run as root, verifies every download against `SHA256SUMS` and
+confirms the plan before changing anything. Options: `--user`, `--method
+aur|flatpak|tarball`, `--version X.Y.Z`, `--yes`, `--dry-run` and `--uninstall`.
+On a non-Arch system without Flatpak, pass `--method tarball`. Read the script
+before running it, and never pipe it from `curl` into `sudo`.
 
 ## Arch Linux and derivatives (AUR)
 
@@ -202,6 +227,20 @@ sudo ./uninstall.sh --udev-only
 
 `pip install .` is not supported. The Python metadata exists for development
 tooling; pip would not install the desktop files, icons or udev rule.
+
+## From the source tarball
+
+Extract the release tarball and run the same installer:
+
+```bash
+tar -xzf atk-control-X.Y.Z.tar.gz
+cd atk-control-X.Y.Z
+sudo ./install.sh
+```
+
+Use `./install.sh --user` for a per-user install, then install the host rule
+with `sudo ./install.sh --udev-only` as described under
+[HID permissions](#hid-permissions).
 
 ## HID permissions
 
