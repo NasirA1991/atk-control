@@ -59,3 +59,9 @@ Unknown models must remain read-only.
 - Run `ruff check .` and `mypy atk_control`.
 - Keep protocol changes small and explain the hardware evidence.
 - Do not add network access or telemetry.
+
+## Releases
+
+Release notes are generated from the matching `CHANGELOG.md` section and shown
+above the download assets on GitHub. Keep that section short and user-facing;
+the tagging and publishing steps are in [docs/RELEASING.md](docs/RELEASING.md).

@@ -18,6 +18,7 @@ supported hardware and quick installation. These guides go into detail.
 | Guide | What it covers |
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | Development setup, tests, linting and pull requests |
+| [Releasing](RELEASING.md) | Changelog style, version bump, tagging and release-notes workflow |
 | [Protocol notes](PROTOCOL.md) | v1 and v2 hardware protocol, registers and evidence |
 | [Security policy](../SECURITY.md) | Permission scope, local-only design and reporting vulnerabilities |
 | [Changelog](../CHANGELOG.md) | Release history and notable fixes |

@@ -2,6 +2,9 @@
 
 ## 0.9.7 — 2026-12-09
 
+Two new experimental models with identified sensors and writable DPI: the ATK
+A9 NB Ultra and the VXE R1 SE+ HyperCore 26K.
+
 - Added **experimental support for the ATK A9 NB Ultra** (CID/MID `2,115`,
   firmware `2.10`, over the `373b:11f4` 8K tower dongle). The raw stage records
   decode under the PAW3950Ultra encoding, so DPI now reads 400/800/1600/3200
