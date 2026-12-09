@@ -83,6 +83,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.7" date="2026-12-09">
+      <description>
+        <p>Adds experimental support for the ATK A9 NB Ultra and the VXE R1 SE+ HyperCore 26K. The A9 NB Ultra now decodes DPI with its PAW3950 Ultra sensor; the 26K revision uses its identified sensor for four DPI stages, polling, performance mode and buttons. Both entries can be verified with the model testing guide.</p>
+      </description>
+    </release>
     <release version="0.9.6" date="2026-12-06">
       <description>
         <p>Installer and permission hardening, with the one-line installer installing published releases again. Adds experimental support for the ATK A9 Plus 3.0 and ATK F1 V3 Ultimate+, and recognises the VXE Dragonfly R2 read-only. Fixes the debug HID dump polluting stdout, DPI spin values falling off the sensor grid, accidental loss of the last Left click, and stage add/remove rewriting polling. The README is rewritten for new users.</p>

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.7 — 2026-12-09
+
+- Added **experimental support for the ATK A9 NB Ultra** (CID/MID `2,115`,
+  firmware `2.10`, over the `373b:11f4` 8K tower dongle). The raw stage records
+  decode under the PAW3950Ultra encoding, so DPI now reads 400/800/1600/3200
+  instead of the step-50 values. Polling, DPI, lift-off, debounce, Motion Sync,
+  ripple, sleep, rotation, lighting, stage colours, profiles and buttons are
+  writable; there is no performance mode. Lift-off level `6` remains unmapped.
+- Added **experimental support for the VXE R1 SE+ HyperCore 26K** (CID/MID
+  `2,22`, firmware `1.0.20`, `0xFF05`, over the `373b:133f` 1K receiver or
+  `373b:12dc` cable). The 26K sensor is identified, so four stages
+  (400/800/1600/2400), polling, performance mode and buttons are writable.
+  The revision has no lighting, rotation or stage colours.
+
 ## 0.9.6 — 2026-12-06
 
 - **Stage add/remove no longer rewrites polling.** `add-stage` and
