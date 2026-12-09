@@ -124,6 +124,7 @@ RECEIVER_CEILINGS: dict[int, int] = {
     0x10C9: 1000,
     0x11A9: 4000,  # ATK / VXE 4K dongle
     0x1216: 1000,  # ATK NK mouse NANO dongle (NearLink 1K, R1 NK / A9 Plus)
+    0x133F: 1000,  # MADLIONS Wireless mouse -1k dongle (R1 SE+ HyperCore)
     0xF400: 1000,
     0xF505: 4000,
     0xF50B: 1000,

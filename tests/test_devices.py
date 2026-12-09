@@ -107,6 +107,50 @@ class ModelTests(unittest.TestCase):
         caps = devices.capabilities_for(model=model, receiver=receiver)
         self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
 
+    def test_atk_a9_nb_ultra_identity(self) -> None:
+        model = devices.model_for(
+            2, 115, 0x373B, 0x11F4, "Compx Wireless mouse-8K TOWER dongle"
+        )
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "ATK A9 NB Ultra")
+        self.assertEqual(model.sensor, "PAW3950Ultra")
+        self.assertTrue(model.dpi_writable)
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertTrue(model.button_remap)
+        self.assertTrue(model.angle_supported)
+        self.assertTrue(model.dpi_lighting)
+        self.assertTrue(model.stage_colors)
+        self.assertFalse(model.performance_mode)
+        receiver = devices.receiver_for(0x11F4, "Compx Wireless mouse-8K TOWER dongle")
+        self.assertIsNotNone(receiver)
+        assert receiver is not None
+        caps = devices.capabilities_for(model=model, receiver=receiver)
+        self.assertEqual(caps.polling_rates[-1], 8000)
+
+    def test_vxe_r1_se_plus_hypercore_identity(self) -> None:
+        model = devices.v2_model_for(
+            2, 22, 0x373B, 0x133F, "MADLIONS Wireless mouse -1k dongle"
+        )
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "VXE R1 SE+ (HyperCore 26K)")
+        self.assertEqual(model.brand, "VXE")
+        self.assertEqual(model.sensor, "CORE26K")
+        self.assertTrue(model.dpi_writable)
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertTrue(model.button_remap)
+        self.assertTrue(model.normalizes_default_buttons)
+        self.assertTrue(model.performance_mode)
+        self.assertFalse(model.angle_supported)
+        self.assertFalse(model.dpi_lighting)
+        self.assertFalse(model.stage_colors)
+        receiver = devices.receiver_for(0x133F, "MADLIONS Wireless mouse -1k dongle")
+        self.assertIsNotNone(receiver)
+        assert receiver is not None
+        caps = devices.capabilities_for(model=model, receiver=receiver)
+        self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
+
     def test_vxe_dragonfly_r2_is_read_only_until_the_report_arrives(self) -> None:
         model = devices.v2_model_for(2, 19, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
         self.assertIsNotNone(model)

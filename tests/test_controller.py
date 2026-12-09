@@ -852,6 +852,81 @@ class A9Plus3ControllerTests(unittest.TestCase):
             session.set_stage_color(0, "#112233")
 
 
+class _R1SEHyperCoreTransport(_FakeV2Transport):
+    """VXE R1 SE+ HyperCore 26K: 0xFF05, 1K link, class-0 buttons."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.identity = (2, 22)
+        self.config[2] = protocol.V2_RATE_TO_CODE[1000]
+        self.config[5] = 0
+        self.config[6] = 1
+        self.config[8] = 0
+        self.config[9:11] = (30).to_bytes(2, "little")
+        self.config[11] = 4
+        self.dpi = bytearray(66)
+        self.dpi[0] = 3
+        self.dpi[1] = 8
+        for index, dpi in enumerate((400, 800, 1600, 2400)):
+            self._put_stage(index, dpi, dpi, "#ffffff")
+        self.buttons = bytearray(30)
+        self.light = b"\x00\x00\x00"
+        self.sensor = 4
+
+    def read_version(self):
+        return "1.0.20"
+
+    def read_dongle_version(self):
+        return "1.0.20"
+
+
+class R1SEHyperCoreTests(unittest.TestCase):
+    def _controller(self):
+        info = DeviceInfo(
+            "/dev/hidraw-r1se-hypercore", 0x373B, 0x133F,
+            "MADLIONS Wireless mouse -1k dongle", "0800", "0100",
+            True, b"", "v2", True,
+        )
+        session = controller.V2Controller(info)
+        session.transport = _R1SEHyperCoreTransport()
+        return session
+
+    def test_hypercore_identity_and_dpi_are_writable(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE R1 SE+ (HyperCore 26K)")
+        self.assertEqual(state.sensor, "CORE26K")
+        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(state.read_only)
+        self.assertTrue(state.dpi_writable)
+        self.assertEqual(state.stage_count, 4)
+        self.assertEqual(
+            state.stages,
+            [(400, 400), (800, 800), (1600, 1600), (2400, 2400)],
+        )
+        self.assertEqual(state.active_stage, 3)
+        self.assertEqual(state.dpi, 2400)
+        self.assertEqual(state.polling_rate, 1000)
+        self.assertTrue(state.supports_button_remap)
+        self.assertTrue(state.supports_performance_mode)
+        self.assertFalse(state.supports_angle)
+        self.assertFalse(state.supports_lighting)
+        self.assertFalse(state.supports_stage_colors)
+        self.assertEqual(
+            [button.action_id for button in state.buttons],
+            ["left", "right", "middle", "back", "forward", "dpi_cycle"],
+        )
+        self.assertEqual(session.caps.link_ceiling, 1000)
+
+    def test_writes_are_verified(self) -> None:
+        session = self._controller()
+        session.read_full()
+        self.assertEqual(session.set_stage_dpi(0, 800, 800), (800, 800))
+        self.assertEqual(session.set_polling(500), 500)
+        self.assertEqual(session.set_sensor_mode(1), 1)
+        self.assertEqual(session.set_button_action(2, "back"), "Back")
+
+
 class _A9UltimateIdentity(FakeTransport):
     def read_identity(self):
         return 1, 3
@@ -897,6 +972,61 @@ class A9UltimateTests(unittest.TestCase):
         self.assertEqual(session.caps.link_ceiling, 8000)
         self.assertIn(4000, session.caps.polling_rates)
         self.assertEqual(session.set_polling(4000), 4000)
+
+
+class _A9NBUltraTransport(FakeTransport):
+    def __init__(self) -> None:
+        super().__init__()
+        put(self.mem, 0x0000, pack_pair(0x01) + pack_pair(4) + pack_pair(2))
+        for index, dpi in enumerate((400, 800, 1600, 3200)):
+            put(self.mem, 0x000C + index * 4,
+                protocol.pack_dpi_stage(dpi, dpi, "ultra"))
+        # The report has no performance mode; clear the shared sensor-mode row.
+        put(self.mem, 0x00B5, b"\x00" * 6)
+
+    def read_identity(self):
+        return 2, 115
+
+    def read_firmware(self, attempts=1):
+        return "2.10"
+
+
+class A9NBUltraTests(unittest.TestCase):
+    def _controller(self):
+        info = DeviceInfo(
+            "/dev/hidraw-a9nb", 0x373B, 0x11F4,
+            "Compx Wireless mouse-8K TOWER dongle", "0210", "0210",
+            True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = _A9NBUltraTransport()
+        return session
+
+    def test_ultra_identity_decodes_dpi_and_enables_settings(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "ATK A9 NB Ultra")
+        self.assertEqual(state.sensor, "PAW3950Ultra")
+        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(state.read_only)
+        self.assertTrue(state.dpi_writable)
+        self.assertEqual(state.stages, [(400, 400), (800, 800), (1600, 1600), (3200, 3200)])
+        self.assertEqual(state.dpi, 1600)
+        self.assertEqual(state.polling_rate, 1000)
+        self.assertTrue(state.supports_button_remap)
+        self.assertTrue(state.supports_angle)
+        self.assertTrue(state.supports_lighting)
+        self.assertTrue(state.supports_stage_colors)
+        self.assertFalse(state.supports_performance_mode)
+        self.assertEqual(session.caps.link_ceiling, 8000)
+
+    def test_reversible_writes_use_the_ultra_codec(self) -> None:
+        session = self._controller()
+        session.read_full()
+        self.assertEqual(session.set_stage_dpi(1, 800, 800), (800, 800))
+        self.assertEqual(session.set_polling(4000), 4000)
+        self.assertEqual(session.set_stage_color(0, "#112233"), "#112233")
+        self.assertEqual(session.set_button_action(2, "back"), "Back")
 
 
 class DpiWriteGateTests(unittest.TestCase):

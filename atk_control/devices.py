@@ -159,6 +159,15 @@ MODELS: tuple[Model, ...] = (
                    "path confirmed; owner reported settings persisted across "
                    "reconnect on both links, 2026-11-16 (issue #11). "
                    "Lift-off code 6 remains unmapped."),
+    # ATK A9 NB Ultra (CID/MID 2,115, firmware 2.10) over the 373b:11f4 8K
+    # tower dongle.  The stage records decode under the PAW3950Ultra encoding
+    # (400/800/1600/3200, not the 2000-16000 the step-50 table gives), and the
+    # retail specification lists a PAW3950 Ultra.  Polling 1000 Hz, lift-off
+    # level 6 (unmapped), debounce 1 ms, Motion Sync on, ripple off, sleep
+    # 60 s, rotation off, lighting and the six standard button records.  No
+    # performance mode.  The receiver is shared, so the identity is the key.
+    Model(2, 115, "ATK A9 NB Ultra", "ATK", "PAW3950Ultra", 8000,
+          button_remap=True, support=SUPPORT_EXPERIMENTAL),
     # ATK F1 V3 Ultimate+ (CID/MID 1,62) on the 373b:1278 8K dongle-L.  The
     # owner's report (issue #19, firmware 1.21) shows a complete 0xFF02
     # settings surface: polling 8000 Hz, five DPI stages, lift-off 2.0 mm,
@@ -255,6 +264,18 @@ V2_MODELS: tuple[Model, ...] = (
           performance_mode=False, sensor_max=False, button_remap=True,
           bottom_button=True,
           usb_ids=((0x373B, 0x1216),),
+          normalizes_default_buttons=True),
+    # VXE R1 SE+ (HyperCore 26K), CID/MID 2,22, firmware 1.0.20.  This newer
+    # 0xFF05 revision reports four stages (400/800/1600/2400), polling 1000 Hz,
+    # debounce 4 ms, Motion Sync on, ripple off, sleep 30 s, performance mode
+    # on, no rotation, no lighting or stage colours, and class-0 button
+    # records.  The 26K sensor is already in SENSORS, and the 0xFF05 DPI block
+    # stores values directly, so DPI writes use that range.
+    Model(2, 22, "VXE R1 SE+ (HyperCore 26K)", "VXE", "CORE26K", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=False, button_remap=True,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x12DC), (0x373B, 0x133F)),
           normalizes_default_buttons=True),
     # VXE Dragonfly R2 (CID/MID 2,19) over the shared 373b:1216 1K receiver.
     # The issue body identifies the model and protocol but the attached report
