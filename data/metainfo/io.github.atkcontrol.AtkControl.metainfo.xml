@@ -83,6 +83,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.8" date="2026-12-11">
+      <description>
+        <p>Adds DPI and stage-colour support for the ATK F1 V3 Ultimate+ after its raw report identified the PAW3955 sensor. Also stops a false stage-switch error on 0xFF05 mice whose firmware applies the new active stage just after the write reply.</p>
+      </description>
+    </release>
     <release version="0.9.7" date="2026-12-09">
       <description>
         <p>Adds experimental support for the ATK A9 NB Ultra and the VXE R1 SE+ HyperCore 26K. The A9 NB Ultra now decodes DPI with its PAW3950 Ultra sensor; the 26K revision uses its identified sensor for four DPI stages, polling, performance mode and buttons. Both entries can be verified with the model testing guide.</p>

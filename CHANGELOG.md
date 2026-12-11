@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.8 — 2026-12-11
+
+- Added **ATK F1 V3 Ultimate+** DPI support (experimental).
+- Fixed a false “mouse did not switch DPI stage” error on `0xFF05` mice.
+
 ## 0.9.7 — 2026-12-09
 
 - Added **ATK A9 NB Ultra** support (experimental).
