@@ -560,6 +560,29 @@ class _FakeV2Transport:
         self.buttons = bytearray(30)
 
 
+class _LaggingActiveTransport(_FakeV2Transport):
+    """Firmware returns the old active-stage byte for two reads after a write."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pending_active: int | None = None
+        self._active_lag = 0
+
+    def set_dpi(self, stage, x, y, color, active):
+        super().set_dpi(stage, x, y, color, active)
+        self._pending_active = stage if active else None
+        self._active_lag = 2
+
+    def read_dpi(self):
+        raw = bytearray(super().read_dpi())
+        if self._pending_active is not None and self._active_lag > 0:
+            self._active_lag -= 1
+            raw[0] = 0
+            return bytes(raw)
+        self._pending_active = None
+        return bytes(raw)
+
+
 class V2ControllerTests(unittest.TestCase):
     def _controller(self):
         info = DeviceInfo(
@@ -618,6 +641,13 @@ class V2ControllerTests(unittest.TestCase):
         self.assertEqual(session.set_active_stage(1), 1)
         self.assertEqual(session.state.active_stage, 1)
         self.assertEqual(session.state.dpi, 3200)
+
+    def test_active_stage_waits_for_the_firmware_to_apply(self) -> None:
+        session = self._controller()
+        session.transport = _LaggingActiveTransport()
+        session.read_full()
+        self.assertEqual(session.set_active_stage(1), 1)
+        self.assertEqual(session.state.active_stage, 1)
 
     def test_button_remap_and_reset(self) -> None:
         session = self._controller()
@@ -1128,19 +1158,20 @@ class F1V3ControllerTests(unittest.TestCase):
         session.transport = _F1V3Transport()
         return session
 
-    def test_experimental_identity_keeps_dpi_read_only(self) -> None:
+    def test_identity_enables_dpi(self) -> None:
         session = self._controller()
         state = session.read_full()
         self.assertEqual(state.model_name, "ATK F1 V3 Ultimate+")
-        self.assertEqual(state.sensor, "Unknown sensor")
+        self.assertEqual(state.sensor, "PAW3955")
         self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
         self.assertFalse(state.read_only)
-        self.assertFalse(state.dpi_writable)
+        self.assertTrue(state.dpi_writable)
         self.assertTrue(state.supports_button_remap)
         self.assertTrue(state.supports_angle)
         self.assertTrue(state.supports_lighting)
         self.assertTrue(state.supports_performance_mode)
-        self.assertFalse(session.caps.stage_colors)
+        self.assertTrue(session.caps.stage_colors)
+        self.assertEqual(state.stages, [(400, 400), (800, 800), (1600, 1600), (3200, 3200)])
         self.assertEqual(session.caps.link_ceiling, 8000)
         self.assertIn(8000, session.caps.polling_rates)
 
@@ -1154,15 +1185,11 @@ class F1V3ControllerTests(unittest.TestCase):
         self.assertEqual(session.set_button_action(2, "back"), "Back")
         self.assertEqual(session.set_angle(5, True), (5, True))
 
-    def test_dpi_writes_are_refused_until_the_sensor_is_known(self) -> None:
+    def test_dpi_and_stage_colour_writes_are_verified(self) -> None:
         session = self._controller()
         session.read_full()
-        with self.assertRaises(protocol.ProtocolError):
-            session.set_stage_dpi(0, 1600, 1600)
-        with self.assertRaises(protocol.ProtocolError):
-            session.set_stage_color(0, "#112233")
-        # Switching the active stage does not encode a DPI value, so it stays
-        # available even while the codec is unknown.
+        self.assertEqual(session.set_stage_dpi(0, 800, 800), (800, 800))
+        self.assertEqual(session.set_stage_color(0, "#112233"), "#112233")
         self.assertEqual(session.set_active_stage(1), 1)
 
 

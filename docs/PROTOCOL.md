@@ -176,8 +176,9 @@ README only shows the current support level.
   Motion Sync off, ripple on, sleep 60 s, rotation `0` / on, performance mode
   and the six standard button records. Polling up to 8 kHz, lift-off, debounce,
   Motion Sync, ripple, sleep, rotation, lighting, Basic/Competitive performance
-  mode, profiles and buttons are writable. The report omitted the raw registers
-  and the sensor is unidentified, so DPI and stage colours stay read-only.
+  mode, profiles, DPI and stage colours are writable. The later raw report
+  decodes the stage bytes (`07`/`0f`/`1f`/`3f`) as 400/800/1600/3200 under the
+  step-50 table, matching the PAW3955 Master specification.
 - **VXE Dragonfly R2** (CID/MID `2,19`, firmware `1.0.18`, `0xFF05`, 1K receiver
   `373b:1216`). The issue identifies the model and protocol, but the attached
   report is missing, so this is an identity-only read-only entry until the raw

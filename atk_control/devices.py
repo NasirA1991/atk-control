@@ -30,6 +30,7 @@ SENSORS: dict[str, Sensor] = {
     "PAW3395SE": Sensor("PAW3395SE", "step50", 100, 18000),
     "PAW3950": Sensor("PAW3950", "step50", 50, 36000),
     "PAW3950Ultra": Sensor("PAW3950Ultra", "ultra", 10, 42000),
+    "PAW3955": Sensor("PAW3955", "step50", 50, 50000),
     "PAW3950DM": Sensor("PAW3950DM", "step50", 50, 36000),
     "PAW3395Ultra": Sensor("PAW3395Ultra", "step50", 100, 30000),
     "PAW3311": Sensor("PAW3311", "step50", 200, 15000),
@@ -169,15 +170,15 @@ MODELS: tuple[Model, ...] = (
     Model(2, 115, "ATK A9 NB Ultra", "ATK", "PAW3950Ultra", 8000,
           button_remap=True, support=SUPPORT_EXPERIMENTAL),
     # ATK F1 V3 Ultimate+ (CID/MID 1,62) on the 373b:1278 8K dongle-L.  The
-    # owner's report (issue #19, firmware 1.21) shows a complete 0xFF02
+    # owner's raw report (issue #19, firmware 1.21) shows a complete 0xFF02
     # settings surface: polling 8000 Hz, five DPI stages, lift-off 2.0 mm,
     # debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation 0/on,
-    # lighting and the standard button records.  The report omitted the raw
-    # registers and the sensor is still unidentified, so DPI and stage-colour
-    # writes stay blocked until the DPI codec is confirmed.  The 8K dongle is
-    # shared with other mice, so no USB id is attached; the identity is the key.
-    Model(1, 62, "ATK F1 V3 Ultimate+", "ATK", "Unknown sensor", 8000,
-          button_remap=True, performance_mode=True, stage_colors=False,
+    # lighting and the standard button records.  The stage bytes (07/0f/1f/3f)
+    # decode as 400/800/1600/3200 under the step-50 table, matching the
+    # PAW3955 Master specification.  The 8K dongle is shared with other mice,
+    # so no USB id is attached; the identity is the key.
+    Model(1, 62, "ATK F1 V3 Ultimate+", "ATK", "PAW3955", 8000,
+          button_remap=True, performance_mode=True,
           support=SUPPORT_EXPERIMENTAL),
     Model(2, 114, "VXE R1 Ultra", "VXE", "PAW3395", 8000),
 )

@@ -53,6 +53,13 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(sensor.max_dpi, 26000)
         self.assertIn(26000, sensor.options())
 
+    def test_paw3955_sensor(self) -> None:
+        sensor = devices.SENSORS["PAW3955"]
+        self.assertEqual(sensor.family, "step50")
+        self.assertEqual(sensor.min_dpi, 50)
+        self.assertEqual(sensor.max_dpi, 50000)
+        self.assertIn(50000, sensor.options())
+
     def test_a9_ultimate_identity(self) -> None:
         model = devices.model_for(1, 3, 0x373B, 0x11B6, "Compx ATK A9 Ultimate")
         self.assertIsNotNone(model)
@@ -76,14 +83,14 @@ class ModelTests(unittest.TestCase):
         self.assertIsNotNone(model)
         assert model is not None
         self.assertEqual(model.name, "ATK F1 V3 Ultimate+")
-        self.assertEqual(model.sensor, "Unknown sensor")
-        self.assertFalse(model.dpi_writable)
+        self.assertEqual(model.sensor, "PAW3955")
+        self.assertTrue(model.dpi_writable)
         self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
         self.assertTrue(model.button_remap)
         self.assertTrue(model.angle_supported)
         self.assertTrue(model.dpi_lighting)
         self.assertTrue(model.performance_mode)
-        self.assertFalse(model.stage_colors)
+        self.assertTrue(model.stage_colors)
         # The 8K dongle is shared, so the USB id must not identify the model.
         self.assertIsNone(devices.MODEL_BY_USB.get((0x373B, 0x1278)))
 

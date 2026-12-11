@@ -1448,9 +1448,14 @@ class V2Controller:
         x, y = self.state.stages[index]
         color = self.state.stage_colors[index] if index < len(self.state.stage_colors) else "#ffffff"
         self.transport.set_dpi(index, x, y, color, True)
-        self._reload_dpi()
-        self._require(self.state.active_stage == index, "The mouse did not switch DPI stage")
-        return index
+        # Some 0xFF05 firmware applies the active-stage byte just after the
+        # write reply, so an immediate read can still return the old stage.
+        for _attempt in range(3):
+            time.sleep(0.05)
+            self._reload_dpi()
+            if self.state.active_stage == index:
+                return index
+        raise ProtocolError("The mouse did not switch DPI stage")
 
     def _reload_dpi(self) -> None:
         self._apply_dpi(self.state, self.transport.read_dpi())
