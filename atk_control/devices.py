@@ -81,7 +81,11 @@ class Model:
 
     @property
     def experimental(self) -> bool:
-        """True when the entry is read-only.  Kept for the existing callers."""
+        """Legacy read-only alias; use ``read_only``.
+
+        This is not the ``SUPPORT_EXPERIMENTAL`` level; it predates the
+        support field and is kept for existing state/JSON callers.
+        """
         return self.support == SUPPORT_RECOGNISED
 
     @property

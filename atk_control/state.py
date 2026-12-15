@@ -36,6 +36,8 @@ class MouseState:
     wired: bool = False
     read_only: bool = False
     telemetry_only: bool = False
+    # Legacy read-only flag retained for older JSON snapshots; `support` is
+    # the authoritative level.  It is not true for SUPPORT_EXPERIMENTAL.
     experimental: bool = False
     # One of "unknown", "recognised", "experimental", "verified" — the same
     # value the model table carries, so the UI, CLI and README agree.
