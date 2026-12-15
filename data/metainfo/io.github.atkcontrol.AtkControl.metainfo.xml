@@ -91,6 +91,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.17" date="2026-12-15">
+      <description>
+        <p>Adds experimental support for the 0xFF02 VXE R1 NK (NearLink) variant with CID/MID 2,67, and refreshes the screenshots, including Preferences and the no-mouse screen.</p>
+      </description>
+    </release>
     <release version="0.9.16" date="2026-12-15">
       <description>
         <p>Adds a Preferences page with tray icon previews, start-minimized, a configurable low-battery threshold, autostart and refresh controls. Includes read-only gating, no-mouse support, clearer permission and support states, vendor-scoped device locks and safer tray startup.</p>

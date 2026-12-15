@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.17 — 2026-12-15
+
+- Added experimental support for the `0xFF02` VXE R1 NK (NearLink) variant with CID/MID `2,67`, behind the `373b:10c9` ATK NearLink Dongle and `373b:10c7` cable.
+- Refreshed screenshots, including the Preferences and no-mouse screens.
+
 ## 0.9.16 — 2026-12-15
 
 - Added a **Preferences** page with tray icon previews, start-at-login, start-minimized, low-battery settings and refresh intervals.
