@@ -96,18 +96,18 @@ class AtkApplication(Adw.Application):
             self.tray = tray
             self.hold()
             self._held = True
-            if self._latest_link[0]:
-                if tray.start():
-                    tray.update(self._latest_state, True,
-                                caps=self._caps())
-                elif not self._tray_fallback_shown:
-                    print("atk-control: tray watcher unavailable", file=sys.stderr)
-            else:
-                # No mouse yet: keep the worker waiting, but do not register a
-                # tray item until there is something relevant to show.
-                tray.stop()
+            self._start_tray(tray)
         except Exception as exc:  # tray is optional
             logger.exception("tray unavailable: %s", exc)
+
+    def _start_tray(self, tray) -> None:
+        # Register even when no mouse is connected: a missing tray host
+        # must show the fallback window rather than leave no usable UI.
+        if tray.start():
+            if self._latest_link[0] and self._latest_state is not None:
+                tray.update(self._latest_state, True, caps=self._caps())
+        elif not self._tray_fallback_shown:
+            self._tray_unavailable()
 
     def _install_icon_path(self) -> None:
         display = Gdk.Display.get_default()
@@ -411,7 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--demo", action="store_true", help="use a simulated MAD R")
     parser.add_argument(
         "--page",
-        choices=["overview", "buttons", "performance", "dpi", "lighting", "device"],
+        choices=["overview", "buttons", "performance", "dpi", "lighting", "device", "preferences"],
         help="open a specific page",
     )
     parser.add_argument("--debug", action="store_true", help="enable debug logging")

@@ -113,6 +113,72 @@ class WorkerSafetyTests(unittest.TestCase):
             )
         self.assertTrue(any("Discovery report saved" in message for message in toasts))
 
+    def test_read_only_pending_actions_are_dropped_without_writes(self) -> None:
+        states = []
+        toasts = []
+        worker = DeviceWorker(
+            lambda state, _changed: states.append(state),
+            lambda *_: None,
+            lambda message: toasts.append(message),
+        )
+        controller = Mock()
+        controller.read_only = True
+        controller.state = MouseState(telemetry_only=False, experimental=False)
+        worker._controller = controller
+        worker._pending["debounce"] = ("debounce", (2,))
+        worker._apply_pending()
+        self.assertFalse(worker._pending)
+        self.assertTrue(any("read-only" in message for message in toasts))
+        self.assertTrue(states)
+
+    def test_permission_denied_during_write_sets_permission_state(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        controller = Mock()
+        controller.path = "/dev/hidraw-test"
+        controller.info.is_receiver = False
+        controller.read_only = False
+        controller.set_polling.side_effect = PermissionDenied("denied")
+        worker._controller = controller
+        worker._disconnect = Mock()
+        worker._pending["polling"] = ("polling", (8000,))
+        worker._apply_pending()
+        self.assertTrue(worker.permission_denied)
+        self.assertEqual(worker.permission_path, controller.path)
+        worker._disconnect.assert_called_once()
+
+    def test_permission_denied_in_heartbeat_sets_permission_state(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        controller = Mock()
+        controller.path = "/dev/hidraw-test"
+        controller.info.is_receiver = True
+        controller.online_status.side_effect = PermissionDenied("denied")
+        worker._controller = controller
+        worker._disconnect = Mock()
+        worker._check_online_heartbeat()
+        self.assertTrue(worker.permission_denied)
+        worker._disconnect.assert_called_once()
+
+    def test_refresh_intervals_can_be_updated(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        worker.set_foreground(True)
+        worker.set_refresh_intervals(5, 60)
+        self.assertEqual(worker._intervals(), (5, 60))
+
+    def test_poll_permission_denied_sets_permission_state(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        controller = Mock()
+        controller.path = "/dev/hidraw-test"
+        controller.info.is_receiver = False
+        controller.read_live.side_effect = PermissionDenied("denied")
+        worker._controller = controller
+        worker._last_full = time.monotonic()
+        worker._disconnect = Mock()
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            worker._poll()
+        self.assertTrue(worker.permission_denied)
+        self.assertEqual(worker.permission_path, controller.path)
+        worker._disconnect.assert_called_once()
+
     def test_hidden_heartbeat_disconnects_after_two_offline_replies(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()

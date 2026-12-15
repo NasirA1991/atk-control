@@ -184,3 +184,7 @@ jobs:
             echo "UI exited unexpectedly with $code" >&2
             exit 1
           fi
+      - name: Construct every page and switch connection states
+        run: |
+          timeout 30 dbus-run-session -- xvfb-run -a -s '-screen 0 1200x1000x24' \
+            env GSK_RENDERER=cairo python3 scripts/ui_smoke.py

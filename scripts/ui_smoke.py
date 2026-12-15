@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Headless construction and state smoke test for the GTK window."""
+
+from __future__ import annotations
+
+import sys
+import traceback
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+import gi
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+from atk_control import config  # noqa: E402
+from atk_control.ui import MainWindow  # noqa: E402
+from atk_control.worker import DemoWorker  # noqa: E402
+
+
+def walk(widget):
+    yield widget
+    child = widget.get_first_child()
+    while child is not None:
+        yield from walk(child)
+        child = child.get_next_sibling()
+
+
+def check(window: MainWindow) -> None:
+    pages = {page.get_name() for page in window.stack.get_pages()}
+    assert {"overview", "device", "preferences", "empty"} <= pages, pages
+    assert len(window.style_buttons) == len(config.TRAY_STYLES)
+    labels = [
+        widget.get_css_classes()
+        for widget in walk(window)
+        if isinstance(widget, Gtk.Label)
+    ]
+    assert not any("page-sub" in classes or "card-sub" in classes for classes in labels)
+
+    assert window.stack.get_visible_child_name() == "preferences"
+    window.on_link(False, "No test mouse")
+    assert window.stack.get_visible_child_name() == "preferences"
+    assert window.nav_buttons["preferences"].get_sensitive()
+    assert window.nav_buttons["overview"].get_sensitive()
+    assert not window.nav_buttons["buttons"].get_sensitive()
+
+    window._select_page("overview")
+    assert window.stack.get_visible_child_name() == "empty"
+    window._select_page("preferences")
+    assert window.stack.get_visible_child_name() == "preferences"
+
+    state = DemoWorker(lambda *_: None, lambda *_: None)._demo_state()
+    window.on_link(True, None)
+    window.on_state(state, set(), None)
+    assert window.stack.get_visible_child_name() == "preferences"
+    assert all(button.get_sensitive() for button in window.nav_buttons.values())
+    assert all(button.get_sensitive() for button in window.style_buttons.values())
+
+    selected_style = window._tray_style
+    window.set_tray_style("bars")
+    assert "active" in window.style_buttons["bars"].get_css_classes()
+    window.set_tray_style(selected_style)
+
+    experimental = replace(state, support="experimental", protocol="v1",
+                            read_only=False, telemetry_only=False)
+    window.on_state(experimental, set(), None)
+    assert window.notice.get_reveal_child()
+    assert "Experimental support" in window.notice_label.get_text()
+    verified = replace(state, support="verified", protocol="v2")
+    window.on_state(verified, set(), None)
+    assert "support verified" in window.notice_label.get_text()
+    telemetry = replace(state, support="experimental", protocol="v2",
+                        read_only=True, telemetry_only=True)
+    window.on_state(telemetry, set(), None)
+    assert "battery-only" in window.notice_label.get_text()
+    window.on_state(state, set(), None)
+
+    low_battery = window.low_battery_notifications.get_active()
+    with patch("atk_control.ui.config.save", return_value=False):
+        window.low_battery_notifications.set_active(not low_battery)
+    assert window.low_battery_notifications.get_active() == low_battery
+
+    window._select_page("buttons")
+    window.on_link(False, "No test mouse")
+    assert window.stack.get_visible_child_name() == "empty"
+    locked = replace(state, read_only=True)
+    window.on_link(True, None)
+    window.on_state(locked, set(), None)
+    assert window.stack.get_visible_child_name() == "overview"
+    assert window._last_page == "buttons"
+    assert window.nav_buttons["preferences"].get_sensitive()
+    assert not window.metric_buttons["dpi"].get_sensitive()
+    assert not window.dash_motion.get_sensitive()
+    assert all(not button.get_sensitive() for button in window.profile_buttons)
+    window.on_link(False, "No test mouse")
+    window.on_link(True, None)
+    window.on_state(state, set(), None)
+    assert window.stack.get_visible_child_name() == "buttons"
+
+    persisted = config.load()
+    window._loading = True
+    window.live_refresh.set_value(7)
+    window.full_refresh.set_value(70)
+    window._loading = False
+    with patch("atk_control.ui.config.save", return_value=False):
+        window._refresh_intervals_changed(window.live_refresh)
+    assert window.live_refresh.get_value() == persisted["live_refresh_seconds"]
+    assert window.full_refresh.get_value() == persisted["full_refresh_seconds"]
+
+
+def main() -> int:
+    worker = DemoWorker(lambda *_: None, lambda *_: None)
+    app = Adw.Application(application_id="io.github.atkcontrol.UiSmoke")
+    failures: list[BaseException] = []
+    completed = False
+
+    def activate(application: Adw.Application) -> None:
+        nonlocal completed
+        window = None
+        try:
+            window = MainWindow(worker, initial_page="preferences")
+            application.add_window(window)
+            check(window)
+            action = Gio.SimpleAction.new_stateful(
+                "autostart", None, GLib.Variant.new_boolean(False)
+            )
+            application.add_action(action)
+            with patch("atk_control.ui.config.set_autostart", return_value=True):
+                window.autostart.set_active(not window.autostart.get_active())
+            assert action.get_state().get_boolean() == window.autostart.get_active()
+            persisted = window.autostart.get_active()
+            with patch("atk_control.ui.config.set_autostart", return_value=False):
+                window.autostart.set_active(not persisted)
+            assert window.autostart.get_active() == persisted
+            completed = True
+        except Exception as exc:
+            failures.append(exc)
+            traceback.print_exc()
+        finally:
+            if window is not None:
+                window.destroy()
+            GLib.idle_add(application.quit)
+
+    app.connect("activate", activate)
+    result = app.run([])
+    if failures:
+        raise failures[0]
+    if not completed:
+        raise RuntimeError("GTK activation did not run both the construction and state checks")
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

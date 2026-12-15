@@ -37,6 +37,12 @@ class _FakeWorker:
     state = None
 
 
+class _FailingTray(_FakeTray):
+    def start(self) -> bool:
+        self.starts += 1
+        return False
+
+
 @unittest.skipIf(AtkApplication is None, "GTK/Adwaita unavailable")
 class TrayLifecycleTests(unittest.TestCase):
     def _app(self, tray: _FakeTray):
@@ -49,6 +55,24 @@ class TrayLifecycleTests(unittest.TestCase):
         app._latest_state = None
         app._latest_link = (False, None)
         return app
+
+    def test_tray_is_registered_before_any_mouse_is_present(self) -> None:
+        tray = _FakeTray()
+        app = self._app(tray)
+        app._tray_unavailable = lambda: self.fail("unexpected fallback")
+        app._start_tray(tray)
+        self.assertEqual(tray.starts, 1)
+        self.assertTrue(tray.visible)
+        self.assertEqual(tray.updates, [])
+
+    def test_missing_tray_host_uses_the_fallback_window(self) -> None:
+        tray = _FailingTray()
+        app = self._app(tray)
+        fallback = []
+        app._tray_unavailable = lambda: fallback.append(True)
+        app._start_tray(tray)
+        self.assertEqual(tray.starts, 1)
+        self.assertEqual(fallback, [True])
 
     def test_disconnect_keeps_the_tray_item_registered(self) -> None:
         tray = _FakeTray()

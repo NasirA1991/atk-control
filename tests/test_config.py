@@ -52,8 +52,16 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(config.save({"tray_icon_style": "hex", "live_refresh_seconds": 4}))
         mode = config.config_path().stat().st_mode & 0o777
         self.assertEqual(mode, 0o600)
+        self.assertEqual(config.config_dir().stat().st_mode & 0o777, 0o700)
         self.assertEqual(config.load()["live_refresh_seconds"], 4.0)
         self.assertFalse(any(p.name.startswith(".config-") for p in config.config_dir().iterdir()))
+
+    def test_existing_directory_is_tightened(self) -> None:
+        directory = config.config_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, 0o755)
+        self.assertTrue(config.save({}))
+        self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
 
 
 if __name__ == "__main__":

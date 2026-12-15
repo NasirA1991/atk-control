@@ -25,8 +25,9 @@ the current version.
 The AUR and source installs put `atk-control` and `atkctl` on your `PATH`.
 Flatpak and AppImage launch the app from their bundle; the Flatpak CLI is
 available as `flatpak run --command=atkctl io.github.atkcontrol.AtkControl`.
-The CLI does not require GTK, but every method requires the same hidraw
-permissions.
+The AppImage CLI is available as `./atk-control-X.Y.Z-x86_64.AppImage atkctl status`
+(and as `usr/bin/atkctl` after extracting it). The CLI does not require GTK, but
+every method requires the same hidraw permissions.
 
 ## Requirements
 

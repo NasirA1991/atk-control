@@ -1,8 +1,9 @@
-"""Per-device advisory lock shared by the GUI and CLI.
+"""Advisory lock shared by the GUI and CLI.
 
-The lock is an flock() on a small file named after the hidraw node.  It is
-released automatically when the process exits, so a crash cannot leave the
-device permanently locked.
+The controller passes a vendor scope so a receiver and a cable for the same
+mouse share one lock; without a scope the lock is named after the hidraw node.
+It is released automatically when the process exits, so a crash cannot leave
+the device permanently locked.
 """
 
 from __future__ import annotations
@@ -24,10 +25,15 @@ def lock_directory() -> Path:
 
 
 class DeviceLock:
-    def __init__(self, device_path: str, directory: Path | None = None) -> None:
+    def __init__(self, device_path: str, directory: Path | None = None,
+                 scope: str | None = None) -> None:
         self.device_path = device_path
         self.directory = directory or lock_directory()
-        self.path = self.directory / f"{Path(device_path).name}.lock"
+        # A receiver and a cable can expose two hidraw nodes for the same
+        # mouse.  The controller passes a vendor scope so those nodes share
+        # one writer lock; different vendor families remain independent.
+        name = f"compx-{scope}.lock" if scope else f"{Path(device_path).name}.lock"
+        self.path = self.directory / name
         self.fd = -1
 
     def acquire(self) -> None:

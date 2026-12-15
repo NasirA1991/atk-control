@@ -175,8 +175,12 @@ class DeviceNotFound(ProtocolError):
     pass
 
 
-class PermissionDenied(ProtocolError):
-    pass
+class PermissionDenied(Exception):
+    """Linux refused access to the hidraw node.
+
+    This is deliberately not a ProtocolError: optional reads must not swallow
+    a permission failure as if the mouse had failed to answer.
+    """
 
 
 class DeviceBusy(ProtocolError):
@@ -648,7 +652,8 @@ def discover(vendor_ids: tuple[int, ...] = SUPPORTED_VIDS) -> list[DeviceInfo]:
 class CompxTransport:
     """Blocking hidraw transport for one configuration collection."""
 
-    def __init__(self, path: str, timeout: float = 0.6, debug: bool = False) -> None:
+    def __init__(self, path: str, timeout: float = 0.6, debug: bool = False,
+                 lock_scope: str | None = None) -> None:
         self.path = path
         self.timeout = timeout
         self.debug = debug
@@ -656,12 +661,13 @@ class CompxTransport:
         self.last_error: str | None = None
         self._bcd = ""
         self._device_lock: DeviceLock | None = None
+        self.lock_scope = lock_scope
 
     def open(self) -> None:
         if self.fd >= 0:
             return
         if self._device_lock is None:
-            self._device_lock = DeviceLock(self.path)
+            self._device_lock = DeviceLock(self.path, scope=self.lock_scope)
         try:
             self._device_lock.acquire()
         except LockBusy as exc:
@@ -710,6 +716,8 @@ class CompxTransport:
         report = bytes((REPORT_ID,)) + bytes(payload)
         try:
             written = os.write(self.fd, report)
+        except PermissionError as exc:
+            raise PermissionDenied("Linux denied permission while writing to the mouse.") from exc
         except OSError as exc:
             raise ProtocolError(f"write failed: {exc}") from exc
         if written not in (len(report), len(payload)):
@@ -727,6 +735,8 @@ class CompxTransport:
             data = os.read(self.fd, 65)
         except BlockingIOError:
             return None
+        except PermissionError as exc:
+            raise PermissionDenied("Linux denied permission while reading the mouse.") from exc
         except OSError as exc:
             if exc.errno in (errno.ENODEV, errno.EIO):
                 raise DeviceNotFound(f"device disappeared: {exc}") from exc
@@ -859,8 +869,9 @@ class V2Transport(CompxTransport):
     """Hidraw transport for 0xff05 devices (64-byte numbered reports)."""
 
     def __init__(self, path: str, wireless: bool = False,
-                 timeout: float = 0.6, debug: bool = False) -> None:
-        super().__init__(path, timeout=timeout, debug=debug)
+                 timeout: float = 0.6, debug: bool = False,
+                 lock_scope: str | None = None) -> None:
+        super().__init__(path, timeout=timeout, debug=debug, lock_scope=lock_scope)
         self.wireless = wireless
 
     def _write_report(self, report: bytes) -> None:
@@ -868,6 +879,8 @@ class V2Transport(CompxTransport):
             raise ProtocolError("device is not open")
         try:
             written = os.write(self.fd, report)
+        except PermissionError as exc:
+            raise PermissionDenied("Linux denied permission while writing to the mouse.") from exc
         except OSError as exc:
             raise ProtocolError(f"write failed: {exc}") from exc
         if written not in (len(report), len(report) - 1):

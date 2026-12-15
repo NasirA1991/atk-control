@@ -1,4 +1,4 @@
-"""Per-device advisory lock tests."""
+"""Device advisory lock tests."""
 
 from __future__ import annotations
 
@@ -48,6 +48,21 @@ class LockTests(unittest.TestCase):
             (base / "hidraw-test.lock").symlink_to(target)
             with self.assertRaises(LockBusy):
                 DeviceLock("/dev/hidraw-test", directory=base).acquire()
+
+    def test_vendor_scope_serializes_different_hidraw_nodes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            first = DeviceLock("/dev/hidraw-one", directory=base, scope="vendor-373b")
+            second = DeviceLock("/dev/hidraw-two", directory=base, scope="vendor-373b")
+            other_vendor = DeviceLock("/dev/hidraw-three", directory=base, scope="vendor-3554")
+            first.acquire()
+            try:
+                with self.assertRaises(LockBusy):
+                    second.acquire()
+                other_vendor.acquire()
+                other_vendor.release()
+            finally:
+                first.release()
 
     def test_different_devices_are_independent(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

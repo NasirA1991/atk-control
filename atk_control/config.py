@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import stat
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,14 @@ def save(data: dict) -> bool:
     target = config_path()
     temporary: str | None = None
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        parent = target.parent
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            info = parent.lstat()
+            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
+                os.chmod(parent, 0o700)
+        except OSError:
+            pass
         fd, temporary = tempfile.mkstemp(
             prefix=".config-", suffix=".json", dir=target.parent, text=True
         )

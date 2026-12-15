@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from atk_control import controller, devices, protocol
-from atk_control.protocol import DeviceInfo, pack_pair, pack_rgb
+from atk_control.protocol import DeviceInfo, PermissionDenied, pack_pair, pack_rgb
 from atk_control.state import MouseState
 
 
@@ -129,6 +129,18 @@ class _BadBattery(FakeTransport):
         return {"percent": 255, "charging": False, "millivolts": 3980}
 
 
+class _WrongBrightness(FakeTransport):
+    def write_eeprom(self, addr, data):
+        super().write_eeprom(addr, data)
+        if addr == 0x004C:
+            self.mem[0x004E:0x0050] = pack_pair(0x10)
+
+
+class _DeniedBattery(FakeTransport):
+    def read_battery(self):
+        raise PermissionDenied("denied")
+
+
 class ControllerTests(unittest.TestCase):
     def setUp(self) -> None:
         info = DeviceInfo(
@@ -142,6 +154,19 @@ class ControllerTests(unittest.TestCase):
         self.fake = FakeTransport()
         self.ctl.transport = self.fake
         self.state = self.ctl.read_full()
+
+    def test_controller_uses_vendor_lock_scope(self) -> None:
+        info = DeviceInfo(
+            path="/dev/hidraw-test",
+            vendor_id=0x373B,
+            product_id=0x1040,
+            product_name="MAD 8K",
+            bcd_device="0112",
+        )
+        self.assertEqual(
+            controller.Controller(info).transport.lock_scope,
+            "vendor-373b",
+        )
 
     def test_full_read(self) -> None:
         state = self.state
@@ -395,6 +420,19 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.ctl.set_stage_color(1, "112233"), "#112233")
         self.assertEqual(self.ctl.set_stage_color(1, "AABBCC"), "#aabbcc")
         self.assertEqual(self.ctl.set_profile(3), 3)
+
+    def test_led_brightness_mismatch_is_rejected(self) -> None:
+        self.ctl.transport = _WrongBrightness()
+        with self.assertRaises(protocol.ProtocolError):
+            self.ctl.set_led_mode(1, 2, 1)
+
+    def test_led_off_ignores_brightness_and_speed(self) -> None:
+        self.assertEqual(self.ctl.set_led_mode(0, 2, 1)[0], 0)
+
+    def test_permission_denied_is_not_swallowed(self) -> None:
+        self.ctl.transport = _DeniedBattery()
+        with self.assertRaises(PermissionDenied):
+            self.ctl.read_live()
 
     def test_read_live(self) -> None:
         live = self.ctl.read_live()
@@ -670,8 +708,63 @@ class V2ControllerTests(unittest.TestCase):
         session.read_full()
         self.assertEqual(session.set_led_mode(1, 2, 1)[0], 1)
         self.assertEqual(session.set_led_mode(0, 0, 0)[0], 0)
+        self.assertEqual(session.set_led_mode(0, 2, 1)[0], 0)
         self.assertEqual(session.set_profile(3), 3)
         self.assertEqual(session.state.profile, 3)
+
+    def test_v2_capability_gates(self) -> None:
+        session = self._controller()
+        session.transport.identity = (2, 22)
+        session.open()
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_sensor_mode(2)
+
+        session = self._controller()
+        session.transport.identity = (2, 34)
+        session.open()
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_sensor_mode(1)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_led_mode(1, 1, 1)
+
+    def test_v2_identity_loss_keeps_known_model(self) -> None:
+        session = self._controller()
+        session.transport.identity = (2, 22)
+        session.open()
+        self.assertEqual(session.state.support, "experimental")
+
+        def fail_identity():
+            raise protocol.ProtocolError("identity unavailable")
+
+        session.transport.read_identity = fail_identity
+        with self.assertRaises(protocol.ProtocolError):
+            session.read_full()
+        self.assertIsNotNone(session.model)
+        self.assertEqual(session.model.name, "VXE R1 SE+ (HyperCore 26K)")
+
+    def test_v2_read_live_updates_receiver_online(self) -> None:
+        session = self._controller()
+        session.open()
+        session.transport.read_online = lambda: False
+        self.assertFalse(session.read_live().receiver_online)
+
+    def test_v2_permission_denied_is_not_swallowed(self) -> None:
+        session = self._controller()
+        session.open()
+        def denied():
+            raise PermissionDenied("denied")
+
+        session.transport.read_battery = denied
+        with self.assertRaises(PermissionDenied):
+            session.read_live()
+
+    def test_v2_lighting_mismatch_is_rejected(self) -> None:
+        session = self._controller()
+        session.open()
+        session.transport.light = bytes((2, 85, 15))
+        session.transport.set_lighting = lambda *_args: None
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_led_mode(1, 2, 1)
 
     def test_online_status_reports_failure(self) -> None:
         session = self._controller()

@@ -15,6 +15,8 @@ cp -r atk_control data AppDir/usr/share/atk-control/
 find AppDir/usr/share/atk-control -name '__pycache__' -type d -prune -exec rm -rf {} +
 install -Dm755 packaging/appimage/AppRun AppDir/AppRun
 install -Dm644 packaging/appimage/launcher.py AppDir/usr/share/atk-control/launcher.py
+install -Dm644 packaging/appimage/cli.py AppDir/usr/share/atk-control/cli.py
+install -Dm755 packaging/appimage/atkctl AppDir/usr/bin/atkctl
 install -Dm644 data/icons/atk-control.png AppDir/atk-control.png
 install -Dm644 data/icons/atk-control.png AppDir/io.github.atkcontrol.AtkControl.png
 install -Dm644 data/icons/hicolor/scalable/apps/atk-control.svg AppDir/atk-control.svg

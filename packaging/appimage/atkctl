@@ -1,0 +1,8 @@
+#!/bin/sh
+# CLI entry point for the extracted lean AppImage.
+if [ -n "${APPDIR:-}" ]; then
+    root="$APPDIR"
+else
+    root="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+fi
+exec python3 "$root/usr/share/atk-control/cli.py" "$@"

@@ -13,7 +13,7 @@ Testing is split in two:
    only one change at a time, restoring each value before moving on.
 
 Close ATK Control and any `atkctl watch` before either step. The app takes a
-per-device lock, so two writers cannot share one mouse.
+per-vendor configuration lock, so two writers cannot share one mouse (and same-vendor mice are serialized).
 
 ## 1. Read-only verification
 
@@ -35,7 +35,8 @@ atkctl battery
 atkctl support -o atk-verify.md
 ```
 
-The AppImage bundles the GUI only, so use the Flatpak or a checkout for the CLI.
+The AppImage includes the GUI and CLI; run the CLI as
+`./atk-control-X.Y.Z-x86_64.AppImage atkctl status`, or use the Flatpak.
 Inside Flatpak the sandbox has no access to your home directory by default, so
 write the report into the app's own data directory and collect it from there:
 
