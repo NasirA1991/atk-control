@@ -9,7 +9,15 @@ import cairo
 import dbus
 
 from atk_control.state import MouseState
-from atk_control.tray import ICON_SIZE, ID_DPI_BASE, Tray, render_tray_icon
+from atk_control.tray import (
+    ICON_SIZE,
+    ID_DPI_BASE,
+    ID_STYLE,
+    ID_STYLE_BASE,
+    Tray,
+    TrayMenu,
+    render_tray_icon,
+)
 
 
 class TrayIconTests(unittest.TestCase):
@@ -141,6 +149,87 @@ class TrayIconTests(unittest.TestCase):
             # Corner alpha is zero: both styles are transparent panel icons.
             self.assertEqual(data[3], 0, style)
             self.assertEqual(data[(63 * 64 + 63) * 4 + 3], 0, style)
+class _FakeMenu:
+    def __init__(self) -> None:
+        self.layouts: list[tuple[int, int]] = []
+        self.property_updates: list[tuple] = []
+
+    def LayoutUpdated(self, revision, parent) -> None:
+        self.layouts.append((revision, parent))
+
+    def ItemsPropertiesUpdated(self, updated, removed) -> None:
+        self.property_updates.append((updated, removed))
+
+
+class TrayMenuUpdateTests(unittest.TestCase):
+    def _tray(self, style: str = "hex"):
+        tray = object.__new__(Tray)
+        tray.menu = _FakeMenu()
+        tray.style = style
+        tray.connected = True
+        tray.state = MouseState(
+            battery=80,
+            profile=1,
+            stage_count=4,
+            active_stage=0,
+            dpi=800,
+            polling_rate=1000,
+            motion_sync=True,
+            ripple_control=False,
+            straight_line=False,
+        )
+        tray.caps = None
+        tray.polling_rates = [125, 250, 500, 1000]
+        tray._message = "MAD R + — 80%"
+        tray._revision = 1
+        tray._menu_key = None
+        tray._icon_key = None
+        tray._icon = render_tray_icon(tray.state, True, style)
+        tray._emit = lambda _signal: None
+        return tray
+
+    @staticmethod
+    def _states(update) -> dict[int, int]:
+        updated, _removed = update
+        return {
+            int(item[0]): int(item[1]["toggle-state"])
+            for item in updated
+        }
+
+    def test_style_change_reasserts_one_radio_and_refreshes_submenu(self) -> None:
+        tray = self._tray("hex")
+        tray.set_style("bars")
+        self.assertEqual(tray.menu.layouts[-1][1], ID_STYLE)
+        states = self._states(tray.menu.property_updates[-1])
+        self.assertEqual(
+            [states[ID_STYLE_BASE + index] for index in range(3)],
+            [0, 1, 0],
+        )
+
+    def test_clicking_the_current_style_reasserts_it(self) -> None:
+        tray = self._tray("bars")
+        tray.set_style("bars")
+        self.assertEqual(len(tray.menu.property_updates), 1)
+        states = self._states(tray.menu.property_updates[-1])
+        self.assertEqual(
+            [states[ID_STYLE_BASE + index] for index in range(3)],
+            [0, 1, 0],
+        )
+
+    def test_about_to_show_reports_changed_submenu(self) -> None:
+        tray = self._tray()
+        shown: list[tuple[int, int]] = []
+        tray.LayoutUpdated = lambda revision, parent: shown.append((revision, parent))
+        self.assertTrue(tray.AboutToShow(ID_STYLE))
+        self.assertEqual(shown, [(1, ID_STYLE)])
+
+    def test_menu_delegate_about_to_show_returns_true(self) -> None:
+        menu = object.__new__(TrayMenu)
+        menu.tray = SimpleNamespace(_revision=4)
+        shown: list[tuple[int, int]] = []
+        menu.LayoutUpdated = lambda revision, parent: shown.append((revision, parent))
+        self.assertTrue(menu.AboutToShow(ID_STYLE))
+        self.assertEqual(shown, [(4, ID_STYLE)])
 
 
 if __name__ == "__main__":

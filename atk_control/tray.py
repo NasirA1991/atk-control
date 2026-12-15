@@ -307,8 +307,8 @@ class TrayMenu(dbus.service.Object):
 
     @dbus.service.method(MENU_IFACE, in_signature="i", out_signature="b")
     def AboutToShow(self, item_id):
-        self.LayoutUpdated(self.tray._revision, 0)
-        return False
+        self.LayoutUpdated(self.tray._revision, item_id)
+        return True
 
     @dbus.service.method(MENU_IFACE, in_signature="ai", out_signature="aiai")
     def AboutToShowGroup(self, ids):
@@ -541,19 +541,29 @@ class Tray(dbus.service.Object):
             self.connected,
             self.style,
             tuple(self.polling_rates),
+            self._rate(),
             tuple(self._dpi_menu_values()),
             state.profile if state else None,
             state.stage_count if state else None,
             state.active_stage if state else None,
+            state.motion_sync if state else None,
+            state.ripple_control if state else None,
+            state.straight_line if state else None,
             self._message,
         )
         if menu_key != self._menu_key:
             self._menu_key = menu_key
             self._revision += 1
             self.menu.LayoutUpdated(self._revision, 0)
+            self._emit_menu_properties()
 
     def set_style(self, style: str) -> None:
-        if style not in STYLE_KEYS or style == self.style:
+        if style not in STYLE_KEYS:
+            return
+        if style == self.style:
+            # The host may have toggled its radio action locally before
+            # sending the click. Reassert the real state.
+            self._emit_menu_properties()
             return
         self.style = style
         self._icon = render_tray_icon(self.state, self.connected, style)
@@ -561,7 +571,62 @@ class Tray(dbus.service.Object):
         self._menu_key = None
         self._revision += 1
         self._emit("NewIcon")
-        self.menu.LayoutUpdated(self._revision, 0)
+        self.menu.LayoutUpdated(self._revision, ID_STYLE)
+        self._emit_menu_properties()
+
+    def _toggle_property_updates(self) -> list[tuple[int, dbus.Dictionary]]:
+        """Current state of every checkable menu item.
+
+        Radio items are not guaranteed to be exclusive on the host side:
+        libdbusmenu-qt (KDE) creates a separate QActionGroup per radio action
+        and lets the clicked QAction toggle itself. Reassert all states after
+        a click so only the real selection stays checked.
+        """
+        updates: list[tuple[int, dbus.Dictionary]] = []
+        connected = self.connected and self.state is not None
+
+        def add(item_id: int, selected: bool) -> None:
+            updates.append((
+                item_id,
+                dbus.Dictionary(
+                    {"toggle-state": dbus.Int32(1 if selected else 0)},
+                    signature="sv",
+                ),
+            ))
+
+        for hz in self.polling_rates:
+            add(ID_POLLING_BASE + hz, connected and self._rate() == hz)
+        for index, value in enumerate(self._dpi_menu_values()):
+            add(ID_DPI_BASE + index, connected and self._dpi() == value)
+        if connected and self.state is not None and self.state.profile:
+            for number in range(1, 5):
+                add(ID_PROFILE_BASE + number, self.state.profile == number)
+        for key in STYLE_KEYS:
+            add(ID_STYLE_BASE + STYLE_KEYS.index(key), key == self.style)
+        add(ID_MOTION, connected and bool(self.state and self.state.motion_sync))
+        add(ID_RIPPLE, connected and bool(self.state and self.state.ripple_control))
+        add(ID_STRAIGHT, connected and bool(self.state and self.state.straight_line))
+        return updates
+
+    def _emit_menu_properties(self) -> None:
+        if getattr(self, "menu", None) is None:
+            return
+        try:
+            updated = dbus.Array(
+                [
+                    dbus.Struct(
+                        (dbus.Int32(item_id), properties),
+                        signature="ia{sv}",
+                    )
+                    for item_id, properties in self._toggle_property_updates()
+                ],
+                signature="(ia{sv})",
+            )
+            self.menu.ItemsPropertiesUpdated(
+                updated, dbus.Array([], signature="(ias)")
+            )
+        except Exception:
+            logger.exception("failed to update tray menu properties")
 
     def _emit(self, signal: str) -> None:
         try:
@@ -882,6 +947,7 @@ class Tray(dbus.service.Object):
             self.on_profile(item_id - ID_PROFILE_BASE)
         elif ID_STYLE_BASE <= item_id < ID_STYLE_BASE + len(STYLE_KEYS):
             self.on_style(STYLE_KEYS[item_id - ID_STYLE_BASE])
+        self._emit_menu_properties()
 
     @dbus.service.method(MENU_IFACE, in_signature="a(isvu)", out_signature="")
     def EventGroup(self, events):
@@ -896,8 +962,8 @@ class Tray(dbus.service.Object):
 
     @dbus.service.method(MENU_IFACE, in_signature="i", out_signature="b")
     def AboutToShow(self, item_id):
-        self.LayoutUpdated(self._revision, 0)
-        return False
+        self.LayoutUpdated(self._revision, item_id)
+        return True
 
     @dbus.service.method(MENU_IFACE, in_signature="ai", out_signature="aiai")
     def AboutToShowGroup(self, ids):
