@@ -157,6 +157,11 @@ class TrayIconTests(unittest.TestCase):
             self.assertNotEqual(high, charging, style)
             self.assertNotEqual(offline, unknown, style)
 
+    def test_ring_center_is_transparent(self) -> None:
+        data = render_tray_icon(MouseState(battery=90, charging=False), True, "ring")[0][2]
+        center = (32 * ICON_SIZE + 32) * 4
+        self.assertEqual(data[center], 0)
+
     def test_bars_and_reticle_have_transparent_background(self) -> None:
         for style in ("bars", "reticle"):
             data = render_tray_icon(self.state, True, style)[0][2]

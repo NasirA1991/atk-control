@@ -351,18 +351,19 @@ def render_battery_icon(state: MouseState | None, connected: bool):
 
 
 def render_ring_icon(state: MouseState | None, connected: bool):
-    """Shape-only progress ring with a dark disc for light-panel contrast."""
+    """Shape-only progress ring with a transparent center.
+
+    The ring itself carries the contrast; the empty center follows the panel
+    background instead of painting an opaque dark disc on a light theme.
+    """
     surface, ctx = _canvas()
     known = connected and state is not None and state.battery is not None
     charging = known and bool(state and state.charging)
     color = _fill_color(state, connected)
 
-    ctx.arc(32, 32, 27, 0, 2 * math.pi)
-    ctx.set_source_rgba(*INK, 0.96)
-    ctx.fill()
     ctx.set_line_width(7.0)
     ctx.arc(32, 32, 22, 0, 2 * math.pi)
-    ctx.set_source_rgba(1, 1, 1, 0.18)
+    ctx.set_source_rgba(*GREY, 0.38)
     ctx.stroke()
     if known and state is not None and state.battery is not None:
         ctx.set_line_width(7.0)
@@ -381,7 +382,7 @@ def render_ring_icon(state: MouseState | None, connected: bool):
         ctx.line_to(40, 32)
         ctx.stroke()
     else:
-        _text(ctx, "?", 32, 35, 23, WHITE, 1.6)
+        _text(ctx, "?", 32, 35, 23, GREY, 0.0)
     return _argb_pixmap(surface)
 
 
