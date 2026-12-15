@@ -152,42 +152,6 @@ def _level_color(state: MouseState | None, connected: bool):
     return GREEN
 
 
-def _fill_color(state: MouseState | None, connected: bool):
-    """Level colour without the charging recolour, for overlay-style icons."""
-    if not connected or state is None or state.battery is None:
-        return GREY
-    level = state.battery
-    if level <= 15:
-        return RED
-    if level <= 35:
-        return YELLOW
-    return GREEN
-
-
-def _bolt(ctx, cx: float, cy: float, size: float) -> None:
-    points = (
-        (0.15, -1.0), (-0.65, 0.05), (-0.12, 0.05),
-        (-0.18, 1.0), (0.65, -0.12), (0.10, -0.12),
-    )
-    ctx.move_to(cx + points[0][0] * size, cy + points[0][1] * size)
-    for x, y in points[1:]:
-        ctx.line_to(cx + x * size, cy + y * size)
-    ctx.close_path()
-    ctx.set_source_rgba(*CYAN, 1.0)
-    ctx.fill()
-
-
-def _charge_badge(ctx) -> None:
-    ctx.set_source_rgba(*INK, 0.98)
-    ctx.arc(51, 11, 8.0, 0, 2 * math.pi)
-    ctx.fill()
-    ctx.set_source_rgba(*CYAN, 1.0)
-    ctx.set_line_width(1.4)
-    ctx.arc(51, 11, 8.0, 0, 2 * math.pi)
-    ctx.stroke()
-    _bolt(ctx, 51, 11, 7.0)
-
-
 def _battery_text(state: MouseState | None, connected: bool) -> str:
     if not connected or state is None or state.battery is None:
         return "—"
@@ -307,9 +271,7 @@ def render_battery_icon(state: MouseState | None, connected: bool):
     """Shape-only battery: fill, no percentage, distinct offline/unknown."""
     surface, ctx = _canvas()
     known = connected and state is not None and state.battery is not None
-    charging = known and bool(state and state.charging)
-    color = _fill_color(state, connected)
-    edge = CYAN if charging else color
+    color = _level_color(state, connected)
 
     def body():
         _rounded(ctx, 7, 17, 44, 30, 7)
@@ -317,13 +279,13 @@ def render_battery_icon(state: MouseState | None, connected: bool):
     body()
     ctx.set_source_rgba(*INK, 0.96)
     ctx.fill_preserve()
-    ctx.set_source_rgba(*edge, 0.98)
+    ctx.set_source_rgba(*color, 0.98)
     ctx.set_line_width(3.6)
     ctx.stroke()
     _rounded(ctx, 51, 24, 6, 16, 3)
     ctx.set_source_rgba(*INK, 0.96)
     ctx.fill_preserve()
-    ctx.set_source_rgba(*edge, 0.98)
+    ctx.set_source_rgba(*color, 0.98)
     ctx.set_line_width(2.8)
     ctx.stroke()
 
@@ -345,8 +307,6 @@ def render_battery_icon(state: MouseState | None, connected: bool):
         ctx.stroke()
     elif state is None or state.battery is None:
         _text(ctx, "?", 26, 33.5, 24, WHITE, 1.6)
-    elif charging:
-        _charge_badge(ctx)
     return _argb_pixmap(surface)
 
 
@@ -358,8 +318,7 @@ def render_ring_icon(state: MouseState | None, connected: bool):
     """
     surface, ctx = _canvas()
     known = connected and state is not None and state.battery is not None
-    charging = known and bool(state and state.charging)
-    color = _fill_color(state, connected)
+    color = _level_color(state, connected)
 
     ctx.set_line_width(7.0)
     ctx.arc(32, 32, 22, 0, 2 * math.pi)
@@ -373,8 +332,6 @@ def render_ring_icon(state: MouseState | None, connected: bool):
         )
         ctx.set_source_rgba(*color, 1.0)
         ctx.stroke()
-        if charging:
-            _charge_badge(ctx)
     elif not connected:
         ctx.set_line_width(3.2)
         ctx.set_source_rgba(*GREY, 1.0)
