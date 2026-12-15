@@ -8,13 +8,22 @@ does not write preferences unless you change a preference in the preview.
 from __future__ import annotations
 
 import argparse
+import atexit
+import os
+import shutil
 import sys
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
 import gi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# Keep preview preferences and autostart entries away from the real app.
+_preview_config = tempfile.mkdtemp(prefix="atk-control-preview-")
+os.environ["XDG_CONFIG_HOME"] = _preview_config
+atexit.register(shutil.rmtree, _preview_config, ignore_errors=True)
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
