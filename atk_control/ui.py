@@ -1519,7 +1519,7 @@ class MainWindow(Adw.ApplicationWindow):
         root.append(self.devices_card)
 
         support, support_body = self._card(
-            "Missing your ATK/VXE mouse?",
+            "Request support",
             "Add it by sharing a read-only report from this device.",
         )
         support_text = self._label(
