@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.9 — 2026-12-15
+
+- Fixed tray icons accumulating after mouse sleep/wake.
+
 ## 0.9.8 — 2026-12-11
 
 - Added **ATK F1 V3 Ultimate+** DPI support (experimental).
