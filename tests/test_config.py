@@ -38,6 +38,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(data["live_refresh_seconds"], config.DEFAULTS["live_refresh_seconds"])
         self.assertEqual(data["full_refresh_seconds"], config.DEFAULTS["full_refresh_seconds"])
         self.assertFalse(data["start_hidden"])
+        self.assertEqual(data["low_battery_threshold"], 15)
         self.assertEqual(data["tray_icon_style"], config.DEFAULT_TRAY_STYLE)
 
     def test_numbers_are_clamped_and_unknown_keys_are_dropped(self) -> None:
@@ -47,6 +48,17 @@ class ConfigTests(unittest.TestCase):
         self.assertGreaterEqual(data["full_refresh_seconds"], data["live_refresh_seconds"])
         self.assertTrue(data["start_hidden"])
         self.assertNotIn("x", data)
+
+    def test_low_battery_threshold_is_bounded(self) -> None:
+        self.assertEqual(config.DEFAULTS["low_battery_threshold"], 15)
+        self.write({"low_battery_threshold": 999})
+        self.assertEqual(config.load()["low_battery_threshold"], 50)
+        self.write({"low_battery_threshold": 0})
+        self.assertEqual(config.load()["low_battery_threshold"], 5)
+        self.write({"low_battery_threshold": "20"})
+        self.assertEqual(config.load()["low_battery_threshold"], 15)
+        self.write({"low_battery_threshold": 25})
+        self.assertEqual(config.load()["low_battery_threshold"], 25)
 
     def test_atomic_save_uses_safe_permissions(self) -> None:
         self.assertTrue(config.save({"tray_icon_style": "hex", "live_refresh_seconds": 4}))

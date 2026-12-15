@@ -1665,6 +1665,20 @@ class MainWindow(Adw.ApplicationWindow):
             )
             autostart_row.set_tooltip_text(self.autostart.get_tooltip_text())
 
+        self.start_minimized = Gtk.Switch()
+        self.start_minimized.set_active(
+            bool(config.load().get("start_hidden", False))
+        )
+        self.start_minimized.connect(
+            "notify::active", self._start_minimized_toggled
+        )
+        self._setting_row(
+            "Start minimized",
+            "Open in the tray instead of showing the window.",
+            self.start_minimized,
+            body,
+        )
+
         self.low_battery_notifications = Gtk.Switch()
         self.low_battery_notifications.set_active(
             bool(config.load().get("low_battery_notifications", True))
@@ -1674,9 +1688,28 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self._setting_row(
             "Low battery notifications",
-            "Notify once below 15% while not charging.",
+            "Notify once when the battery is low.",
             self.low_battery_notifications,
             body,
+        )
+
+        self.low_battery_threshold = Gtk.SpinButton.new_with_range(5, 50, 5)
+        self.low_battery_threshold.set_numeric(True)
+        self.low_battery_threshold.set_width_chars(3)
+        self.low_battery_threshold.set_value(
+            float(config.load().get("low_battery_threshold", 15))
+        )
+        self.low_battery_threshold.connect(
+            "value-changed", self._low_battery_threshold_changed
+        )
+        self.low_battery_threshold_row = self._setting_row(
+            "Low battery threshold (%)",
+            "Warn once at or below this level while not charging.",
+            self.low_battery_threshold,
+            body,
+        )
+        self.low_battery_threshold_row.set_sensitive(
+            self.low_battery_notifications.get_active()
         )
 
         self.live_refresh = Gtk.SpinButton.new_with_range(2, 120, 1)
@@ -1893,6 +1926,20 @@ class MainWindow(Adw.ApplicationWindow):
         if app is not None:
             app.change_action_state("autostart", GLib.Variant.new_boolean(enabled))
 
+    def _start_minimized_toggled(self, switch: Gtk.Switch, _param) -> None:
+        if self._reverting_switch is switch:
+            self._reverting_switch = None
+            return
+        if self._loading:
+            return
+        enabled = bool(switch.get_active())
+        data = config.load()
+        data["start_hidden"] = enabled
+        if not config.save(data):
+            self._reverting_switch = switch
+            switch.set_active(not enabled)
+            self.toast("Could not save the start-minimized preference.")
+
     def _low_battery_notifications_toggled(self, switch: Gtk.Switch, _param) -> None:
         if self._reverting_switch is switch:
             self._reverting_switch = None
@@ -1906,6 +1953,22 @@ class MainWindow(Adw.ApplicationWindow):
             self._reverting_switch = switch
             switch.set_active(not enabled)
             self.toast("Could not save the notification preference.")
+        self.low_battery_threshold_row.set_sensitive(bool(switch.get_active()))
+
+    def _low_battery_threshold_changed(self, spin: Gtk.SpinButton) -> None:
+        if self._loading:
+            return
+        value = int(spin.get_value())
+        data = config.load()
+        previous = int(data["low_battery_threshold"])
+        data["low_battery_threshold"] = value
+        if not config.save(data):
+            self._loading = True
+            try:
+                spin.set_value(previous)
+            finally:
+                self._loading = False
+            self.toast("Could not save the low battery threshold.")
 
     def _refresh_intervals_changed(self, _spin: Gtk.SpinButton) -> None:
         if self._loading:

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import Mock, patch
 
 try:
-    from atk_control.app import AtkApplication
+    from atk_control.app import AtkApplication, main
 except (ImportError, ValueError) as exc:  # GTK/Adwaita not installed
     AtkApplication = None
+    main = None
     _IMPORT_ERROR = exc
+
+from atk_control.state import MouseState
 
 
 class _FakeTray:
@@ -35,6 +39,7 @@ class _FakeWorker:
     permission_denied = False
     capabilities = None
     state = None
+    connected = True
 
 
 class _FailingTray(_FakeTray):
@@ -56,6 +61,19 @@ class TrayLifecycleTests(unittest.TestCase):
         app._latest_link = (False, None)
         return app
 
+    def _notification_app(self):
+        app = AtkApplication.__new__(AtkApplication)
+        app.tray = None
+        app.window = None
+        app.worker = _FakeWorker()
+        app._permission_prompted = False
+        app._tray_fallback_shown = False
+        app._latest_state = None
+        app._latest_link = (False, None)
+        app._low_battery_notified = False
+        app.send_notification = Mock()
+        return app
+
     def test_tray_is_registered_before_any_mouse_is_present(self) -> None:
         tray = _FakeTray()
         app = self._app(tray)
@@ -73,6 +91,34 @@ class TrayLifecycleTests(unittest.TestCase):
         app._start_tray(tray)
         self.assertEqual(tray.starts, 1)
         self.assertEqual(fallback, [True])
+
+    def test_low_battery_notification_uses_the_configured_threshold(self) -> None:
+        app = self._notification_app()
+        with patch("atk_control.app.config.load", return_value={
+            "low_battery_notifications": True,
+            "low_battery_threshold": 30,
+        }):
+            app._apply_state(MouseState(model_name="MAD R+", battery=31), set())
+            app.send_notification.assert_not_called()
+            app._apply_state(MouseState(model_name="MAD R+", battery=30), set())
+            app.send_notification.assert_called_once()
+
+    def test_low_battery_notification_can_be_disabled(self) -> None:
+        app = self._notification_app()
+        with patch("atk_control.app.config.load", return_value={
+            "low_battery_notifications": False,
+            "low_battery_threshold": 30,
+        }):
+            app._apply_state(MouseState(model_name="MAD R+", battery=10), set())
+            app.send_notification.assert_not_called()
+
+    def test_start_minimized_config_is_passed_to_the_application(self) -> None:
+        with patch("atk_control.app.config.load", return_value={
+            "start_hidden": True,
+        }), patch("atk_control.app.AtkApplication") as application:
+            application.return_value.run.return_value = 0
+            self.assertEqual(main([]), 0)
+            self.assertTrue(application.call_args.kwargs["start_hidden"])
 
     def test_disconnect_keeps_the_tray_item_registered(self) -> None:
         tray = _FakeTray()

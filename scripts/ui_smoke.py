@@ -88,6 +88,21 @@ def check(window: MainWindow) -> None:
         window.low_battery_notifications.set_active(not low_battery)
     assert window.low_battery_notifications.get_active() == low_battery
 
+    start_minimized = window.start_minimized.get_active()
+    with patch("atk_control.ui.config.save", return_value=False):
+        window.start_minimized.set_active(not start_minimized)
+    assert window.start_minimized.get_active() == start_minimized
+
+    persisted_threshold = config.load()["low_battery_threshold"]
+    window._loading = True
+    window.low_battery_threshold.set_value(
+        50 if persisted_threshold != 50 else 5
+    )
+    window._loading = False
+    with patch("atk_control.ui.config.save", return_value=False):
+        window._low_battery_threshold_changed(window.low_battery_threshold)
+    assert window.low_battery_threshold.get_value() == persisted_threshold
+
     window._select_page("buttons")
     window.on_link(False, "No test mouse")
     assert window.stack.get_visible_child_name() == "empty"

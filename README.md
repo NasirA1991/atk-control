@@ -91,7 +91,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 - **Buttons.** Remap the five main buttons plus the optional bottom button, or restore defaults.
 - **Lighting and profiles.** DPI indicator off/steady/breathing and four onboard profile banks where supported; the experimental A9 writes to its active profile directly.
 - **Tray and CLI.** Seven tray icon styles, live battery, charging, quick DPI/profile changes and receiver switching; `atkctl` covers every supported setting without GTK.
-- **Preferences.** Tray icon gallery, start at login, low-battery notifications and battery/full refresh intervals.
+- **Preferences.** Tray icon gallery, start at login, start minimized, low-battery notifications and threshold, and battery/full refresh intervals.
 - **Native and safe.** GTK4/libadwaita, with the main window kept out of the way until it is needed; writes are verified by read-back and unknown models stay read-only.
 
 ## Screenshots

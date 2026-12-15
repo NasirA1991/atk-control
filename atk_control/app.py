@@ -219,19 +219,21 @@ class AtkApplication(Adw.Application):
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
             self.tray.update(state, True, caps=caps)
+        preferences = config.load()
+        threshold = int(preferences.get("low_battery_threshold", 15))
         if (
             state.battery is not None
-            and state.battery <= 15
+            and state.battery <= threshold
             and not state.charging
             and not self._low_battery_notified
-            and config.load().get("low_battery_notifications", True)
+            and preferences.get("low_battery_notifications", True)
         ):
             self._low_battery_notified = True
             note = Gio.Notification.new(f"{state.connected_name} battery low")
             note.set_body(f"{state.battery}% remaining — time to charge.")
             note.set_icon(Gio.ThemedIcon.new("battery-low-symbolic"))
             self.send_notification("low-battery", note)
-        elif state.battery is None or state.battery > 20 or state.charging:
+        elif state.battery is None or state.battery > threshold + 5 or state.charging:
             self._low_battery_notified = False
         return False
 
@@ -425,7 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     logger.info("starting %s %s (demo=%s, tray=%s)", config.APP_NAME, config.VERSION,
                 args.demo, not args.no_tray)
     app = AtkApplication(
-        start_hidden=args.tray,
+        start_hidden=args.tray or bool(config.load().get("start_hidden", False)),
         use_tray=not args.no_tray,
         page=args.page,
         demo=args.demo,

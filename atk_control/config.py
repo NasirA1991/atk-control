@@ -32,6 +32,7 @@ DEFAULT_TRAY_STYLE = "hex"
 DEFAULTS: dict[str, Any] = {
     "start_hidden": False,
     "low_battery_notifications": True,
+    "low_battery_threshold": 15,
     "tray_icon_style": DEFAULT_TRAY_STYLE,
     "live_refresh_seconds": 3.0,
     "full_refresh_seconds": 30.0,
@@ -49,6 +50,15 @@ def config_path() -> Path:
 
 def _valid_bool(value: object, default: bool) -> bool:
     return value if isinstance(value, bool) else default
+
+
+def _valid_percent(value: object, default: int, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    if not math.isfinite(number):
+        return default
+    return min(max(int(number), minimum), maximum)
 
 
 def _valid_seconds(value: object, default: float, minimum: float, maximum: float) -> float:
@@ -72,6 +82,9 @@ def sanitize(stored: object) -> dict:
     data["start_hidden"] = _valid_bool(stored.get("start_hidden"), DEFAULTS["start_hidden"])
     data["low_battery_notifications"] = _valid_bool(
         stored.get("low_battery_notifications"), DEFAULTS["low_battery_notifications"]
+    )
+    data["low_battery_threshold"] = _valid_percent(
+        stored.get("low_battery_threshold"), DEFAULTS["low_battery_threshold"], 5, 50
     )
     style = stored.get("tray_icon_style")
     if isinstance(style, str) and style in {key for key, _label in TRAY_STYLES}:
