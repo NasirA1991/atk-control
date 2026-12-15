@@ -110,12 +110,12 @@ busctl --user list | grep -i StatusNotifier
 ```
 
 If no watcher exists, ATK Control shows the main window and keeps running. The
-app also hides the tray item when no mouse is connected, so an empty tray is
-not necessarily an error.
+app keeps one tray item registered when a mouse disconnects and shows it in the
+offline state, so a missing item means the watcher was never registered.
 
 If the tray icons look wrong, open the tray menu and choose another style.
-The three built-in styles are Hex gauge, Signal bars and Reticle; the preview
-is in the [README](../README.md#screenshots).
+The five built-in styles are Hex gauge, Signal bars, Reticle, Battery and Ring;
+the preview is in the [README](../README.md#screenshots).
 
 ## Settings do not persist
 

@@ -1,8 +1,9 @@
 """StatusNotifierItem tray icon with a compact quick-action menu.
 
-Three icons share the same data but not the same silhouette: a hexagonal battery
-gauge, a transparent four-bar level indicator, and a reticle with percentage.
-They are intentionally unlike the tray icon of RAWM Control.
+Five icons share the same data but not the same silhouette: a hexagonal battery
+gauge, a transparent four-bar level indicator, a reticle with percentage, a
+shape-only battery and a progress ring. They are intentionally unlike the tray
+icon of RAWM Control.
 """
 
 from __future__ import annotations
@@ -53,6 +54,10 @@ ACCENT = (1.0, 0.42, 0.24)
 CYAN = (0.19, 0.84, 0.77)
 INK = (0.035, 0.04, 0.055)
 WHITE = (1.0, 1.0, 1.0)
+GREY = (0.55, 0.57, 0.62)
+RED = (1.0, 0.32, 0.31)
+YELLOW = (1.0, 0.72, 0.22)
+GREEN = (0.33, 0.86, 0.47)
 
 
 def _dbus_pixmap(pixmap: list[tuple[int, int, bytes]]):
@@ -136,15 +141,51 @@ def _text(ctx, value, cx, cy, size, color=WHITE, outline=0.0):
 
 def _level_color(state: MouseState | None, connected: bool):
     if not connected or state is None or state.battery is None:
-        return (0.55, 0.57, 0.62)
+        return GREY
     level = state.battery
     if state.charging:
         return CYAN
     if level <= 15:
-        return (1.0, 0.32, 0.31)
+        return RED
     if level <= 35:
-        return (1.0, 0.72, 0.22)
-    return (0.33, 0.86, 0.47)
+        return YELLOW
+    return GREEN
+
+
+def _fill_color(state: MouseState | None, connected: bool):
+    """Level colour without the charging recolour, for overlay-style icons."""
+    if not connected or state is None or state.battery is None:
+        return GREY
+    level = state.battery
+    if level <= 15:
+        return RED
+    if level <= 35:
+        return YELLOW
+    return GREEN
+
+
+def _bolt(ctx, cx: float, cy: float, size: float) -> None:
+    points = (
+        (0.15, -1.0), (-0.65, 0.05), (-0.12, 0.05),
+        (-0.18, 1.0), (0.65, -0.12), (0.10, -0.12),
+    )
+    ctx.move_to(cx + points[0][0] * size, cy + points[0][1] * size)
+    for x, y in points[1:]:
+        ctx.line_to(cx + x * size, cy + y * size)
+    ctx.close_path()
+    ctx.set_source_rgba(*CYAN, 1.0)
+    ctx.fill()
+
+
+def _charge_badge(ctx) -> None:
+    ctx.set_source_rgba(*INK, 0.98)
+    ctx.arc(51, 11, 8.0, 0, 2 * math.pi)
+    ctx.fill()
+    ctx.set_source_rgba(*CYAN, 1.0)
+    ctx.set_line_width(1.4)
+    ctx.arc(51, 11, 8.0, 0, 2 * math.pi)
+    ctx.stroke()
+    _bolt(ctx, 51, 11, 7.0)
 
 
 def _battery_text(state: MouseState | None, connected: bool) -> str:
@@ -262,10 +303,94 @@ def render_reticle_icon(state: MouseState | None, connected: bool):
     return _argb_pixmap(surface)
 
 
+def render_battery_icon(state: MouseState | None, connected: bool):
+    """Shape-only battery: fill, no percentage, distinct offline/unknown."""
+    surface, ctx = _canvas()
+    known = connected and state is not None and state.battery is not None
+    charging = known and bool(state and state.charging)
+    color = _fill_color(state, connected)
+    edge = CYAN if charging else color
+
+    def body():
+        _rounded(ctx, 7, 17, 44, 30, 7)
+
+    body()
+    ctx.set_source_rgba(*INK, 0.96)
+    ctx.fill_preserve()
+    ctx.set_source_rgba(*edge, 0.98)
+    ctx.set_line_width(3.6)
+    ctx.stroke()
+    _rounded(ctx, 51, 24, 6, 16, 3)
+    ctx.set_source_rgba(*INK, 0.96)
+    ctx.fill_preserve()
+    ctx.set_source_rgba(*edge, 0.98)
+    ctx.set_line_width(2.8)
+    ctx.stroke()
+
+    if known and state is not None and state.battery is not None:
+        ctx.save()
+        body()
+        ctx.clip()
+        level = max(0, min(100, state.battery)) / 100.0
+        ctx.rectangle(11, 21, 36 * level, 22)
+        ctx.set_source_rgba(*color, 0.90)
+        ctx.fill()
+        ctx.restore()
+
+    if not connected:
+        ctx.set_source_rgba(*GREY, 1.0)
+        ctx.set_line_width(3.2)
+        ctx.move_to(21, 32)
+        ctx.line_to(37, 32)
+        ctx.stroke()
+    elif state is None or state.battery is None:
+        _text(ctx, "?", 26, 33.5, 24, WHITE, 1.6)
+    elif charging:
+        _charge_badge(ctx)
+    return _argb_pixmap(surface)
+
+
+def render_ring_icon(state: MouseState | None, connected: bool):
+    """Shape-only progress ring with a dark disc for light-panel contrast."""
+    surface, ctx = _canvas()
+    known = connected and state is not None and state.battery is not None
+    charging = known and bool(state and state.charging)
+    color = _fill_color(state, connected)
+
+    ctx.arc(32, 32, 27, 0, 2 * math.pi)
+    ctx.set_source_rgba(*INK, 0.96)
+    ctx.fill()
+    ctx.set_line_width(7.0)
+    ctx.arc(32, 32, 22, 0, 2 * math.pi)
+    ctx.set_source_rgba(1, 1, 1, 0.18)
+    ctx.stroke()
+    if known and state is not None and state.battery is not None:
+        ctx.set_line_width(7.0)
+        ctx.arc(
+            32, 32, 22, -math.pi / 2,
+            -math.pi / 2 + 2 * math.pi * max(0, min(100, state.battery)) / 100,
+        )
+        ctx.set_source_rgba(*color, 1.0)
+        ctx.stroke()
+        if charging:
+            _charge_badge(ctx)
+    elif not connected:
+        ctx.set_line_width(3.2)
+        ctx.set_source_rgba(*GREY, 1.0)
+        ctx.move_to(24, 32)
+        ctx.line_to(40, 32)
+        ctx.stroke()
+    else:
+        _text(ctx, "?", 32, 35, 23, WHITE, 1.6)
+    return _argb_pixmap(surface)
+
+
 _RENDERERS = {
     "hex": render_hex_icon,
     "bars": render_bars_icon,
     "reticle": render_reticle_icon,
+    "battery": render_battery_icon,
+    "ring": render_ring_icon,
 }
 
 
