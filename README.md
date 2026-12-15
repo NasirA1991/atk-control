@@ -39,6 +39,7 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | **ATK MAD R+** | 8K dongle |
 | **VXE R1 Pro** | 1K, 4K |
 | **ATK A9 Ultimate** | USB `373b:11b6`, 8K dongle `373b:11d9` |
+| **VXE R1 NK (NearLink, 2,67)** | 1K receiver `373b:10c9`, cable `373b:10c7` |
 
 ### Experimental
 
@@ -46,7 +47,6 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | --- | --- | --- |
 | **ATK Dragonfly A9 Pro Max 2.0** | USB `373b:1264`, 8K dongle `373b:11dc` | Owner-tested; no rotation or stage count; no Bluetooth configuration |
 | **VXE R1 NK (NearLink, 2,8)** | 1K receiver `373b:1216`, cable `373b:124c` | Wired/1K only; no lighting or performance mode |
-| **VXE R1 NK (NearLink, 2,67)** | 1K receiver `373b:10c9`, cable `373b:10c7` | Lighting works; no rotation |
 | **VXE R1 SE+** | 1K receiver | Polling and DPI confirmed; other controls untested |
 | **ATK A9 Plus 3.0** | 1K receiver | DPI read-only until sensor identified; no lighting, rotation or performance |
 | **ATK F1 V3 Ultimate+** | 8K dongle | PAW3955; DPI writable; 8 kHz link |

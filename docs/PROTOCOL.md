@@ -145,7 +145,7 @@ The wired link also proves the 1 kHz cable cap is only a default: the mouse
 itself reported 4000 Hz, so the wired ceiling is now
 `min(model.max_polling, max(1000, reported rate))`.
 
-## Report-only 0xFF02 identities
+## Other 0xFF02 identities
 
 A VXE R1 SE+ (CID/MID `2,31`, firmware `3.15`) was reported behind its 1K
 receiver (`373b:1085`, USB revision 1.10). Every readable register decoded with
@@ -164,9 +164,14 @@ not `0xFF05` like the `2,8` unit from issue #10. The report reads polling
 8 ms, Motion Sync on, ripple and straight-line correction off, sleep 60 s,
 performance mode, lighting, stage colours and no angle row, plus the six
 standard button records. ATK HUB's model table lists `2,67` as VXE R1 NK with
-a PAW3395SE sensor, and those stage values fit that sensor. The entry is
-therefore experimental, not read-only; the dongle is shared, so the identity
-and not the USB ID picks the model.
+a PAW3395SE sensor, and those stage values fit that sensor. The dongle is
+shared, so the identity and not the USB ID picks the model.
+
+The owner confirmed on 2026-12-15 (issue #26) that polling 500 -> 1000, a DPI
+stage change, a button remap/reset and lighting steady/off survived a
+reconnect. That moved the entry to **verified** in 0.9.19. Lift-off, debounce,
+sleep, Motion Sync, ripple, straight-line, performance mode and profile
+switching were not exercised in that pass and remain untested caveats.
 
 ## Model notes
 

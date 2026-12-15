@@ -160,7 +160,12 @@ MODELS: tuple[Model, ...] = (
     Model(2, 67, "VXE R1 NK", "VXE", "PAW3395SE", 1000,
           angle_supported=False, dpi_lighting=True, stage_colors=True,
           performance_mode=True, sensor_max=False, button_remap=True,
-          bottom_button=True),
+          bottom_button=True,
+          support=SUPPORT_VERIFIED,
+          evidence="VXE R1 NK (NearLink), firmware 1.27, cable 373b:10c7 and "
+                   "receiver 373b:10c9; owner confirmed polling 500 -> 1000, "
+                   "DPI stage change, button remap/reset and lighting "
+                   "steady/off survived a reconnect, 2026-12-15 (issue #26)."),
     # The A9 Ultimate answers CID/MID 1,3: a different CID family from the
     # older 2,x mice, but on the same 0xff02 register layout.  The vendor
     # model table behind ATK HUB 3.2.28 lists 1,3 as an Ultimate-tier mouse

@@ -173,9 +173,10 @@ rejects, with the exact command and the error text.
   controls, because the hardware does not expose them. Macros and
   keyboard/shortcut button classes are read-only.
 - **VXE R1 NK (2,67)** — `0xFF02` revision with a PAW3395SE, lighting and stage
-  colours, but no rotation/angle snapping. Added as experimental from the
-  issue #26 report; polling, DPI, button and lighting writes still need owner
-  confirmation.
+  colours, but no rotation/angle snapping. Verified from the issue #26 report
+  after the owner confirmed polling, DPI, button and lighting writes survive a
+  reconnect. Lift-off, debounce, sleep, Motion Sync, ripple, straight-line,
+  performance mode and profiles were not exercised in that pass.
 - **ATK Dragonfly A9 Pro Max 2.0** — `0xFF05` path: no rotation and no way to
   add or remove DPI stages. Settings write to the active profile directly, and
   an owner confirmed they survive a power cycle. Lift-off reads as an unmapped
