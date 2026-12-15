@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.18 — 2026-12-15
+
+- Improved the no-mouse screen with a sharper mouse icon.
+
 ## 0.9.17 — 2026-12-15
 
 - Added experimental support for another VXE R1 NearLink revision.
