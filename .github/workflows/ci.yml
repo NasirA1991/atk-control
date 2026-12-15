@@ -16,7 +16,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-dbus python3-cairo python3-coverage appstream desktop-file-utils
+          sudo apt-get install -y python3-dbus python3-cairo python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-coverage appstream desktop-file-utils
       - name: Verify version sources agree
         run: python3 scripts/check_versions.py
       - name: Check documentation links and versions

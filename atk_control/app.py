@@ -265,7 +265,9 @@ class AtkApplication(Adw.Application):
                 self.tray.update(self._latest_state, True, caps=self._caps())
             else:
                 self.tray.update(None, False, error)
-                self.tray.stop()
+                # Keep the StatusNotifierItem registered across mouse sleep and
+                # wake. Releasing and recreating the bus name leaves a stale
+                # entry in GNOME's AppIndicator watcher (issue #22).
         return False
 
     def _apply_toast(self, message: str) -> bool:
