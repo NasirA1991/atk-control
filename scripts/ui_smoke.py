@@ -51,6 +51,7 @@ def check(window: MainWindow) -> None:
 
     window._select_page("overview")
     assert window.stack.get_visible_child_name() == "empty"
+    assert window.empty_page.get_icon_name() == "input-mouse"
     window._select_page("preferences")
     assert window.stack.get_visible_child_name() == "preferences"
 

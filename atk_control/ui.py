@@ -884,7 +884,9 @@ class MainWindow(Adw.ApplicationWindow):
     def _build_empty(self) -> Gtk.Widget:
         page = Adw.StatusPage()
         page.set_title("Connect your ATK/VXE mouse")
-        page.set_icon_name("input-mouse-symbolic")
+        # The symbolic variant is a 16 px asset and becomes blurry at the
+        # status-page size.  Use the 128 px full-colour mouse icon instead.
+        page.set_icon_name("input-mouse")
         self.empty_description = (
             "Plug in the 8K dongle or a USB cable, then retry detection."
         )

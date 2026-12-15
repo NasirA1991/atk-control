@@ -93,7 +93,7 @@
   <releases>
     <release version="0.9.17" date="2026-12-15">
       <description>
-        <p>Adds experimental support for the 0xFF02 VXE R1 NK (NearLink) variant with CID/MID 2,67, and refreshes the screenshots, including Preferences and the no-mouse screen.</p>
+        <p>Adds experimental support for another VXE R1 NearLink revision, and refreshes the screenshots, including Preferences and the no-mouse screen.</p>
       </description>
     </release>
     <release version="0.9.16" date="2026-12-15">

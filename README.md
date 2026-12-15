@@ -104,7 +104,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 | <img src="docs/screenshots/performance.png" width="430" alt="Performance page with polling and sensor options"> | <img src="docs/screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
 | **Lighting** | **Tray styles** |
 | <img src="docs/screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="docs/screenshots/tray-styles.png" width="430" alt="Hex gauge, signal bars, reticle, battery, ring, number and stacked tray styles"> |
-| **Preferences** | **No mouse detected** |
+| **Preferences** | **Waiting for a mouse** |
 | <img src="docs/screenshots/preferences.png" width="430" alt="Preferences page with tray icon previews, startup controls and low-battery settings"> | <img src="docs/screenshots/no-mouse.png" width="430" alt="Connect your ATK/VXE mouse screen with retry, save support report and request support buttons"> |
 
 <sub>Demo MAD R+ data; labels and controls vary by model and firmware. The tray item stays available while waiting for a mouse.</sub>
