@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.13 — 2026-12-15
+
+- Battery and Ring now use the same cyan charging colour as the existing tray styles.
+
 ## 0.9.12 — 2026-12-15
 
 - Removed the opaque center from the Ring tray icon; it now follows the panel background.

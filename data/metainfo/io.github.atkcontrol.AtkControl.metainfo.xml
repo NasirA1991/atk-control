@@ -83,6 +83,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.13" date="2026-12-15">
+      <description>
+        <p>Battery and Ring now use the same cyan charging colour as the existing tray styles, so charging is readable without the tiny badge.</p>
+      </description>
+    </release>
     <release version="0.9.12" date="2026-12-15">
       <description>
         <p>Removes the opaque dark center from the Ring tray icon so the empty center follows the panel background on light themes. The ring and its track carry the contrast.</p>
