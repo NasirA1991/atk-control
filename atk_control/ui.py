@@ -142,10 +142,10 @@ window {
     opacity: 0.5;
 }
 .metric-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 800;
     letter-spacing: 1.6px;
-    opacity: 0.5;
+    opacity: 0.68;
 }
 .metric-button {
     border-radius: 16px;
@@ -170,8 +170,8 @@ window {
     font-weight: 650;
 }
 .row-sub {
-    font-size: 11px;
-    opacity: 0.52;
+    font-size: 12px;
+    opacity: 0.68;
 }
 .pill {
     border-radius: 8px;
@@ -263,18 +263,18 @@ window {
     color: #ff8a62;
 }
 .mini-label {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 1px;
-    opacity: 0.42;
+    opacity: 0.65;
 }
 .mono {
     font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;
 }
 .footer-note {
-    font-size: 11px;
-    opacity: 0.45;
+    font-size: 12px;
+    opacity: 0.65;
 }
 .device-value {
     font-size: 12px;
