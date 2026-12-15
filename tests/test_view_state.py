@@ -14,6 +14,12 @@ class ViewStateTests(unittest.TestCase):
         second = MouseState(stage_colors=["#0000ff", "#00ff00"])
         self.assertNotEqual(state_signature(first), state_signature(second))
 
+    def test_support_change_changes_signature(self) -> None:
+        self.assertNotEqual(
+            state_signature(MouseState(support="experimental")),
+            state_signature(MouseState(support="verified")),
+        )
+
     def test_volatile_telemetry_does_not_trigger_redraw(self) -> None:
         first = MouseState(battery=80, receiver_online=True, rf_id="AA BB CC")
         second = MouseState(battery=80, receiver_online=False, rf_id="DD EE FF", voltage_mv=3999)

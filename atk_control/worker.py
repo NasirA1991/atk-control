@@ -163,14 +163,22 @@ class DeviceWorker:
             if changed and foreground:
                 self._force_full = True
 
+    def set_refresh_intervals(self, live: float, full: float) -> None:
+        with self._lock:
+            self.live_seconds = max(1.0, live)
+            self.full_seconds = max(10.0, full)
+            self._force_full = True
+
     def _intervals(self) -> tuple[float, float]:
         with self._lock:
             foreground = self._foreground
+            live = self.live_seconds
+            full = self.full_seconds
         if foreground:
-            return self.live_seconds, self.full_seconds
+            return live, full
         # A tray-only utility should not keep a wireless mouse awake with
         # three-second traffic.  Battery is enough every 30 seconds.
-        return max(30.0, self.live_seconds * 10.0), max(300.0, self.full_seconds * 10.0)
+        return max(30.0, live * 10.0), max(300.0, full * 10.0)
 
     def retry(self) -> None:
         """Ask the worker to re-scan immediately."""
@@ -300,6 +308,12 @@ class DeviceWorker:
         self._emit_link(False, errors[0] if errors else "The mouse did not answer.")
         return False
 
+    def _permission_failed(self, controller, exc: PermissionDenied) -> None:
+        with self._lock:
+            self._permission_denied = True
+            self._permission_path = controller.path
+        self._disconnect(str(exc))
+
     def _disconnect(self, reason: str | None = None) -> None:
         if reason:
             logger.info("device disconnected: %s", reason)
@@ -337,6 +351,9 @@ class DeviceWorker:
                     self._toast(
                         "This model is not in the supported database yet; settings are read-only."
                     )
+                # A direct caller can change a bound control before the worker
+                # rejects the write. Re-emit so the window shows the real state.
+                self._emit_state(controller.state, set())
             return
         with self._lock:
             pending = list(self._pending.values())
@@ -357,6 +374,9 @@ class DeviceWorker:
                     self._last_full = time.monotonic()
                 self._store_state(state)
                 self._emit_state(state, set())
+            except PermissionDenied as exc:
+                self._permission_failed(controller, exc)
+                return
             except (ProtocolError, ValueError) as exc:
                 # Re-read the confirmed state so a rejected write cannot leave
                 # the UI showing an optimistic value that the mouse rejected.
@@ -364,6 +384,9 @@ class DeviceWorker:
                     state = controller.read_full()
                     self._store_state(state)
                     self._emit_state(state, set())
+                except PermissionDenied as denied:
+                    self._permission_failed(controller, denied)
+                    return
                 except Exception:
                     logger.exception("failed to re-read state after a rejected write")
                 self._toast(str(exc))
@@ -377,6 +400,8 @@ class DeviceWorker:
                 self._last_full = time.monotonic()
                 self._store_state(state)
                 self._emit_state(state, set())
+            except PermissionDenied as exc:
+                self._permission_failed(controller, exc)
             except (ProtocolError, ValueError) as exc:
                 self._toast(f"Setting applied but not saved to onboard memory: {exc}")
             except Exception as exc:
@@ -403,6 +428,9 @@ class DeviceWorker:
         try:
             try:
                 state = controller.read_full()
+            except PermissionDenied as exc:
+                self._permission_failed(controller, exc)
+                return
             except ProtocolError:
                 state = controller.state
             raw = controller.collect_raw_registers() if include_raw else None
@@ -412,6 +440,9 @@ class DeviceWorker:
                 encoding="utf-8",
             )
             self._toast(f"Support report saved: {target.name}")
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return
         except OSError as exc:
             self._toast(f"Could not write report: {exc}")
         except Exception as exc:
@@ -423,7 +454,11 @@ class DeviceWorker:
         controller = self._controller
         if controller is None or not controller.info.is_receiver:
             return
-        status = controller.online_status()
+        try:
+            status = controller.online_status()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return
         if status is False:
             self._online_misses += 1
             if self._online_misses >= 2:
@@ -464,7 +499,7 @@ class DeviceWorker:
         except DeviceNotFound:
             self._disconnect("Mouse disconnected.")
         except PermissionDenied as exc:
-            self._disconnect(str(exc))
+            self._permission_failed(controller, exc)
         except ProtocolError as exc:
             self._query_misses += 1
             logger.warning("device poll failed (%d/4): %s", self._query_misses, exc)

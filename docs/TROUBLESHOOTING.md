@@ -86,8 +86,10 @@ present and that you are in the active local session.
 
 ## Another process owns the mouse
 
-ATK Control takes an advisory lock on each hidraw node. The GUI and CLI cannot
-configure the same mouse at the same time.
+ATK Control takes an advisory lock per vendor family. A receiver and a cable
+for the same mouse share it, so the GUI and CLI cannot configure the same mouse
+at the same time. Two mice from different vendors remain independent; two mice
+from the same vendor are serialized.
 
 Close, in this order:
 
@@ -113,7 +115,7 @@ If no watcher exists, ATK Control shows the main window and keeps running. The
 app keeps one tray item registered when a mouse disconnects and shows it in the
 offline state, so a missing item means the watcher was never registered.
 
-If the tray icons look wrong, open the tray menu and choose another style.
+If the tray icons look wrong, open the tray menu or Preferences and choose another style.
 The seven built-in styles are Hex gauge, Signal bars, Reticle, Battery, Ring,
 Number and Stacked; the preview is in the [README](../README.md#screenshots).
 

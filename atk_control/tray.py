@@ -710,6 +710,9 @@ class Tray(dbus.service.Object):
             state.motion_sync if state else None,
             state.ripple_control if state else None,
             state.straight_line if state else None,
+            state.read_only if state else None,
+            state.telemetry_only if state else None,
+            state.dpi_writable if state else None,
             self._message,
         )
         if menu_key != self._menu_key:
@@ -908,8 +911,16 @@ class Tray(dbus.service.Object):
         return sorted(candidates)
 
     def _items(self) -> list[dict]:
-        connected = self.connected and self.state is not None
         state = self.state
+        connected = self.connected and state is not None
+        if state is not None:
+            writable = bool(
+                connected and not state.read_only and not state.telemetry_only
+            )
+            dpi_writable = bool(writable and state.dpi_writable)
+        else:
+            writable = False
+            dpi_writable = False
         items: list[dict] = [
             {"id": ID_STATUS, "label": self._message, "enabled": False},
             {"id": ID_SEP1, "type": "separator"},
@@ -919,14 +930,14 @@ class Tray(dbus.service.Object):
             children.append({
                 "id": ID_POLLING_BASE + hz,
                 "label": f"{hz} Hz",
-                "enabled": connected,
+                "enabled": writable,
                 "toggle-type": "radio",
                 "toggle-state": 1 if connected and self._rate() == hz else 0,
             })
         items.append({
             "id": ID_POLLING,
             "label": "Polling rate",
-            "enabled": connected,
+            "enabled": writable,
             "children": children,
             "children-display": "submenu",
         })
@@ -936,14 +947,14 @@ class Tray(dbus.service.Object):
             dpi_children.append({
                 "id": ID_DPI_BASE + index,
                 "label": f"{value} DPI",
-                "enabled": connected,
+                "enabled": dpi_writable,
                 "toggle-type": "radio",
                 "toggle-state": 1 if connected and self._dpi() == value else 0,
             })
         items.append({
             "id": ID_DPI,
             "label": "Active DPI",
-            "enabled": connected,
+            "enabled": dpi_writable,
             "children": dpi_children,
             "children-display": "submenu",
         })
@@ -953,35 +964,35 @@ class Tray(dbus.service.Object):
                 profile_children.append({
                     "id": ID_PROFILE_BASE + number,
                     "label": f"Profile {number}",
-                    "enabled": True,
+                    "enabled": writable,
                     "toggle-type": "radio",
                     "toggle-state": 1 if state.profile == number else 0,
                 })
             items.append({
                 "id": ID_PROFILE,
                 "label": f"Profile {state.profile} of 4",
-                "enabled": True,
+                "enabled": writable,
                 "children": profile_children,
                 "children-display": "submenu",
             })
         items.append({
             "id": ID_MOTION,
             "label": "Motion Sync",
-            "enabled": connected and state is not None and state.motion_sync is not None,
+            "enabled": writable and state is not None and state.motion_sync is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.motion_sync else 0,
         })
         items.append({
             "id": ID_RIPPLE,
             "label": "Ripple control",
-            "enabled": connected and state is not None and state.ripple_control is not None,
+            "enabled": writable and state is not None and state.ripple_control is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.ripple_control else 0,
         })
         items.append({
             "id": ID_STRAIGHT,
             "label": "Angle snapping",
-            "enabled": connected and state is not None and state.straight_line is not None,
+            "enabled": writable and state is not None and state.straight_line is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.straight_line else 0,
         })

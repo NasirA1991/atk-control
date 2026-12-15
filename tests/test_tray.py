@@ -11,7 +11,13 @@ import dbus
 from atk_control.state import MouseState
 from atk_control.tray import (
     ICON_SIZE,
+    ID_DPI,
     ID_DPI_BASE,
+    ID_MOTION,
+    ID_POLLING,
+    ID_PROFILE,
+    ID_RIPPLE,
+    ID_STRAIGHT,
     ID_STYLE,
     ID_STYLE_BASE,
     Tray,
@@ -147,6 +153,52 @@ class TrayIconTests(unittest.TestCase):
         self.assertEqual(states["Ring"]["toggle-state"], 0)
         self.assertEqual(states["Number"]["toggle-state"], 0)
         self.assertEqual(states["Stacked"]["toggle-state"], 0)
+
+    def _menu_items(self, **state_overrides):
+        tray = object.__new__(Tray)
+        tray.connected = True
+        tray.state = MouseState(
+            battery=80,
+            profile=1,
+            stage_count=4,
+            active_stage=0,
+            dpi=800,
+            polling_rate=1000,
+            motion_sync=True,
+            ripple_control=True,
+            straight_line=True,
+            **state_overrides,
+        )
+        tray._message = "MAD R — 80%"
+        tray.polling_rates = [1000, 8000]
+        tray.style = "hex"
+        tray.caps = None
+        return Tray._items(tray)
+
+    @staticmethod
+    def _item(items, item_id):
+        return next(item for item in items if item.get("id") == item_id)
+
+    def test_read_only_tray_disables_all_write_items(self) -> None:
+        items = self._menu_items(read_only=True)
+        for item_id in (ID_POLLING, ID_DPI, ID_PROFILE, ID_MOTION, ID_RIPPLE, ID_STRAIGHT):
+            self.assertFalse(self._item(items, item_id)["enabled"], item_id)
+        for item_id in (ID_POLLING, ID_DPI, ID_PROFILE):
+            item = self._item(items, item_id)
+            self.assertTrue(item.get("children"))
+            self.assertTrue(all(not child["enabled"] for child in item["children"]))
+
+    def test_telemetry_tray_disables_all_write_items(self) -> None:
+        items = self._menu_items(read_only=True, telemetry_only=True)
+        for item_id in (ID_POLLING, ID_DPI, ID_PROFILE, ID_MOTION, ID_RIPPLE, ID_STRAIGHT):
+            self.assertFalse(self._item(items, item_id)["enabled"], item_id)
+
+    def test_unidentified_sensor_disables_only_dpi_writes(self) -> None:
+        items = self._menu_items(dpi_writable=False)
+        self.assertFalse(self._item(items, ID_DPI)["enabled"])
+        self.assertTrue(self._item(items, ID_POLLING)["enabled"])
+        self.assertTrue(self._item(items, ID_PROFILE)["enabled"])
+        self.assertTrue(self._item(items, ID_MOTION)["enabled"])
 
     def test_new_icons_distinguish_known_charging_offline_and_unknown(self) -> None:
         for style in ("battery", "ring", "number", "stack"):

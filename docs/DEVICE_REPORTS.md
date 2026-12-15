@@ -6,7 +6,7 @@ fastest way to get it supported.
 
 ## 1. Generate the report
 
-In the app, open **Device → Missing your ATK/VXE mouse? → Save support report**.
+In the app, open **Device → Request support → Save support report**.
 
 Or from a terminal:
 

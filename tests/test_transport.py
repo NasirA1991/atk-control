@@ -6,8 +6,9 @@ import contextlib
 import io
 import os
 import unittest
+from unittest.mock import patch
 
-from atk_control.protocol import REPORT_ID, CompxTransport, ProtocolError
+from atk_control.protocol import REPORT_ID, CompxTransport, PermissionDenied, ProtocolError
 
 
 class _NoReplyTransport(CompxTransport):
@@ -72,6 +73,30 @@ class TransportTests(unittest.TestCase):
         transport = CompxTransport("/dev/null")
         with self.assertRaises(ProtocolError):
             transport._write(b"\x00" * 16)
+
+    def test_permission_error_on_write_is_mapped(self) -> None:
+        transport = CompxTransport("/dev/null")
+        transport.fd = 1
+        try:
+            with patch("atk_control.protocol.os.write",
+                       side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionDenied):
+                    transport._write(b"\x00" * 16)
+        finally:
+            transport.fd = -1
+
+    def test_permission_error_on_read_is_mapped(self) -> None:
+        transport = CompxTransport("/dev/null")
+        transport.fd = 1
+        try:
+            with patch("atk_control.protocol.select.select",
+                       return_value=([1], [], [])), \
+                    patch("atk_control.protocol.os.read",
+                          side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionDenied):
+                    transport._read_report(0.1)
+        finally:
+            transport.fd = -1
 
 
 if __name__ == "__main__":

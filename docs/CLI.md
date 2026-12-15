@@ -10,8 +10,9 @@ atkctl battery
 ```
 
 The CLI reads the mouse's current settings, verifies writes by reading them
-back, and shares a per-device lock with the GUI. It does **not** import GTK, so
-it works over SSH and in minimal sessions if the user has hidraw permission.
+back, and shares a per-vendor configuration lock with the GUI. It does **not**
+import GTK, so it works over SSH and in minimal sessions if the user has hidraw
+permission.
 
 For installation and permissions, see [INSTALLATION.md](INSTALLATION.md). The
 app's graphical workflow is described in the [README](../README.md).
@@ -109,8 +110,8 @@ atkctl watch --interval 5
 atkctl watch --count 10 --json
 ```
 
-`watch` keeps the per-device lock for its entire run. Stop it before opening
-the GUI or running a write command. For a one-shot status-bar update, use
+`watch` keeps the per-vendor configuration lock for its entire run. Stop it
+before opening the GUI or running a write command. For a one-shot status-bar update, use
 `atkctl --device /dev/hidraw22 battery` instead.
 
 ### `atkctl report [--raw] [-o PATH]`

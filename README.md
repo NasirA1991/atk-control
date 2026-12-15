@@ -91,7 +91,8 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 - **Buttons.** Remap the five main buttons plus the optional bottom button, or restore defaults.
 - **Lighting and profiles.** DPI indicator off/steady/breathing and four onboard profile banks where supported; the experimental A9 writes to its active profile directly.
 - **Tray and CLI.** Seven tray icon styles, live battery, charging, quick DPI/profile changes and receiver switching; `atkctl` covers every supported setting without GTK.
-- **Native and safe.** GTK4/libadwaita, with the main window created only when opened; writes are verified by read-back and unknown models stay read-only.
+- **Preferences.** Tray icon gallery, start at login, start minimized, low-battery notifications and threshold, and battery/full refresh intervals.
+- **Native and safe.** GTK4/libadwaita, with the main window kept out of the way until it is needed; writes are verified by read-back and unknown models stay read-only.
 
 ## Screenshots
 
@@ -103,7 +104,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 | **Lighting** | **Tray styles** |
 | <img src="docs/screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="docs/screenshots/tray-styles.png" width="430" alt="Hex gauge, signal bars, reticle, battery, ring, number and stacked tray styles"> |
 
-<sub>Demo data; labels and controls vary by model and firmware. The tray item is hidden when no mouse is connected.</sub>
+<sub>Demo data; labels and controls vary by model and firmware. The tray item stays available while waiting for a mouse.</sub>
 
 ## Getting started
 
@@ -124,7 +125,7 @@ atkctl button 3 middle        # remap a button
 atkctl support                # save a sanitized support report
 ```
 
-Run `atkctl --help` or see the [CLI reference](docs/CLI.md) for every command, JSON output and exit codes. The GUI and CLI share a per-device lock; stop `atkctl watch` before opening the app and do not run two writers against one mouse.
+Run `atkctl --help` or see the [CLI reference](docs/CLI.md) for every command, JSON output and exit codes. The GUI and CLI share a per-vendor configuration lock; a receiver and a cable for the same vendor cannot write at once, and two mice from the same vendor are serialized. Stop `atkctl watch` before opening the app.
 
 ## Limitations
 
@@ -137,11 +138,11 @@ Run `atkctl --help` or see the [CLI reference](docs/CLI.md) for every command, J
 
 ## Security and permissions
 
-ATK Control has no network client, telemetry or account and does not upload settings or reports. Preferences live in `~/.config/atk-control/` with mode `0600`; ATK HUB or the support page opens only when you choose those buttons. It does not require root and should not be run as root.
+ATK Control has no network client, telemetry or account and does not upload settings or reports. Preferences live in `~/.config/atk-control/` (directory mode `0700`, file mode `0600`); ATK HUB or the support page opens only when you choose those buttons. It does not require root and should not be run as root.
 
 Writing settings needs read/write access to the mouse's hidraw node. The udev rule grants the active local user access through `uaccess` and matches vendor IDs `373b` and `3554`, so it is broader than one product ID. AUR and system installs include it; Flatpak, AppImage and per-user installs need `sudo ./install.sh --udev-only` once.
 
-Writes are validated and read back; unknown or read-only models reject writes, and the GUI and CLI share a per-device lock. Support reports are redacted and never uploaded; see [Device support reports](docs/DEVICE_REPORTS.md) for contents and [SECURITY.md](SECURITY.md) for the permission scope.
+Writes are validated and read back; unknown or read-only models reject writes, and the GUI and CLI share a per-vendor configuration lock. Support reports are redacted and never uploaded; see [Device support reports](docs/DEVICE_REPORTS.md) for contents and [SECURITY.md](SECURITY.md) for the permission scope.
 
 ## Troubleshooting
 

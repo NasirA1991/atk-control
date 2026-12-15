@@ -156,7 +156,9 @@ class Controller:
 
     def __init__(self, info: DeviceInfo, debug: bool = False) -> None:
         self.info = info
-        self.transport = CompxTransport(info.path, debug=debug)
+        self.transport = CompxTransport(
+            info.path, debug=debug, lock_scope=f"vendor-{info.vendor_id:x}"
+        )
         self.state = MouseState(
             vendor_id=info.vendor_id,
             product_id=info.product_id,
@@ -989,10 +991,18 @@ class Controller:
         self.transport.write_eeprom(ADDR_DPI_LIGHT, bytes(block))
         time.sleep(0.04)
         confirmed_mode, confirmed_brightness, confirmed_speed = self._read_lighting()
-        self._require(
-            confirmed_mode == mode and confirmed_speed == speed,
-            "The mouse did not retain the lighting settings",
-        )
+        if mode == 0:
+            self._require(
+                confirmed_mode == 0,
+                "The mouse did not retain the lighting settings",
+            )
+        else:
+            self._require(
+                confirmed_mode == mode
+                and confirmed_brightness == brightness
+                and confirmed_speed == speed,
+                "The mouse did not retain the lighting settings",
+            )
         self.state.led_mode = mode
         self.state.led_brightness = confirmed_brightness if confirmed_brightness is not None else brightness
         self.state.led_speed = confirmed_speed
@@ -1118,7 +1128,12 @@ class V2Controller:
     def __init__(self, info: DeviceInfo, debug: bool = False) -> None:
         self.info = info
         self.debug = debug
-        self.transport = V2Transport(info.path, wireless=info.is_receiver, debug=debug)
+        self.transport = V2Transport(
+            info.path,
+            wireless=info.is_receiver,
+            debug=debug,
+            lock_scope=f"vendor-{info.vendor_id:x}",
+        )
         self.model: devices.Model | None = None
         self.receiver = devices.receiver_for(info.product_id, info.product_name)
         self.caps = devices.capabilities_for(
@@ -1177,6 +1192,8 @@ class V2Controller:
         try:
             cid, mid = self.transport.read_identity()
         except ProtocolError:
+            if self.model is not None:
+                raise
             logger.debug("v2 identity command failed", exc_info=True)
         try:
             firmware = self.transport.read_version()
@@ -1422,6 +1439,11 @@ class V2Controller:
                 self._reload_dpi()
         except ProtocolError:
             pass
+        if self.info.is_receiver:
+            try:
+                state.receiver_online = self.transport.read_online()
+            except ProtocolError:
+                pass
         return state
 
     def online_status(self) -> bool | None:
@@ -1434,7 +1456,7 @@ class V2Controller:
             return None
 
     def set_polling(self, hertz: int) -> int:
-        self._require(not self.read_only, "This 0xFF05 device is not in the verified model table")
+        self._require(not self.read_only, "This model is not verified yet")
         self._require(hertz in self.caps.polling_rates, f"{hertz} Hz is not available on this link")
         actual = self.transport.set_rate(hertz)
         self._require(actual == hertz, f"The mouse kept {actual} Hz")
@@ -1442,7 +1464,7 @@ class V2Controller:
         return actual
 
     def set_active_stage(self, index: int) -> int:
-        self._require(not self.read_only, "DPI stages are read-only on this 0xFF05 device")
+        self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         x, y = self.state.stages[index]
@@ -1461,7 +1483,7 @@ class V2Controller:
         self._apply_dpi(self.state, self.transport.read_dpi())
 
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
-        self._require(not self.read_only, "DPI stages are read-only on this 0xFF05 device")
+        self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         y = x if y is None else y
@@ -1474,7 +1496,7 @@ class V2Controller:
         return stage
 
     def set_stage_color(self, index: int, color: str) -> str:
-        self._require(not self.read_only, "DPI colours are read-only on this 0xFF05 device")
+        self._require(not self.read_only, "DPI colours are read-only on this mouse")
         self._require_dpi_writable()
         self._require(
             self.state.supports_stage_colors,
@@ -1491,7 +1513,7 @@ class V2Controller:
         return actual
 
     def set_lift_off_code(self, code: int) -> int:
-        self._require(not self.read_only, "Lift-off distance is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Lift-off distance is read-only on this mouse")
         allowed = [item[0] for item in self.caps.lift_off_choices]
         self._require(code in allowed, "That lift-off value is not available")
         self.transport.set_lod(code)
@@ -1503,7 +1525,7 @@ class V2Controller:
         return actual
 
     def set_debounce(self, milliseconds: int) -> int:
-        self._require(not self.read_only, "Debounce is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Debounce is read-only on this mouse")
         self._require(milliseconds in self.caps.debounce_options, "Unsupported debounce value")
         self.transport.set_debounce(milliseconds)
         actual = self.transport.read_config()[11]
@@ -1512,7 +1534,7 @@ class V2Controller:
         return actual
 
     def set_motion_sync(self, enabled: bool) -> bool:
-        self._require(not self.read_only, "Motion Sync is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Motion Sync is read-only on this mouse")
         self.transport.set_motion_sync(enabled)
         actual = bool(self.transport.read_config()[6])
         self._require(actual == enabled, "The mouse did not retain Motion Sync")
@@ -1520,7 +1542,7 @@ class V2Controller:
         return actual
 
     def set_sleep(self, seconds: int) -> int:
-        self._require(not self.read_only, "The sleep timer is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "The sleep timer is read-only on this mouse")
         self._require(seconds in self.caps.sleep_options, "Unsupported sleep timer")
         self.transport.set_sleep(seconds)
         actual = int.from_bytes(self.transport.read_config()[9:11], "little")
@@ -1529,7 +1551,7 @@ class V2Controller:
         return actual
 
     def set_straight_line(self, enabled: bool) -> bool:
-        self._require(not self.read_only, "Angle snap is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Angle snap is read-only on this mouse")
         self.transport.set_angle_snap(enabled)
         actual = bool(self.transport.read_config()[7])
         self._require(actual == enabled, "The mouse did not retain angle snap")
@@ -1538,7 +1560,7 @@ class V2Controller:
         return actual
 
     def set_ripple(self, enabled: bool) -> bool:
-        self._require(not self.read_only, "Ripple control is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Ripple control is read-only on this mouse")
         self.transport.set_ripple(enabled)
         actual = bool(self.transport.read_config()[8])
         self._require(actual == enabled, "The mouse did not retain ripple control")
@@ -1546,11 +1568,20 @@ class V2Controller:
         return actual
 
     def set_angle(self, degrees: int, enabled: bool) -> tuple[int, bool]:
-        raise ProtocolError("Sensor rotation is not exposed by the 0xFF05 protocol")
+        raise ProtocolError("Sensor rotation is not available on this mouse")
 
     def set_sensor_mode(self, mode: int) -> int:
-        self._require(not self.read_only, "Sensor mode is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Sensor mode is read-only on this mouse")
+        self._require(
+            self.state.supports_performance_mode,
+            "Sensor sampling mode is not available on this mouse",
+        )
         self._require(mode in (0, 1, 2), "Sensor mode must be Basic, Competitive or Competitive MAX")
+        if mode >= 2:
+            self._require(
+                self.state.supports_sensor_max,
+                "Competitive MAX has not been verified for this model; use ATK HUB for it",
+            )
         self.transport.set_sensor_mode(protocol.V2_SENSOR_MODE_TO_CODE[mode])
         actual = protocol.V2_CODE_TO_SENSOR_MODE.get(self.transport.read_sensor_mode(), 0)
         self._require(actual == mode, "The mouse did not retain the sensor mode")
@@ -1562,7 +1593,7 @@ class V2Controller:
         return self.set_sensor_mode(1 if enabled else 0) != 0
 
     def set_button_action(self, index: int, action: str, force: bool = False) -> str:
-        self._require(not self.read_only, "Button remapping is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Button remapping is read-only on this mouse")
         self._require(self.state.supports_button_remap, "Button remapping has not been verified for this model")
         self._require(0 <= index < len(BUTTON_NAMES), "Button index out of range")
         self._require(action in V2_BUTTON_ACTIONS, "Unsupported button action")
@@ -1577,7 +1608,7 @@ class V2Controller:
         return V2_BUTTON_LABELS[action]
 
     def reset_buttons(self) -> None:
-        self._require(not self.read_only, "Button remapping is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Button remapping is read-only on this mouse")
         self._require(bool(self.state.buttons), "Button assignments are not readable on this mouse")
         snapshot = [button.action_id for button in self.state.buttons]
         applied = 0
@@ -1607,13 +1638,17 @@ class V2Controller:
             ) from exc
 
     def add_stage(self) -> int:
-        raise ProtocolError("This 0xFF05 firmware does not expose a DPI stage-count command")
+        raise ProtocolError("This mouse cannot add or remove DPI stages")
 
     def remove_last_stage(self) -> int:
-        raise ProtocolError("This 0xFF05 firmware does not expose a DPI stage-count command")
+        raise ProtocolError("This mouse cannot add or remove DPI stages")
 
     def set_led_mode(self, mode: int, brightness: int, speed: int) -> tuple[int, int, int]:
-        self._require(not self.read_only, "Lighting is read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Lighting is read-only on this mouse")
+        self._require(
+            self.state.supports_lighting,
+            "This mouse does not expose lighting",
+        )
         self._require(mode in (0, 1, 2), "LED mode must be off, steady or breathing")
         self._require(brightness in (0, 1, 2), "Invalid brightness")
         self._require(speed in (0, 1, 2), "Invalid LED speed")
@@ -1623,12 +1658,20 @@ class V2Controller:
         self.transport.set_lighting(raw_mode, raw_brightness, raw_speed)
         raw = self.transport.read_lighting()
         actual_mode = protocol.V2_CODE_TO_LIGHT_MODE.get(raw[0], 0)
-        self._require(actual_mode == mode, "The mouse did not retain the lighting mode")
+        if mode == 0:
+            self._require(actual_mode == 0, "The mouse did not retain the lighting mode")
+        else:
+            self._require(
+                actual_mode == mode
+                and raw[1] == raw_brightness
+                and raw[2] == raw_speed,
+                "The mouse did not retain the lighting settings",
+            )
         self._apply_lighting(self.state, raw)
         return self.state.led_mode or 0, self.state.led_brightness or 0, self.state.led_speed or 0
 
     def set_profile(self, profile: int) -> int:
-        self._require(not self.read_only, "Profiles are read-only on this 0xFF05 device")
+        self._require(not self.read_only, "Profiles are read-only on this mouse")
         self._require(1 <= profile <= 4, "Profile must be between 1 and 4")
         self.transport.set_profile(profile)
         actual = self.transport.read_config()[0] + 1

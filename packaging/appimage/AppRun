@@ -2,4 +2,8 @@
 # ATK Control AppImage: application code only.  The host provides Python 3,
 # PyGObject, GTK4, libadwaita, pycairo and dbus-python.  Use the Flatpak for a
 # fully self-contained build.
+if [ "${1:-}" = "atkctl" ]; then
+    shift
+    exec python3 "$APPDIR/usr/share/atk-control/cli.py" "$@"
+fi
 exec python3 "$APPDIR/usr/share/atk-control/launcher.py" "$@"

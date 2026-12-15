@@ -96,18 +96,18 @@ class AtkApplication(Adw.Application):
             self.tray = tray
             self.hold()
             self._held = True
-            if self._latest_link[0]:
-                if tray.start():
-                    tray.update(self._latest_state, True,
-                                caps=self._caps())
-                elif not self._tray_fallback_shown:
-                    print("atk-control: tray watcher unavailable", file=sys.stderr)
-            else:
-                # No mouse yet: keep the worker waiting, but do not register a
-                # tray item until there is something relevant to show.
-                tray.stop()
+            self._start_tray(tray)
         except Exception as exc:  # tray is optional
             logger.exception("tray unavailable: %s", exc)
+
+    def _start_tray(self, tray) -> None:
+        # Register even when no mouse is connected: a missing tray host
+        # must show the fallback window rather than leave no usable UI.
+        if tray.start():
+            if self._latest_link[0] and self._latest_state is not None:
+                tray.update(self._latest_state, True, caps=self._caps())
+        elif not self._tray_fallback_shown:
+            self._tray_unavailable()
 
     def _install_icon_path(self) -> None:
         display = Gdk.Display.get_default()
@@ -219,19 +219,21 @@ class AtkApplication(Adw.Application):
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
             self.tray.update(state, True, caps=caps)
+        preferences = config.load()
+        threshold = int(preferences.get("low_battery_threshold", 15))
         if (
             state.battery is not None
-            and state.battery <= 15
+            and state.battery <= threshold
             and not state.charging
             and not self._low_battery_notified
-            and config.load().get("low_battery_notifications", True)
+            and preferences.get("low_battery_notifications", True)
         ):
             self._low_battery_notified = True
             note = Gio.Notification.new(f"{state.connected_name} battery low")
             note.set_body(f"{state.battery}% remaining — time to charge.")
             note.set_icon(Gio.ThemedIcon.new("battery-low-symbolic"))
             self.send_notification("low-battery", note)
-        elif state.battery is None or state.battery > 20 or state.charging:
+        elif state.battery is None or state.battery > threshold + 5 or state.charging:
             self._low_battery_notified = False
         return False
 
@@ -411,7 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--demo", action="store_true", help="use a simulated MAD R")
     parser.add_argument(
         "--page",
-        choices=["overview", "buttons", "performance", "dpi", "lighting", "device"],
+        choices=["overview", "buttons", "performance", "dpi", "lighting", "device", "preferences"],
         help="open a specific page",
     )
     parser.add_argument("--debug", action="store_true", help="enable debug logging")
@@ -425,7 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     logger.info("starting %s %s (demo=%s, tray=%s)", config.APP_NAME, config.VERSION,
                 args.demo, not args.no_tray)
     app = AtkApplication(
-        start_hidden=args.tray,
+        start_hidden=args.tray or bool(config.load().get("start_hidden", False)),
         use_tray=not args.no_tray,
         page=args.page,
         demo=args.demo,
