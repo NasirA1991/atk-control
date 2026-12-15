@@ -83,6 +83,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.11" date="2026-12-15">
+      <description>
+        <p>Adds two shape-only tray icon styles, Battery and Ring, with no percentages or tiny glyphs. Both distinguish low and high charge, charging, offline and unknown states.</p>
+      </description>
+    </release>
     <release version="0.9.10" date="2026-12-15">
       <description>
         <p>Fixes tray menu radio items staying selected when switching tray icon styles on KDE. The menu now reasserts checkable states after a click and refreshes the changed submenu.</p>

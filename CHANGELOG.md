@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.11 — 2026-12-15
+
+- Added Battery and Ring tray icon styles.
+
 ## 0.9.10 — 2026-12-15
 
 - Fixed tray style radio buttons staying checked after switching icons on KDE.
