@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.10 — 2026-12-15
+
+- Fixed tray style radio buttons staying checked after switching icons on KDE.
+
 ## 0.9.9 — 2026-12-15
 
 - Fixed tray icons accumulating after mouse sleep/wake.
