@@ -167,7 +167,7 @@ def _number_text(state: MouseState | None, connected: bool) -> str:
 
 
 def _indicator_color(state: MouseState | None, connected: bool):
-    """Colour for the large number and the stack cells.
+    """Colour for the large Number numeral.
 
     Normal readings stay white; only low and charging readings take a colour.
     """
@@ -391,29 +391,28 @@ def render_number_icon(state: MouseState | None, connected: bool):
     return _argb_pixmap(surface)
 
 
+def _stack_fill_count(state: MouseState | None, connected: bool) -> int:
+    if not connected or state is None or state.battery is None or state.battery <= 0:
+        return 0
+    return min(5, math.ceil(max(0, min(100, state.battery)) / 20))
+
+
 def render_stack_icon(state: MouseState | None, connected: bool):
-    """Five stacked cells: a static top cap and four quarter-step level cells."""
+    """Five stacked cells, one per 20%, using the normal charge colours."""
     surface, ctx = _canvas()
-    known = connected and state is not None and state.battery is not None
-    filled = 0
-    if known and state is not None and state.battery is not None and state.battery > 0:
-        filled = min(4, math.ceil(max(0, min(100, state.battery)) / 25))
+    filled = _stack_fill_count(state, connected)
+    fill_color = _level_color(state, connected)
 
     cell_x, cell_w, cell_h, gap, top = 18.0, 28.0, 6.4, 3.0, 10.0
-    fill_color = _indicator_color(state, connected)
     for index in range(5):
         y = top + index * (cell_h + gap)
         _rounded(ctx, cell_x, y, cell_w, cell_h, cell_h / 2)
         ctx.set_source_rgba(*GREY, 0.50)
         ctx.fill()
-        # The top cell is a static cap; the four below it are level cells.
-        if index > 0 and filled >= 5 - index:
+        if filled >= 5 - index:
             _rounded(ctx, cell_x, y, cell_w, cell_h, cell_h / 2)
             ctx.set_source_rgba(*fill_color, 1.0)
-            ctx.fill_preserve()
-            ctx.set_line_width(1.3)
-            ctx.set_source_rgba(*INK, 0.90)
-            ctx.stroke()
+            ctx.fill()
 
     if not connected or state is None or state.battery is None:
         _text(ctx, _number_text(state, connected), 32, 34, 27, WHITE, 1.6)

@@ -159,6 +159,17 @@ class TrayIconTests(unittest.TestCase):
             self.assertNotEqual(high, charging, style)
             self.assertNotEqual(offline, unknown, style)
 
+    def test_stack_fill_steps(self) -> None:
+        from atk_control.tray import _stack_fill_count
+
+        cases = ((0, 0), (1, 1), (20, 1), (21, 2), (60, 3), (80, 4), (81, 5), (90, 5), (100, 5))
+        for level, expected in cases:
+            with self.subTest(level=level):
+                self.assertEqual(
+                    _stack_fill_count(MouseState(battery=level, charging=False), True),
+                    expected,
+                )
+
     def test_ring_center_is_transparent(self) -> None:
         data = render_tray_icon(MouseState(battery=90, charging=False), True, "ring")[0][2]
         center = (32 * ICON_SIZE + 32) * 4
