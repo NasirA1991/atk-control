@@ -1,9 +1,9 @@
 """StatusNotifierItem tray icon with a compact quick-action menu.
 
-Five icons share the same data but not the same silhouette: a hexagonal battery
+Seven icons share the same data but not the same silhouette: a hexagonal battery
 gauge, a transparent four-bar level indicator, a reticle with percentage, a
-shape-only battery and a progress ring. They are intentionally unlike the tray
-icon of RAWM Control.
+shape-only battery, a progress ring, a large percentage with a level bar and a
+stacked-cell meter. They are intentionally unlike the tray icon of RAWM Control.
 """
 
 from __future__ import annotations
@@ -156,6 +156,28 @@ def _battery_text(state: MouseState | None, connected: bool) -> str:
     if not connected or state is None or state.battery is None:
         return "—"
     return str(max(0, min(100, state.battery)))
+
+
+def _number_text(state: MouseState | None, connected: bool) -> str:
+    if not connected:
+        return "—"
+    if state is None or state.battery is None:
+        return "?"
+    return str(max(0, min(100, state.battery)))
+
+
+def _indicator_color(state: MouseState | None, connected: bool):
+    """Colour for the large number and the stack cells.
+
+    Normal readings stay white; only low and charging readings take a colour.
+    """
+    if not connected or state is None or state.battery is None:
+        return GREY
+    if state.charging:
+        return CYAN
+    if state.battery <= 15:
+        return RED
+    return WHITE
 
 
 def render_hex_icon(state: MouseState | None, connected: bool):
@@ -343,12 +365,69 @@ def render_ring_icon(state: MouseState | None, connected: bool):
     return _argb_pixmap(surface)
 
 
+def render_number_icon(state: MouseState | None, connected: bool):
+    """Large percentage with a thin level bar underneath."""
+    surface, ctx = _canvas()
+    known = connected and state is not None and state.battery is not None
+    value = _number_text(state, connected)
+    size = 31 if len(value) <= 2 else 22
+    _text(ctx, value, 32, 27.5, size, _indicator_color(state, connected), 2.0)
+
+    # The bar is fixed wider than the three-digit number so the digits never
+    # overhang it, and it keeps its footprint in every state.
+    bar_x, bar_y, bar_w, bar_h = 9.0, 49.5, 46.0, 5.0
+    _rounded(ctx, bar_x, bar_y, bar_w, bar_h, 2.5)
+    ctx.set_source_rgba(*GREY, 0.34)
+    ctx.fill()
+    if known and state is not None and state.battery is not None and state.battery > 0:
+        ctx.save()
+        _rounded(ctx, bar_x, bar_y, bar_w, bar_h, 2.5)
+        ctx.clip()
+        level = max(0, min(100, state.battery)) / 100.0
+        ctx.rectangle(bar_x, bar_y, bar_w * level, bar_h)
+        ctx.set_source_rgba(*_level_color(state, connected), 0.98)
+        ctx.fill()
+        ctx.restore()
+    return _argb_pixmap(surface)
+
+
+def render_stack_icon(state: MouseState | None, connected: bool):
+    """Five stacked cells: a static top cap and four quarter-step level cells."""
+    surface, ctx = _canvas()
+    known = connected and state is not None and state.battery is not None
+    filled = 0
+    if known and state is not None and state.battery is not None and state.battery > 0:
+        filled = min(4, math.ceil(max(0, min(100, state.battery)) / 25))
+
+    cell_x, cell_w, cell_h, gap, top = 18.0, 28.0, 6.4, 3.0, 10.0
+    fill_color = _indicator_color(state, connected)
+    for index in range(5):
+        y = top + index * (cell_h + gap)
+        _rounded(ctx, cell_x, y, cell_w, cell_h, cell_h / 2)
+        ctx.set_source_rgba(*GREY, 0.50)
+        ctx.fill()
+        # The top cell is a static cap; the four below it are level cells.
+        if index > 0 and filled >= 5 - index:
+            _rounded(ctx, cell_x, y, cell_w, cell_h, cell_h / 2)
+            ctx.set_source_rgba(*fill_color, 1.0)
+            ctx.fill_preserve()
+            ctx.set_line_width(1.3)
+            ctx.set_source_rgba(*INK, 0.90)
+            ctx.stroke()
+
+    if not connected or state is None or state.battery is None:
+        _text(ctx, _number_text(state, connected), 32, 34, 27, WHITE, 1.6)
+    return _argb_pixmap(surface)
+
+
 _RENDERERS = {
     "hex": render_hex_icon,
     "bars": render_bars_icon,
     "reticle": render_reticle_icon,
     "battery": render_battery_icon,
     "ring": render_ring_icon,
+    "number": render_number_icon,
+    "stack": render_stack_icon,
 }
 
 

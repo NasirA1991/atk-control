@@ -90,7 +90,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 - **Sensor modes.** Basic, Competitive and Competitive MAX where the firmware allows them; Competitive MAX 13K can be read but not selected.
 - **Buttons.** Remap the five main buttons plus the optional bottom button, or restore defaults.
 - **Lighting and profiles.** DPI indicator off/steady/breathing and four onboard profile banks where supported; the experimental A9 writes to its active profile directly.
-- **Tray and CLI.** Five tray icon styles, live battery, charging, quick DPI/profile changes and receiver switching; `atkctl` covers every supported setting without GTK.
+- **Tray and CLI.** Seven tray icon styles, live battery, charging, quick DPI/profile changes and receiver switching; `atkctl` covers every supported setting without GTK.
 - **Native and safe.** GTK4/libadwaita, with the main window created only when opened; writes are verified by read-back and unknown models stay read-only.
 
 ## Screenshots
@@ -101,7 +101,7 @@ Flatpak, AppImage, the install script and the source tarball are covered in [Ins
 | **Performance** | **DPI** |
 | <img src="docs/screenshots/performance.png" width="430" alt="Performance page with polling and sensor options"> | <img src="docs/screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
 | **Lighting** | **Tray styles** |
-| <img src="docs/screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="docs/screenshots/tray-styles.png" width="430" alt="Hex gauge, signal bars, reticle, battery and ring tray styles"> |
+| <img src="docs/screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="docs/screenshots/tray-styles.png" width="430" alt="Hex gauge, signal bars, reticle, battery, ring, number and stacked tray styles"> |
 
 <sub>Demo data; labels and controls vary by model and firmware. The tray item is hidden when no mouse is connected.</sub>
 

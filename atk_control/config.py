@@ -11,7 +11,7 @@ from typing import Any
 
 APP_ID = "io.github.atkcontrol.AtkControl"
 APP_NAME = "ATK Control"
-VERSION = "0.9.13"
+VERSION = "0.9.14"
 REPO_URL = "https://github.com/NasirA1991/atk-control"
 ISSUES_URL = f"{REPO_URL}/issues"
 SUPPORT_URL = f"{ISSUES_URL}/new?template=device-report.yml"
@@ -23,6 +23,8 @@ TRAY_STYLES = [
     ("reticle", "Reticle"),
     ("battery", "Battery"),
     ("ring", "Ring"),
+    ("number", "Number"),
+    ("stack", "Stacked"),
 ]
 DEFAULT_TRAY_STYLE = "hex"
 

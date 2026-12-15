@@ -114,8 +114,8 @@ app keeps one tray item registered when a mouse disconnects and shows it in the
 offline state, so a missing item means the watcher was never registered.
 
 If the tray icons look wrong, open the tray menu and choose another style.
-The five built-in styles are Hex gauge, Signal bars, Reticle, Battery and Ring;
-the preview is in the [README](../README.md#screenshots).
+The seven built-in styles are Hex gauge, Signal bars, Reticle, Battery, Ring,
+Number and Stacked; the preview is in the [README](../README.md#screenshots).
 
 ## Settings do not persist
 

@@ -25,7 +25,7 @@ class TrayIconTests(unittest.TestCase):
         self.state = MouseState(battery=64, charging=False, model_name="MAD R")
 
     def test_all_styles_return_argb_pixmap(self) -> None:
-        for style in ("hex", "bars", "reticle", "battery", "ring"):
+        for style in ("hex", "bars", "reticle", "battery", "ring", "number", "stack"):
             pixmap = render_tray_icon(self.state, True, style)
             self.assertEqual(len(pixmap), 1)
             width, height, data = pixmap[0]
@@ -48,9 +48,9 @@ class TrayIconTests(unittest.TestCase):
     def test_styles_are_distinct(self) -> None:
         icons = [
             render_tray_icon(self.state, True, style)[0][2]
-            for style in ("hex", "bars", "reticle", "battery", "ring")
+            for style in ("hex", "bars", "reticle", "battery", "ring", "number", "stack")
         ]
-        self.assertEqual(len(set(icons)), 5)
+        self.assertEqual(len(set(icons)), 7)
 
     def test_disconnected_icon_is_dim(self) -> None:
         connected = render_tray_icon(self.state, True, "hex")[0][2]
@@ -138,16 +138,18 @@ class TrayIconTests(unittest.TestCase):
         items = Tray._items(tray)
         style = next(item for item in items if item["id"] == 11)
         states = {child["label"]: child for child in style["children"]}
-        self.assertEqual(len(states), 5)
+        self.assertEqual(len(states), 7)
         self.assertTrue(all(child["toggle-type"] == "radio" for child in states.values()))
         self.assertEqual(states["Signal bars"]["toggle-state"], 1)
         self.assertEqual(states["Hex gauge"]["toggle-state"], 0)
         self.assertEqual(states["Reticle"]["toggle-state"], 0)
         self.assertEqual(states["Battery"]["toggle-state"], 0)
         self.assertEqual(states["Ring"]["toggle-state"], 0)
+        self.assertEqual(states["Number"]["toggle-state"], 0)
+        self.assertEqual(states["Stacked"]["toggle-state"], 0)
 
     def test_new_icons_distinguish_known_charging_offline_and_unknown(self) -> None:
-        for style in ("battery", "ring"):
+        for style in ("battery", "ring", "number", "stack"):
             low = render_tray_icon(MouseState(battery=10, charging=False), True, style)[0][2]
             high = render_tray_icon(MouseState(battery=90, charging=False), True, style)[0][2]
             charging = render_tray_icon(MouseState(battery=90, charging=True), True, style)[0][2]
