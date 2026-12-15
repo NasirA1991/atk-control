@@ -83,6 +83,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.14" date="2026-12-15">
+      <description>
+        <p>Adds two tray icon styles. Number shows a large percentage over a colour-coded level bar; Stacked shows five vertical cells. Both charge in cyan, distinguish low charge, offline and unknown states, and keep the existing charging color convention instead of a bolt badge.</p>
+      </description>
+    </release>
     <release version="0.9.13" date="2026-12-15">
       <description>
         <p>Battery and Ring now use the same cyan charging colour as the existing tray styles, so charging is readable without the tiny badge.</p>

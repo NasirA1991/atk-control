@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.14 — 2026-12-15
+
+- Added Number and Stacked tray icon styles.
+
 ## 0.9.13 — 2026-12-15
 
 - Battery and Ring now use the same cyan charging colour as the existing tray styles.
