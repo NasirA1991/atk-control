@@ -157,6 +157,17 @@ writable from 0.9.2; its owner confirmed polling and DPI writes, but the
 remaining controls have not been exercised, so it stays labelled experimental
 in the README.
 
+A second VXE R1 NK (NearLink, CID/MID `2,67`, firmware `1.27`) was reported in
+issue #26 behind the `0x10c9` ATK NearLink Dongle. This one answers `0xFF02`,
+not `0xFF05` like the `2,8` unit from issue #10. The report reads polling
+1000 Hz, four stages (250 / 950 / 3100 / 4750), lift-off `1` (1 mm), debounce
+8 ms, Motion Sync on, ripple and straight-line correction off, sleep 60 s,
+performance mode, lighting, stage colours and no angle row, plus the six
+standard button records. ATK HUB's model table lists `2,67` as VXE R1 NK with
+a PAW3395SE sensor, and those stage values fit that sensor. The entry is
+therefore experimental, not read-only; the dongle is shared, so the identity
+and not the USB ID picks the model.
+
 ## Model notes
 
 These entries were added from owner reports after the protocol sections above.
@@ -193,7 +204,7 @@ read-only.
 
 Receiver ceilings currently known to the app: `373b:1040` (MAD 8K) and
 `373b:11d9` (ATK 8K Wireless Dongle) = 8000 Hz, `11a9`/`f505`/`f58d` = 4000 Hz,
-most 1K receivers such as `373b:1216` = 1000 Hz.
+most 1K receivers such as `373b:1216` and `373b:10c9` = 1000 Hz.
 
 ## Hardware evidence
 

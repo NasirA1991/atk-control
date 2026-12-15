@@ -68,7 +68,7 @@ file.
 
 For the models added since 0.9.0, a healthy read-only pass looks like this:
 
-| Check | ATK A9 Ultimate | VXE R1 NK (NearLink) | ATK Dragonfly A9 Pro Max 2.0 |
+| Check | ATK A9 Ultimate | VXE R1 NK (NearLink, 2,8) | ATK Dragonfly A9 Pro Max 2.0 |
 | --- | --- | --- | --- |
 | `status` → Mouse | `ATK A9 Ultimate` | `VXE R1 NK` | `ATK Dragonfly A9 Pro Max 2.0` |
 | Link | `USB cable` or `ATK 8K Wireless Dongle` | `ATK NK mouse NANO dongle` or `USB cable` | `USB cable` or `ATK 8K NANO Dongle` |
@@ -78,6 +78,11 @@ For the models added since 0.9.0, a healthy read-only pass looks like this:
 | Rotation / lighting / colours | yes / yes / yes | no / no / no | no / yes / yes |
 | Buttons | named, e.g. `Back` | named, e.g. `Back` — not `Custom / unsupported` | named, e.g. `Back` |
 | `status` → Dongle fw | wired: absent | `Dongle fw` line when a receiver is used | `1.0.19` on the dongle |
+
+The NearLink name covers two identities: CID/MID `2,8` is the `0xFF05` unit
+above with no lighting; CID/MID `2,67` is a `0xFF02` revision with a PAW3395SE
+and lighting/stage colours but no angle snapping. Check the identity in
+`atkctl status` or a support report before following the lighting checks.
 
 The ATK A9 Plus 3.0 is experimental with an unidentified sensor: `status`
 prints `DPI writes : disabled until the sensor is identified`, and `caps` keeps
@@ -139,7 +144,7 @@ atkctl straight-line off
 atkctl ripple off
 ```
 
-**Lighting and profiles** (A9 Ultimate only — the R1 NK has no lighting):
+**Lighting and profiles** (A9 Ultimate and the `2,67` R1 NK — the `2,8` R1 NK has no lighting):
 
 ```bash
 atkctl light steady --brightness high --speed fast
@@ -164,9 +169,13 @@ rejects, with the exact command and the error text.
   controls are still untested. Its 1K receiver caps polling at 1000 Hz and the
   DPI table is the PAW3395SE one (100-18,000); DPI stages above that are rejected
   before the write.
-- **VXE R1 NK** — no rotation, lighting, stage-colour or performance-mode
+- **VXE R1 NK (2,8)** — no rotation, lighting, stage-colour or performance-mode
   controls, because the hardware does not expose them. Macros and
   keyboard/shortcut button classes are read-only.
+- **VXE R1 NK (2,67)** — `0xFF02` revision with a PAW3395SE, lighting and stage
+  colours, but no rotation/angle snapping. Added as experimental from the
+  issue #26 report; polling, DPI, button and lighting writes still need owner
+  confirmation.
 - **ATK Dragonfly A9 Pro Max 2.0** — `0xFF05` path: no rotation and no way to
   add or remove DPI stages. Settings write to the active profile directly, and
   an owner confirmed they survive a power cycle. Lift-off reads as an unmapped

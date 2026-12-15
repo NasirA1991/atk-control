@@ -148,6 +148,19 @@ MODELS: tuple[Model, ...] = (
     # button records and a readable rotation row.  The 373b:1085 receiver is
     # shared with other VXE 1K mice, so the identity stays authoritative.
     Model(2, 31, "VXE R1 SE+", "VXE", "PAW3395SE", 1000, button_remap=True),
+    # VXE R1 NK (NearLink, CID/MID 2,67) reported in issue #26: a separate
+    # 0xFF02 revision behind the ATK NearLink Dongle (373b:10c9) and cable
+    # (373b:10c7), not the 0xFF05 2,8 unit from issue #10.  The report reads
+    # 1000 Hz, four stages (250/950/3100/4750), lift-off 1 mm, debounce 8 ms,
+    # Motion Sync on, ripple/straight-line off, sleep 60 s, performance mode,
+    # lighting/stage colours and no angle.  ATK HUB's model table identifies
+    # 2,67 as a VXE R1 NK with PAW3395SE; the stage values fit that sensor.
+    # The dongle is shared, so the identity is the key and no USB fallback is
+    # attached.
+    Model(2, 67, "VXE R1 NK", "VXE", "PAW3395SE", 1000,
+          angle_supported=False, dpi_lighting=True, stage_colors=True,
+          performance_mode=True, sensor_max=False, button_remap=True,
+          bottom_button=True),
     # The A9 Ultimate answers CID/MID 1,3: a different CID family from the
     # older 2,x mice, but on the same 0xff02 register layout.  The vendor
     # model table behind ATK HUB 3.2.28 lists 1,3 as an Ultimate-tier mouse

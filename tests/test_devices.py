@@ -185,6 +185,35 @@ class ModelTests(unittest.TestCase):
         # CID/MID 2,8 is still the wired v1 R1 Pro in the older table.
         self.assertEqual(devices.MODEL_BY_CIDMID[(2, 8)].name, "VXE R1 Pro")
 
+    def test_vxe_r1_nk_v1_identity(self) -> None:
+        model = devices.model_for(
+            2, 67, 0x373B, 0x10C9, "ATK NearLink Dongle"
+        )
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "VXE R1 NK")
+        self.assertEqual(model.brand, "VXE")
+        self.assertEqual(model.sensor, "PAW3395SE")
+        self.assertEqual(model.max_polling, 1000)
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(model.read_only)
+        self.assertTrue(model.dpi_writable)
+        self.assertTrue(model.button_remap)
+        self.assertTrue(model.performance_mode)
+        self.assertEqual(model.angle_supported, False)
+        self.assertTrue(model.dpi_lighting)
+        self.assertTrue(model.stage_colors)
+        receiver = devices.receiver_for(0x10C9, "ATK NearLink Dongle")
+        self.assertIsNotNone(receiver)
+        assert receiver is not None
+        self.assertEqual(receiver.name, "ATK NearLink Dongle")
+        caps = devices.capabilities_for(model=model, receiver=receiver)
+        self.assertEqual(caps.link_ceiling, 1000)
+        self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
+        # The NearLink dongle is shared.  Without identity, do not grant the
+        # model from the USB ID alone.
+        self.assertIsNone(devices.model_for(None, None, 0x373B, 0x10C9))
+
     def test_vxe_r1_nk_needs_identity_not_usb_id(self) -> None:
         # The NearLink receiver also answers for an R1 S NK (2,9).
         self.assertIsNone(
