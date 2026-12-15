@@ -71,13 +71,16 @@ def check(window: MainWindow) -> None:
     window.on_state(experimental, set(), None)
     assert window.notice.get_reveal_child()
     assert "Experimental support" in window.notice_label.get_text()
+    assert "0xFF05" not in window.notice_label.get_text()
     verified = replace(state, support="verified", protocol="v2")
     window.on_state(verified, set(), None)
-    assert "support verified" in window.notice_label.get_text()
+    assert "Support verified" in window.notice_label.get_text()
+    assert "0xFF05" not in window.notice_label.get_text()
     telemetry = replace(state, support="experimental", protocol="v2",
                         read_only=True, telemetry_only=True)
     window.on_state(telemetry, set(), None)
-    assert "battery-only" in window.notice_label.get_text()
+    assert "Battery-only support" in window.notice_label.get_text()
+    assert "0xFF05" not in window.notice_label.get_text()
     window.on_state(state, set(), None)
 
     low_battery = window.low_battery_notifications.get_active()

@@ -875,7 +875,7 @@ class MainWindow(Adw.ApplicationWindow):
         menu.append_submenu("Tray icon", style_menu)
         menu.append("Autostart at login", "app.autostart")
         menu.append("Save support report", "win.save-report")
-        menu.append("Request device support", "win.open-support")
+        menu.append("Request support", "win.open-support")
         menu.append("Open ATK HUB", "app.web-driver")
         menu.append("About ATK Control", "app.about")
         menu.append("Quit", "app.quit")
@@ -898,7 +898,7 @@ class MainWindow(Adw.ApplicationWindow):
         save = Gtk.Button(label="Save support report")
         save.add_css_class("pill")
         save.connect("clicked", lambda *_: self._save_report())
-        support = Gtk.Button(label="Request device support")
+        support = Gtk.Button(label="Request support")
         support.add_css_class("pill")
         support.connect("clicked", lambda *_: self._open_support())
         actions.append(retry)
@@ -1523,12 +1523,10 @@ class MainWindow(Adw.ApplicationWindow):
             "Add it by sharing a read-only report from this device.",
         )
         support_text = self._label(
-            "Save the report, review it, then attach it to the GitHub support "
-            "request. If no mouse is detected, it lists the ATK/VXE HID interfaces "
-            "and descriptors instead, so maintainers can identify an unsupported "
-            "protocol. By default it contains no raw registers, full RF identifier, "
-            "USB serial or host name. Raw bytes are opt-in and only needed when "
-            "maintainers ask for them.",
+            "Save a report, then use Request support and attach it. It contains "
+            "no raw registers, full RF ID, USB serial or host name unless you "
+            "include raw bytes. If no mouse is detected, it lists the ATK/VXE "
+            "interfaces instead.",
             "row-sub", wrap=True,
         )
         support_text.set_max_width_chars(78)
@@ -1543,7 +1541,7 @@ class MainWindow(Adw.ApplicationWindow):
         save_support = Gtk.Button(label="Save support report")
         save_support.add_css_class("pill")
         save_support.connect("clicked", lambda *_: self._save_report())
-        open_support = Gtk.Button(label="Open support request")
+        open_support = Gtk.Button(label="Request support")
         open_support.add_css_class("pill")
         open_support.connect("clicked", lambda *_: self._open_support())
         support_actions.append(save_support)
@@ -2098,51 +2096,44 @@ class MainWindow(Adw.ApplicationWindow):
         )
         if telemetry:
             self.notice_label.set_text(
-                "Experimental battery-only support: this mouse uses the newer 0xFF05 "
-                "protocol. Charge state is available, but settings are disabled until "
-                "the protocol is mapped. Save a report from the Device page to help."
+                "Battery-only support. Settings are locked. "
+                "Go to Device to request support."
             )
         elif experimental_support and state.protocol != "v2":
             text = (
-                "Experimental support: writes are enabled, but this model has not "
-                "been verified control-by-control on hardware yet. "
-                "Keep a copy of your settings."
+                "Experimental support: settings can be changed but are not fully verified. "
+                "Keep a backup."
             )
             if not state.dpi_writable:
-                text += " DPI and stage colours stay read-only until the sensor is identified."
+                text += " DPI and colours stay read-only until the sensor is identified."
             self.notice_label.set_text(text)
         elif legacy_read_only:
             self.notice_label.set_text(
-                "Read-only entry: this model is recognized, but no usable hardware "
-                "report has been acted on for it yet. Identity, battery and readable "
-                "settings are shown; writes are disabled. Save a report from the "
-                "Device page to help."
+                "Read-only: this model is recognized, but its settings are not "
+                "verified yet. Go to Device to request support."
             )
         elif state.protocol == "v2" and state.support == "verified":
             self.notice_label.set_text(
-                "0xFF05 support verified on this model: every advertised setting has "
-                "been tested on hardware with read-back and the evidence is recorded."
+                "Support verified: every advertised setting has been tested on "
+                "this mouse."
             )
         elif state.protocol == "v2":
             text = (
-                "Experimental 0xFF05 support. Read and write commands follow the "
-                "public ATK Hub protocol and every write is verified by read-back, "
-                "but this model is not verified control-by-control on hardware yet. "
-                "Keep a copy of your settings."
+                "Experimental support: settings can be changed and checked after "
+                "each change, but this model is not fully verified. Keep a backup."
             )
             if not state.dpi_writable:
-                text += " DPI and stage colours stay read-only until the sensor is identified."
+                text += " DPI and colours stay read-only until the sensor is identified."
             self.notice_label.set_text(text)
         elif not state.dpi_writable and not state.read_only:
             self.notice_label.set_text(
-                "Experimental support: the sensor is not identified yet, so DPI "
-                "and stage-colour writes are disabled. Other settings are writable "
-                "and verified by read-back."
+                "The sensor is not identified yet, so DPI and colours are read-only. "
+                "Other settings can be changed and are checked after each change."
             )
         elif state.read_only:
             self.notice_label.set_text(
-                "Recognized ATK/VXE device, but this model is not in the supported "
-                "database yet. Settings are read-only — save a report from the Device page."
+                "This model is not supported yet. Settings are read-only. "
+                "Go to Device to request support."
             )
         locked = telemetry or state.read_only
         for key, button in self.nav_buttons.items():
@@ -2203,7 +2194,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.hero_charging.set_text("ON BATTERY")
         self.hero_model.set_text(state.connected_name)
         if state.telemetry_only:
-            self.hero_sub.set_text("Battery-only support · newer 0xFF05 protocol")
+            self.hero_sub.set_text("Battery-only support")
         else:
             firmware = state.firmware or ("not reported" if state.via_receiver else "unknown")
             self.hero_sub.set_text(
