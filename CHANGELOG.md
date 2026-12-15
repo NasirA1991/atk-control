@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.15 — 2026-12-15
+
+- Stacked now uses five 20% cells and the same charge colours as the other tray styles.
+
 ## 0.9.14 — 2026-12-15
 
 - Added Number and Stacked tray icon styles.
