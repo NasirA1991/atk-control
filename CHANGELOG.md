@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.12 — 2026-12-15
+
+- Removed the opaque center from the Ring tray icon; it now follows the panel background.
+
 ## 0.9.11 — 2026-12-15
 
 - Added Battery and Ring tray icon styles.
