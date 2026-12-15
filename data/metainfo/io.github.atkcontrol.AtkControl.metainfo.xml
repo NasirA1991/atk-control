@@ -83,6 +83,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.9.16" date="2026-12-15">
+      <description>
+        <p>Adds a Preferences page with tray icon previews, start-minimized, a configurable low-battery threshold, autostart and refresh controls. Includes read-only gating, no-mouse support, clearer permission and support states, vendor-scoped device locks and safer tray startup.</p>
+      </description>
+    </release>
     <release version="0.9.15" date="2026-12-15">
       <description>
         <p>Stacked now fills five cells in 20% steps and uses the same red/yellow/green/cyan charge colours as the other tray styles. 100% fills all five cells.</p>

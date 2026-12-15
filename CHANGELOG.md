@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.16 — 2026-12-15
+
+- Added a **Preferences** page with tray icon previews, start-at-login, start-minimized, low-battery settings and refresh intervals.
+- Preferences stays available without a mouse; a clear no-mouse page replaces the empty overview, and the selected page survives a reconnect.
+- Low-battery warnings now use a configurable 5–50% threshold (default 15%).
+- Read-only and unsupported mice now disable every configuration control, including overview switches, DPI/performance controls, profile buttons and tray actions.
+- Fixed a Preferences switch rollback loop that could repeat indefinitely.
+- Receiver and cable connections for the same mouse now share a control lock; different vendor families stay independent.
+- Permission loss, receiver-only support, unsupported models and support reports now show clearer messages and are no longer swallowed by optional reads.
+- The tray registers before a mouse connects and falls back to a window when no tray host is available.
+- Saving a udev rule now uses a file dialog; the configuration directory is restricted to the current user.
+- The AppImage now includes the `atkctl` CLI entry point.
+- Added accessible labels to configuration controls and tray menus.
+
 ## 0.9.15 — 2026-12-15
 
 - Stacked now uses five 20% cells and the same charge colours as the other tray styles.
