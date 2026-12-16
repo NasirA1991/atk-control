@@ -653,11 +653,6 @@ class Controller:
                 f"({model.name} reports \"{model.sensor}\")"
             )
 
-    def _write_and_read(self, addr: int, data: bytes, length: int | None = None) -> bytes:
-        self.transport.write_eeprom(addr, data)
-        time.sleep(0.02)
-        return self.transport.read_eeprom(addr, length or len(data))
-
     def set_polling(self, hertz: int) -> int:
         if hertz not in self.caps.polling_rates:
             raise ProtocolError(f"{hertz} Hz is not available on this link")
@@ -686,6 +681,20 @@ class Controller:
         self.state.active_stage = index
         self.state.dpi, self.state.dpi_y = self.state.stages[index]
         return index
+
+    def set_active_stage_dpi(self, x: int, y: int | None = None) -> tuple[int, int]:
+        """Set the resolution of whichever stage the mouse reports active now."""
+        system = self.transport.read_eeprom(ADDR_SYSTEM, 10)
+        active = decode_pair(system[4], system[5])
+        if active is None:
+            raise ProtocolError("The mouse did not report its active DPI stage")
+        self._require(
+            0 <= active < self.state.stage_count,
+            "The mouse reported an active DPI stage outside the known stage range",
+        )
+        self.state.active_stage = active
+        self.state.dpi, self.state.dpi_y = self.state.stages[active]
+        return self.set_stage_dpi(active, x, y)
 
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
         self._require_dpi_writable()
@@ -950,7 +959,8 @@ class Controller:
             "The mouse did not retain the new DPI stage count",
         )
         self.state.stages.append(confirmed or last_stage)
-        self.state.stage_colors.append(color)
+        if self.caps.stage_colors:
+            self.state.stage_colors.append(color)
         self.state.stage_count = new_index + 1
         return self.state.stage_count
 
@@ -964,11 +974,19 @@ class Controller:
         self.transport.write_eeprom(
             ADDR_SYSTEM + 2, pack_pair(new_count) + pack_pair(active)
         )
-        time.sleep(0.05)
-        system_after = self.transport.read_eeprom(ADDR_SYSTEM, 10)
+        count_ok = False
+        active_ok = False
+        for _attempt in range(3):
+            time.sleep(0.05)
+            system_after = self.transport.read_eeprom(ADDR_SYSTEM, 10)
+            count_ok = decode_pair(system_after[2], system_after[3]) == new_count
+            active_ok = decode_pair(system_after[4], system_after[5]) == active
+            if count_ok and active_ok:
+                break
+        self._require(count_ok, "The mouse did not retain the new DPI stage count")
         self._require(
-            decode_pair(system_after[2], system_after[3]) == new_count,
-            "The mouse did not retain the new DPI stage count",
+            active_ok,
+            "The mouse did not retain the active DPI stage after removing a stage",
         )
         self.state.stages = self.state.stages[:new_count]
         self.state.stage_colors = self.state.stage_colors[:new_count]
@@ -1479,6 +1497,20 @@ class V2Controller:
                 return index
         raise ProtocolError("The mouse did not switch DPI stage")
 
+    def set_active_stage_dpi(self, x: int, y: int | None = None) -> tuple[int, int]:
+        """Set the resolution of whichever stage the mouse reports active now."""
+        active_raw = self.transport.read_memory(1, 1)
+        if not active_raw:
+            raise ProtocolError("The mouse did not report its active DPI stage")
+        active = active_raw[0]
+        self._require(
+            0 <= active < self.state.stage_count,
+            "The mouse reported an active DPI stage outside the known stage range",
+        )
+        self.state.active_stage = active
+        self.state.dpi, self.state.dpi_y = self.state.stages[active]
+        return self.set_stage_dpi(active, x, y)
+
     def _reload_dpi(self) -> None:
         self._apply_dpi(self.state, self.transport.read_dpi())
 
@@ -1625,12 +1657,12 @@ class V2Controller:
                         self.state.buttons[index].action_id == action,
                         f"The mouse did not retain the default for button {index + 1}",
                     )
-        except ProtocolError as exc:
+        except (ProtocolError, OSError) as exc:
             for button_index, action_id in enumerate(snapshot):
                 if action_id in V2_BUTTON_ACTIONS:
                     try:
                         self.transport.set_button(button_index, V2_BUTTON_ACTIONS[action_id])
-                    except ProtocolError:
+                    except (ProtocolError, OSError):
                         break
             self._read_buttons(self.state)
             raise ProtocolError(

@@ -141,6 +141,32 @@ class _DeniedBattery(FakeTransport):
         raise PermissionDenied("denied")
 
 
+class _LaggingActiveAfterStageRemoval(FakeTransport):
+    """System reads report the old active stage for a few replies."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lag = 0
+        self._masked_active: bytes | None = None
+
+    def write_eeprom(self, addr: int, data: bytes) -> None:
+        if addr == 0x0002 and len(data) >= 4 and self.lag > 0:
+            self._masked_active = bytes(self.mem[4:6])
+        super().write_eeprom(addr, data)
+
+    def read_eeprom(self, addr: int, length: int) -> bytes:
+        data = bytearray(super().read_eeprom(addr, length))
+        if (
+            addr == 0
+            and length >= 6
+            and self.lag > 0
+            and self._masked_active is not None
+        ):
+            data[4:6] = self._masked_active
+            self.lag -= 1
+        return bytes(data)
+
+
 class ControllerTests(unittest.TestCase):
     def setUp(self) -> None:
         info = DeviceInfo(
@@ -343,6 +369,30 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(system_writes)
         for addr, _data in system_writes:
             self.assertGreaterEqual(addr, 0x0002, "a stage-count write touched polling")
+
+    def test_remove_last_stage_retries_a_lagging_active_stage(self) -> None:
+        self.ctl.set_active_stage(3)
+        fake = _LaggingActiveAfterStageRemoval()
+        self.ctl.transport = fake
+        self.ctl.read_full()
+        self.ctl.set_active_stage(3)
+        fake.lag = 2
+        self.assertEqual(self.ctl.remove_last_stage(), 3)
+        self.assertEqual(self.ctl.state.active_stage, 2)
+
+        fake.lag = 99
+        with self.assertRaisesRegex(
+            protocol.ProtocolError, "active DPI stage"
+        ):
+            self.ctl.remove_last_stage()
+
+    def test_active_stage_dpi_reads_the_current_hardware_stage(self) -> None:
+        self.assertEqual(self.ctl.state.active_stage, 2)
+        put(self.fake.mem, 0x0004, pack_pair(1))
+        self.assertEqual(self.ctl.set_active_stage_dpi(1000, 1000), (1000, 1000))
+        self.assertEqual(self.ctl.state.active_stage, 1)
+        self.assertEqual(self.ctl.state.dpi, 1000)
+        self.assertEqual(self.ctl.state.stages[1], (1000, 1000))
 
     def test_remove_last_stage_moves_active_stage_in_range(self) -> None:
         self.ctl.set_active_stage(3)
@@ -666,11 +716,53 @@ class V2ControllerTests(unittest.TestCase):
         self.assertFalse(state.charging)
         self.assertEqual(state.polling_rate, 8000)
 
+    def test_active_stage_dpi_reads_the_current_hardware_stage(self) -> None:
+        session = self._controller()
+        session.read_full()
+        self.assertEqual(session.state.active_stage, 0)
+        # The mouse now reports stage 2 as active while the cached state still
+        # says stage 1.  The operation must target the fresh device index.
+        session.transport.dpi[0] = 1
+        self.assertEqual(session.set_active_stage_dpi(2000, 2000), (2000, 2000))
+        self.assertEqual(session.state.active_stage, 1)
+        self.assertEqual(session.state.dpi, 2000)
+        self.assertEqual(session.state.stages[1], (2000, 2000))
+
     def test_polling_write(self) -> None:
         session = self._controller()
         session.read_full()
         self.assertEqual(session.set_polling(8000), 8000)
         self.assertEqual(session.state.polling_rate, 8000)
+
+    def test_button_reset_recovers_from_an_oserror(self) -> None:
+        session = self._controller()
+        session.read_full()
+
+        class _FailingReset(_FakeV2Transport):
+            fail = True
+
+            def set_button(self, index, action):
+                if self.fail and index == 2:
+                    self.fail = False
+                    raise OSError("simulated I/O error")
+                super().set_button(index, action)
+
+        failing = _FailingReset()
+        session.transport = failing
+        session.read_full()
+        original = [button.action_id for button in session.state.buttons]
+        with self.assertRaises(protocol.ProtocolError):
+            session.reset_buttons()
+        self.assertEqual(
+            [button.action_id for button in session.state.buttons],
+            original,
+        )
+
+    def test_debounce_rejects_values_that_do_not_fit_one_byte(self) -> None:
+        session = self._controller()
+        session.read_full()
+        with self.assertRaises(ValueError):
+            session.transport.set_debounce(256)
 
     def test_dpi_write_and_active_stage(self) -> None:
         session = self._controller()
@@ -1090,6 +1182,14 @@ class A9UltimateTests(unittest.TestCase):
         state = session.read_full()
         self.assertEqual(state.stages, [(400, 400), (800, 800), (1600, 1600), (3200, 3200)])
         self.assertEqual(state.dpi, 1600)
+
+    def test_add_stage_does_not_create_a_phantom_stage_colour(self) -> None:
+        session = self._controller()
+        session.read_full()
+        session.caps.stage_colors = False
+        before = list(session.state.stage_colors)
+        self.assertEqual(session.add_stage(), 5)
+        self.assertEqual(session.state.stage_colors, before)
 
     def test_cable_keeps_its_reported_polling_rate(self) -> None:
         session = self._controller()

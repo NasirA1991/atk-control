@@ -1055,7 +1055,9 @@ class V2Transport(CompxTransport):
         self._command(V2_CMD_SET_RIPPLE, 3, 1, bytes((1 if enabled else 0,)))
 
     def set_debounce(self, milliseconds: int) -> None:
-        self._command(V2_CMD_SET_DEBOUNCE, 3, 1, bytes((milliseconds & 0xFF,)))
+        if not 0 <= milliseconds <= 255:
+            raise ValueError("debounce out of range")
+        self._command(V2_CMD_SET_DEBOUNCE, 3, 1, bytes((milliseconds,)))
 
     def set_sleep(self, seconds: int) -> None:
         if not 0 <= seconds <= 0xFFFF:
