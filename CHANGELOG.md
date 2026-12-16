@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.20 — 2026-12-16
+
+- Marked the VXE R1 SE+ (HyperCore 26K) revision as verified and removed its unsupported 0 ms debounce option.
+
 ## 0.9.19 — 2026-12-15
 
 - Marked the VXE R1 NearLink variant as verified after owner testing.
