@@ -624,6 +624,7 @@ OPERATIONS: dict[str, Callable[..., Any]] = {
     "polling": lambda c, hz: c.set_polling(int(hz)),
     "active_stage": lambda c, index: c.set_active_stage(int(index)),
     "stage_dpi": _set_stage_dpi,
+    "stage_dpi_active": lambda c, x, y: c.set_active_stage_dpi(int(x), int(y)),
     "stage_color": lambda c, index, color: c.set_stage_color(int(index), str(color)),
     "lift_off": lambda c, code: c.set_lift_off_code(int(code)),
     "debounce": lambda c, ms: c.set_debounce(int(ms)),

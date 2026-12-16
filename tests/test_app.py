@@ -120,6 +120,15 @@ class TrayLifecycleTests(unittest.TestCase):
             self.assertEqual(main([]), 0)
             self.assertTrue(application.call_args.kwargs["start_hidden"])
 
+    def test_tray_dpi_resolves_the_active_stage_in_the_worker(self) -> None:
+        app = AtkApplication.__new__(AtkApplication)
+        app.worker = Mock()
+        app.worker.state = MouseState(active_stage=2)
+        app._tray_dpi(1600)
+        app.worker.submit.assert_called_once_with(
+            "stage_dpi_active", 1600, 1600, key="tray-dpi"
+        )
+
     def test_disconnect_keeps_the_tray_item_registered(self) -> None:
         tray = _FakeTray()
         app = self._app(tray)

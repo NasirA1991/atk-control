@@ -12,10 +12,24 @@ from unittest.mock import Mock, patch
 from atk_control import devices
 from atk_control.protocol import DeviceInfo, PermissionDenied, ProtocolError
 from atk_control.state import MouseState
-from atk_control.worker import DemoWorker, DeviceWorker, _prioritise_candidates
+from atk_control.worker import (
+    OPERATIONS,
+    DemoWorker,
+    DeviceWorker,
+    _prioritise_candidates,
+)
 
 
 class WorkerSafetyTests(unittest.TestCase):
+    def test_active_stage_dpi_operation_routes_to_the_controller(self) -> None:
+        controller = Mock()
+        controller.set_active_stage_dpi.return_value = (1600, 1600)
+        self.assertEqual(
+            OPERATIONS["stage_dpi_active"](controller, 1600, 1600),
+            (1600, 1600),
+        )
+        controller.set_active_stage_dpi.assert_called_once_with(1600, 1600)
+
     def test_candidate_order_keeps_selected_first_but_keeps_others(self) -> None:
         one = DeviceInfo("/dev/hidraw1", 0x373B, 0x1040, "MAD 8K", "0215", True)
         two = DeviceInfo("/dev/hidraw2", 0x3554, 0xF505, "VXE 4K", "0109", True)

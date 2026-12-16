@@ -312,9 +312,10 @@ class AtkApplication(Adw.Application):
             self.worker.submit("polling", hz)
 
     def _tray_dpi(self, dpi: int) -> None:
-        state = self._tray_state()
-        if self.worker is not None and state is not None:
-            self.worker.submit("stage_dpi", state.active_stage, dpi, dpi, key="tray-dpi")
+        if self.worker is not None and self._tray_state() is not None:
+            # Resolve the active stage in the worker from a fresh device read
+            # instead of trusting the possibly stale poll snapshot.
+            self.worker.submit("stage_dpi_active", dpi, dpi, key="tray-dpi")
 
     def _tray_motion(self, enabled: bool) -> None:
         if self.worker is not None:
