@@ -60,6 +60,7 @@ class DeviceWorker:
         self.full_seconds = max(10.0, full_seconds)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._lock = threading.Lock()
         self._pending: OrderedDict[str, tuple] = OrderedDict()
         self._force_full = False
@@ -95,6 +96,7 @@ class DeviceWorker:
 
     def stop(self, timeout: float = 2.5) -> None:
         self._stop.set()
+        self._wake.set()
         thread = self._thread
         if thread and thread.is_alive():
             thread.join(timeout)
@@ -154,6 +156,7 @@ class DeviceWorker:
         with self._lock:
             self._force_full = True
             self._rescan_devices = True
+        self._wake.set()
 
     def set_foreground(self, foreground: bool) -> None:
         """Use faster battery polling while the window is visible."""
@@ -162,12 +165,17 @@ class DeviceWorker:
             self._foreground = bool(foreground)
             if changed and foreground:
                 self._force_full = True
+        if changed and foreground:
+            # A reconnect may be sleeping on the hidden-mode backoff.  Opening
+            # the window should retry immediately.
+            self._wake.set()
 
     def set_refresh_intervals(self, live: float, full: float) -> None:
         with self._lock:
             self.live_seconds = max(1.0, live)
             self.full_seconds = max(10.0, full)
             self._force_full = True
+        self._wake.set()
 
     def _intervals(self) -> tuple[float, float]:
         with self._lock:
@@ -184,6 +192,7 @@ class DeviceWorker:
         """Ask the worker to re-scan immediately."""
         with self._lock:
             self._retry_now = True
+        self._wake.set()
 
     def available_devices(self) -> list[DeviceInfo]:
         """Cached configuration interfaces, refreshed on connect/retry.
@@ -199,6 +208,7 @@ class DeviceWorker:
         with self._lock:
             self._preferred_path = path
             self._retry_now = True
+        self._wake.set()
 
     def save_support_report(self, path: str, include_raw: bool = False) -> None:
         """Queue a read-only support report on the worker thread."""
@@ -449,6 +459,23 @@ class DeviceWorker:
             logger.exception("support report creation failed")
             self._toast(f"Could not create support report: {exc}")
 
+    def _heartbeat_due(self, now: float, live_interval: float,
+                       foreground: bool) -> bool:
+        """Whether a hidden receiver liveness check is due now."""
+        controller = self._controller
+        return bool(
+            not foreground
+            and controller is not None
+            and getattr(controller.info, "is_receiver", False)
+            and now - self._last_online_ping >= live_interval
+        )
+
+    def _reconnect_cap(self) -> float:
+        """Keep retrying fast in the foreground, slowly while hidden."""
+        with self._lock:
+            foreground = self._foreground
+        return 4.0 if foreground else 60.0
+
     def _check_online_heartbeat(self) -> None:
         """A cheap liveness ping, used only while the window is hidden."""
         controller = self._controller
@@ -540,8 +567,9 @@ class DeviceWorker:
                 if self._connect():
                     backoff = 0.8
                     continue
-                self._stop.wait(0.15 if retry else backoff)
-                backoff = min(backoff * 1.5, 4.0)
+                self._wake.wait(0.15 if retry else backoff)
+                self._wake.clear()
+                backoff = min(backoff * 1.5, self._reconnect_cap())
                 continue
             if time.monotonic() - self._last_path_check >= 1.0:
                 self._last_path_check = time.monotonic()
@@ -573,12 +601,7 @@ class DeviceWorker:
                 else:
                     with self._lock:
                         foreground = self._foreground
-                    if (
-                        not foreground
-                        and self._controller is not None
-                        and self._controller.info.is_receiver
-                        and now - self._last_online_ping >= 5.0
-                    ):
+                    if self._heartbeat_due(now, live_interval, foreground):
                         self._last_online_ping = now
                         self._check_online_heartbeat()
             self._stop.wait(0.04)

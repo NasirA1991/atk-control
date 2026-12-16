@@ -179,6 +179,23 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertEqual(worker.permission_path, controller.path)
         worker._disconnect.assert_called_once()
 
+    def test_hidden_heartbeat_uses_the_hidden_poll_interval(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        controller = Mock()
+        controller.info.is_receiver = True
+        worker._controller = controller
+        worker._last_online_ping = 100.0
+        self.assertFalse(worker._heartbeat_due(104.0, 30.0, False))
+        self.assertTrue(worker._heartbeat_due(130.0, 30.0, False))
+        self.assertFalse(worker._heartbeat_due(130.0, 30.0, True))
+
+    def test_hidden_reconnect_backoff_has_a_slow_cap(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        self.assertEqual(worker._reconnect_cap(), 60.0)
+        worker.set_foreground(True)
+        self.assertEqual(worker._reconnect_cap(), 4.0)
+        self.assertTrue(worker._wake.is_set())
+
     def test_hidden_heartbeat_disconnects_after_two_offline_replies(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()

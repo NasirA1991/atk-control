@@ -274,9 +274,11 @@ fail, check `ls -l /dev/hidraw*` and the troubleshooting guide.
 ## Runtime behaviour
 
 With the window hidden, the tray polls battery every 30 seconds, full state
-every 5 minutes and receiver liveness every 5 seconds. The main window is
-created only when opened. On the development system, idle CPU was roughly
-0.07–0.13%; actual usage depends on the desktop, receiver and tray visibility.
+every 5 minutes and receiver liveness at the same cadence. If the mouse is
+offline, reconnect attempts back off to at most one every 60 seconds; opening
+the window retries immediately. The main window is created only when opened.
+On the development system, idle CPU was roughly 0.07–0.13%; actual usage
+depends on the desktop, receiver and tray visibility.
 
 ## Verify the installation
 
