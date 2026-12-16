@@ -128,7 +128,7 @@ atkctl button 3 middle        # remap a button
 atkctl support                # save a sanitized support report
 ```
 
-Run `atkctl --help` or see the [CLI reference](docs/CLI.md) for every command, JSON output and exit codes. The GUI and CLI share a per-vendor configuration lock; a receiver and a cable for the same vendor cannot write at once, and two mice from the same vendor are serialized. Stop `atkctl watch` before opening the app.
+Run `atkctl --help` or see the [CLI reference](docs/CLI.md) for every command, JSON output and exit codes. The GUI and CLI share a per-vendor configuration lock; a receiver and a cable for the same vendor cannot write at once, and two mice from the same vendor are serialized. Stop `atkctl watch` before opening the app, and close the tray instance or window before using `atkctl`.
 
 ## Limitations
 

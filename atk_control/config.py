@@ -173,8 +173,31 @@ X-GNOME-Autostart-enabled=true
 """
 
 
+def _autostart_disabled(content: str) -> bool:
+    """Respect the two desktop-entry fields that disable an autostart file."""
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().lower()
+        value = value.strip().strip('"').strip("'").lower()
+        if key == "hidden" and value in ("true", "1", "yes"):
+            return True
+        if key == "x-gnome-autostart-enabled" and value in ("false", "0", "no"):
+            return True
+    return False
+
+
 def is_autostart_enabled() -> bool:
-    return autostart_path().exists()
+    path = autostart_path()
+    if not path.exists():
+        return False
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    return not _autostart_disabled(content)
 
 
 def set_autostart(enabled: bool) -> bool:

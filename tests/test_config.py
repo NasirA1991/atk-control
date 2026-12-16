@@ -68,6 +68,36 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.load()["live_refresh_seconds"], 4.0)
         self.assertFalse(any(p.name.startswith(".config-") for p in config.config_dir().iterdir()))
 
+    def write_autostart(self, content: str) -> None:
+        path = config.autostart_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def test_autostart_missing_file_is_disabled(self) -> None:
+        self.assertFalse(config.is_autostart_enabled())
+
+    def test_autostart_normal_file_is_enabled(self) -> None:
+        self.write_autostart(config.AUTOSTART_CONTENT)
+        self.assertTrue(config.is_autostart_enabled())
+
+    def test_autostart_disabled_by_desktop_entry_fields(self) -> None:
+        self.write_autostart("[Desktop Entry]\nHidden=true\n")
+        self.assertFalse(config.is_autostart_enabled())
+        self.write_autostart(
+            "[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n"
+        )
+        self.assertFalse(config.is_autostart_enabled())
+        self.write_autostart(
+            "[Desktop Entry]\nHidden = true\n"
+            "X-GNOME-Autostart-enabled = false\n"
+        )
+        self.assertFalse(config.is_autostart_enabled())
+        self.write_autostart(
+            "[Desktop Entry]\nHidden=false\n"
+            "X-GNOME-Autostart-enabled=true\n"
+        )
+        self.assertTrue(config.is_autostart_enabled())
+
     def test_existing_directory_is_tightened(self) -> None:
         directory = config.config_dir()
         directory.mkdir(parents=True, exist_ok=True)
