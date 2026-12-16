@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.21 — 2026-12-16
+
+- Enabled DPI controls for the ATK A9 Plus 3.0 and removed its unsupported 0 ms debounce option.
+
 ## 0.9.20 — 2026-12-16
 
 - Marked the VXE R1 SE+ (HyperCore 26K) revision as verified and removed its unsupported 0 ms debounce option.
