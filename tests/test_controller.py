@@ -939,11 +939,11 @@ class A9Plus3ControllerTests(unittest.TestCase):
     def test_partial_support_from_the_report(self) -> None:
         state = self._controller().read_full()
         self.assertEqual(state.model_name, "ATK A9 Plus 3.0")
-        self.assertEqual(state.sensor, "Unknown sensor")
+        self.assertEqual(state.sensor, "PAW3950Ultra")
         self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
         self.assertFalse(state.read_only)
         self.assertFalse(state.telemetry_only)
-        self.assertFalse(state.dpi_writable)
+        self.assertTrue(state.dpi_writable)
         self.assertTrue(state.supports_button_remap)
         self.assertFalse(state.supports_lighting)
         self.assertFalse(state.supports_stage_colors)
@@ -964,15 +964,15 @@ class A9Plus3ControllerTests(unittest.TestCase):
         self.assertEqual(session.set_button_action(2, "back"), "Back")
         self.assertEqual(session.state.buttons[2].action_id, "back")
 
-    def test_dpi_writes_are_refused_until_the_sensor_is_known(self) -> None:
+    def test_dpi_writes_use_the_identified_sensor(self) -> None:
         session = self._controller()
         session.read_full()
-        with self.assertRaises(protocol.ProtocolError):
-            session.set_stage_dpi(1, 1600, 1600)
-        with self.assertRaises(protocol.ProtocolError):
-            session.set_active_stage(1)
+        self.assertEqual(session.set_stage_dpi(1, 1600, 1600), (1600, 1600))
+        self.assertEqual(session.set_active_stage(1), 1)
         with self.assertRaises(protocol.ProtocolError):
             session.set_stage_color(0, "#112233")
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_debounce(0)
 
 
 class _R1SEHyperCoreTransport(_FakeV2Transport):

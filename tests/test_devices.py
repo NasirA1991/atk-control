@@ -99,8 +99,8 @@ class ModelTests(unittest.TestCase):
         self.assertIsNotNone(model)
         assert model is not None
         self.assertEqual(model.name, "ATK A9 Plus 3.0")
-        self.assertEqual(model.sensor, "Unknown sensor")
-        self.assertFalse(model.dpi_writable)
+        self.assertEqual(model.sensor, "PAW3950Ultra")
+        self.assertTrue(model.dpi_writable)
         self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
         self.assertTrue(model.button_remap)
         self.assertTrue(model.normalizes_default_buttons)
@@ -113,6 +113,7 @@ class ModelTests(unittest.TestCase):
         assert receiver is not None
         caps = devices.capabilities_for(model=model, receiver=receiver)
         self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
+        self.assertEqual(caps.debounce_options, [1, 2, 4, 8, 15, 20])
 
     def test_atk_a9_nb_ultra_identity(self) -> None:
         model = devices.model_for(

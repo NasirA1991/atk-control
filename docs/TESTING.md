@@ -84,12 +84,13 @@ above with no lighting; CID/MID `2,67` is a `0xFF02` revision with a PAW3395SE
 and lighting/stage colours but no angle snapping. Check the identity in
 `atkctl status` or a support report before following the lighting checks.
 
-The ATK A9 Plus 3.0 is experimental with an unidentified sensor: `status`
-prints `DPI writes : disabled until the sensor is identified`, and `caps` keeps
-the conservative 50–30000 DPI range. That is expected — stage values and
-colours are read-only while the DPI codec is unknown; the other settings are
-writable. The ATK F1 V3 Ultimate+ now identifies its PAW3955 sensor, so DPI and
-stage colours are writable there; its write checks are still pending.
+The ATK A9 Plus 3.0 now identifies its sensor as a PAW3950Ultra from ATK HUB's
+0xFF05 model table, so DPI stage values are writable. Its owner confirmed
+polling, lift-off, debounce, Motion Sync, ripple, sleep, profiles and buttons;
+DPI writes are still waiting for owner confirmation. ATK HUB does not offer a
+`0 ms` debounce choice on this revision, so the app omits it. The ATK F1 V3
+Ultimate+ identifies its PAW3955 sensor, so DPI and stage colours are writable
+there; its write checks are still pending.
 
 `status` also prints the CID/MID implicitly through the model name; if the
 model reads `Unknown ATK/VXE mouse` on a receiver, the paired mouse did not

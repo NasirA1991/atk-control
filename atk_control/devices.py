@@ -285,12 +285,22 @@ V2_MODELS: tuple[Model, ...] = (
     # which this firmware uses for a slot's factory default.  The sensor is
     # unidentified, so DPI and stage colours stay read-only until the DPI
     # codec is known.
-    Model(2, 34, "ATK A9 Plus 3.0", "ATK", "Unknown sensor", 1000,
+    # The 0xFF05 model table in ATK HUB lists CID/MID 2,34 as "ATK A9 Plus
+    # 3.0 NK" with a PAW3950Ultra; atk-hub-linux agrees.  The 0xFF04 table
+    # reuses 2,34 for the VXE R1 Pro Max, so the transport and receiver
+    # identity must not be mixed.  The owner-visible controls are the same
+    # 0xFF05 surface as before; the sensor only unlocks DPI writes.
+    Model(2, 34, "ATK A9 Plus 3.0", "ATK", "PAW3950Ultra", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=True,
           bottom_button=True,
+          debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x1216),),
-          normalizes_default_buttons=True),
+          normalizes_default_buttons=True,
+          evidence="Issue #17 report, firmware 1.0.20, 1K receiver "
+                   "373b:1216; owner confirmed polling, lift-off, debounce, "
+                   "Motion Sync, ripple, sleep, profiles and buttons, "
+                   "2026-12-12."),
     # VXE R1 SE+ (HyperCore 26K), CID/MID 2,22, firmware 1.0.20.  This newer
     # 0xFF05 revision reports four stages (400/800/1600/2400), polling 1000 Hz,
     # debounce 4 ms, Motion Sync on, ripple off, sleep 30 s, performance mode

@@ -184,8 +184,12 @@ README only shows the current support level.
   (unmapped), debounce 8 ms, Motion Sync on, ripple off, sleep 30 s and class-0
   button records. Polling, lift-off, debounce, Motion Sync, ripple, sleep,
   profiles and button remapping are writable. There is no lighting, rotation or
-  performance mode. The sensor is unidentified, so DPI and stage colours stay
-  read-only.
+  performance mode. ATK HUB's 0xFF05 model table lists `2,34` as an ATK A9 Plus
+  3.0 NK with a PAW3950Ultra, so DPI stage values are writable; stage colours
+  remain read-only. The owner of the issue #17 unit confirmed polling, lift-off,
+  debounce, Motion Sync, ripple, sleep, profiles and buttons on 2026-12-12.
+  ATK HUB does not offer a `0 ms` debounce choice on this revision, so the app
+  omits it.
 - **ATK F1 V3 Ultimate+** (CID/MID `1,62`, firmware `1.21`, `0xFF02`, 8K dongle
   `373b:1278`). The report shows polling 8000 Hz, five stages
   (400/800/1600/3200/3200, active stage 2), lift-off 2.0 mm, debounce 4 ms,
