@@ -731,7 +731,7 @@ class V2ControllerTests(unittest.TestCase):
         session = self._controller()
         session.transport.identity = (2, 22)
         session.open()
-        self.assertEqual(session.state.support, "experimental")
+        self.assertEqual(session.state.support, "verified")
 
         def fail_identity():
             raise protocol.ProtocolError("identity unavailable")
@@ -1019,7 +1019,7 @@ class R1SEHyperCoreTests(unittest.TestCase):
         state = session.read_full()
         self.assertEqual(state.model_name, "VXE R1 SE+ (HyperCore 26K)")
         self.assertEqual(state.sensor, "CORE26K")
-        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
         self.assertFalse(state.read_only)
         self.assertTrue(state.dpi_writable)
         self.assertEqual(state.stage_count, 4)
@@ -1048,6 +1048,9 @@ class R1SEHyperCoreTests(unittest.TestCase):
         self.assertEqual(session.set_polling(500), 500)
         self.assertEqual(session.set_sensor_mode(1), 1)
         self.assertEqual(session.set_button_action(2, "back"), "Back")
+        self.assertEqual(session.set_debounce(8), 8)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_debounce(0)
 
 
 class _A9UltimateIdentity(FakeTransport):

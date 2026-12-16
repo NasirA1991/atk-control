@@ -145,7 +145,8 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(model.brand, "VXE")
         self.assertEqual(model.sensor, "CORE26K")
         self.assertTrue(model.dpi_writable)
-        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertEqual(model.support, devices.SUPPORT_VERIFIED)
+        self.assertIn("issue #21", model.evidence)
         self.assertTrue(model.button_remap)
         self.assertTrue(model.normalizes_default_buttons)
         self.assertTrue(model.performance_mode)
@@ -157,6 +158,7 @@ class ModelTests(unittest.TestCase):
         assert receiver is not None
         caps = devices.capabilities_for(model=model, receiver=receiver)
         self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
+        self.assertEqual(caps.debounce_options, [1, 2, 4, 8, 15, 20])
 
     def test_vxe_dragonfly_r2_is_read_only_until_the_report_arrives(self) -> None:
         model = devices.v2_model_for(2, 19, 0x373B, 0x1216, "ATK NK mouse NANO dongle")

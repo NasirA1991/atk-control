@@ -40,6 +40,7 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | **VXE R1 Pro** | 1K, 4K |
 | **ATK A9 Ultimate** | USB `373b:11b6`, 8K dongle `373b:11d9` |
 | **VXE R1 NK (NearLink, 2,67)** | 1K receiver `373b:10c9`, cable `373b:10c7` |
+| **VXE R1 SE+ (HyperCore 26K)** | 1K receiver `373b:133f`, cable `373b:12dc` |
 
 ### Experimental
 
@@ -51,7 +52,6 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | **ATK A9 Plus 3.0** | 1K receiver | DPI read-only until sensor identified; no lighting, rotation or performance |
 | **ATK F1 V3 Ultimate+** | 8K dongle | PAW3955; DPI writable; 8 kHz link |
 | **ATK A9 NB Ultra** | 8K dongle | PAW3950Ultra; DPI 400–3200; no performance mode |
-| **VXE R1 SE+ (HyperCore 26K)** | 1K receiver, cable | CID/MID `2,22` over `0xFF05`; 26K sensor; no lighting or rotation |
 | MAD R, MAD R MAJOR, MAD R MAJOR+, VXE R1, R1 Pro Max, ATK X1 Pro Max, ATK A9 Plus NearLink, VXE R1 Ultra | varies | Same firmware family as a verified model; variant untested |
 
 ### Read-only

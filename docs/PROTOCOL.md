@@ -266,6 +266,13 @@ dongle, issue #11):
 - lift-off code `6` is still unmapped; the displayed `2.0 mm` after a write is
   code `2`, not a mapping for the vendor's code `6`.
 
+An owner of a **VXE R1 SE+ (HyperCore 26K)** (CID/MID `2,22`, firmware `1.0.20`,
+1K receiver `373b:133f`, cable `373b:12dc`) confirmed on issue #21 that polling,
+DPI stages, profiles, buttons, sensor controls and battery reads work, and that
+the settings survive a power cycle. It was marked verified in 0.9.20. ATK HUB
+does not offer a `0 ms` debounce choice for this revision, so ATK Control's
+choices for it are `1 / 2 / 4 / 8 / 15 / 20 ms`.
+
 ## Safety
 
 Only model-table entries can be written. Writes use local read-modify-write for

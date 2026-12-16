@@ -169,6 +169,10 @@ rejects, with the exact command and the error text.
   controls are still untested. Its 1K receiver caps polling at 1000 Hz and the
   DPI table is the PAW3395SE one (100-18,000); DPI stages above that are rejected
   before the write.
+- **VXE R1 SE+ (HyperCore 26K)** — verified from issue #21 after its owner
+  confirmed polling, DPI, profiles, buttons, sensor controls and battery reads,
+  including settings surviving a power cycle. ATK HUB does not offer `0 ms`
+  debounce on this revision, so the app omits it.
 - **VXE R1 NK (2,8)** — no rotation, lighting, stage-colour or performance-mode
   controls, because the hardware does not expose them. Macros and
   keyboard/shortcut button classes are read-only.

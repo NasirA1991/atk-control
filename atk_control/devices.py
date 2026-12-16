@@ -63,6 +63,9 @@ class Model:
     sensor_max: bool = False
     button_remap: bool = False
     bottom_button: bool = True
+    # Some firmware exposes a narrower debounce list than the family default.
+    # None keeps the shared V1/V2 options.
+    debounce_options: tuple[int, ...] | None = None
     usb_ids: tuple[tuple[int, int], ...] = ()
     # Some firmware stores a factory-default button assignment as class 0
     # instead of the explicit class-1 value.  Read that back as the slot's
@@ -298,8 +301,15 @@ V2_MODELS: tuple[Model, ...] = (
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=True, sensor_max=False, button_remap=True,
           bottom_button=True,
+          debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x12DC), (0x373B, 0x133F)),
-          normalizes_default_buttons=True),
+          normalizes_default_buttons=True,
+          support=SUPPORT_VERIFIED,
+          evidence="VXE R1 SE+ (HyperCore 26K), firmware 1.0.20, receiver "
+                   "373b:133f and cable 373b:12dc; owner confirmed polling, "
+                   "DPI stages, profiles, buttons, sensor controls and battery, "
+                   "with settings surviving a power cycle, 2026-12-16 "
+                   "(issue #21)."),
     # VXE Dragonfly R2 (CID/MID 2,19) over the shared 373b:1216 1K receiver.
     # The issue body identifies the model and protocol but the attached report
     # is missing, so no capability rows or raw blocks were available.  Keep
@@ -450,7 +460,12 @@ def capabilities_for(
         receiver=receiver,
         polling_rates=polling,
         lift_off_choices=choices,
-        debounce_options=_with_current(list(DEFAULT_DEBOUNCE_OPTIONS), debounce),
+        debounce_options=_with_current(
+            list(model.debounce_options)
+            if model is not None and model.debounce_options is not None
+            else list(DEFAULT_DEBOUNCE_OPTIONS),
+            debounce,
+        ),
         sleep_options=_with_current(list(DEFAULT_SLEEP_OPTIONS), sleep),
         dpi_lighting=model.dpi_lighting if model else True,
         stage_colors=model.stage_colors if model else True,
