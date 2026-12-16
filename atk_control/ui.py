@@ -11,7 +11,6 @@ import math
 import os
 import shutil
 import subprocess
-import tempfile
 import threading
 from pathlib import Path
 
@@ -29,6 +28,7 @@ from .controller import (  # noqa: E402
     BUTTON_ACTIONS,
     removes_last_left_click,
 )
+from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
 from .state import MouseState  # noqa: E402
 from .view_state import state_signature  # noqa: E402
@@ -686,24 +686,14 @@ class MainWindow(Adw.ApplicationWindow):
         ).start()
 
     def _run_permission_fix(self, source: Path) -> None:
-        script = (
-            'install -Dm644 "$1" /etc/udev/rules.d/71-atk-control.rules && '
-            "udevadm control --reload-rules && "
-            "udevadm trigger --subsystem-match=hidraw"
-        )
-        # pkexec runs as root outside the app's mount namespace. An AppImage
-        # source lives on a FUSE mount that root cannot read, so always hand
-        # pkexec a short-lived copy in /tmp.
-        temp_rule: str | None = None
+        # Read the rule before pkexec prompts.  The text is embedded in the
+        # root command; do not hand root a user-writable file path.  That
+        # closes the window where another process could replace a /tmp copy
+        # while the password prompt is open.
         try:
-            fd, temp_rule = tempfile.mkstemp(
-                prefix="atk-control-", suffix=".rules", dir="/tmp",
-            )
-            os.close(fd)
-            shutil.copyfile(source, temp_rule)
-            os.chmod(temp_rule, 0o644)
+            rule_text = source.read_text(encoding="utf-8")
             result = subprocess.run(
-                ["pkexec", "sh", "-c", script, "sh", temp_rule],
+                ["pkexec", "sh", "-c", udev_install_script(rule_text), "sh"],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -711,12 +701,6 @@ class MainWindow(Adw.ApplicationWindow):
         except OSError as exc:
             GLib.idle_add(self._permission_fix_done, 1, str(exc))
             return
-        finally:
-            if temp_rule is not None:
-                try:
-                    os.unlink(temp_rule)
-                except OSError:
-                    pass
         detail = (result.stderr or "").strip()
         GLib.idle_add(self._permission_fix_done, result.returncode, detail)
 
