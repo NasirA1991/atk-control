@@ -350,6 +350,13 @@ class DemoWorkerTests(unittest.TestCase):
         self.worker.submit("stage_color", 1, "#112233")
         self.assertEqual(self.worker.state.stage_colors[1], "#112233")
 
+    def test_tray_dpi_uses_the_demo_active_stage(self) -> None:
+        self.worker.submit("active_stage", 1)
+        self.worker.submit("stage_dpi_active", 1300, 1300)
+        state = self.worker.state
+        self.assertEqual(state.stages[1], (1300, 1300))
+        self.assertEqual(state.dpi, 1300)
+
     def test_toggles(self) -> None:
         self.worker.submit("motion_sync", False)
         self.worker.submit("ripple", False)

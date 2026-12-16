@@ -795,6 +795,11 @@ class DemoWorker:
                 state.stages[index] = (x, y)
                 if index == state.active_stage:
                     state.dpi, state.dpi_y = x, y
+            elif method == "stage_dpi_active":
+                x, y = int(args[0]), int(args[1])
+                index = state.active_stage
+                state.stages[index] = (x, y)
+                state.dpi, state.dpi_y = x, y
             elif method == "stage_color":
                 index, color = int(args[0]), str(args[1])
                 state.stage_colors[index] = color
