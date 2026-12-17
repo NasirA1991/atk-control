@@ -1100,6 +1100,53 @@ class A9UltimateTests(unittest.TestCase):
         self.assertEqual(session.set_polling(4000), 4000)
 
 
+class _A9UltraMax2Transport(FakeTransport):
+    def __init__(self) -> None:
+        super().__init__()
+        put(self.mem, 0x0000, bytes.fromhex("01 54 04 51 01 54 00 55 00 55"))
+        for index, record in enumerate((
+            "27 27 00 07", "4f 4f 00 b7", "9f 9f 00 17", "3f 3f 44 93",
+        )):
+            put(self.mem, 0x000C + index * 4, bytes.fromhex(record))
+        put(self.mem, 0x000A, bytes.fromhex("06 4f"))
+        put(self.mem, 0x00A9, bytes.fromhex("08 4d 01 54 06 4f 00 55 00 55"))
+        put(self.mem, 0x00B5, bytes.fromhex("00 55 06 4f 00 55"))
+
+    def read_identity(self):
+        return 1, 37
+
+    def read_firmware(self, attempts=1):
+        return "3.03"
+
+
+class A9UltraMax2Tests(unittest.TestCase):
+    def test_receiver_report_decodes_with_the_ultra_sensor(self) -> None:
+        info = DeviceInfo(
+            "/dev/hidraw-a9-ultra-max", 0x373B, 0x11FE,
+            "Compx Wireless mouse 8k NANO dongle-L", "0301", "0301",
+            True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = _A9UltraMax2Transport()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "ATK A9 Ultra Max 2.0 Tri-Mode")
+        self.assertEqual(state.sensor, "PAW3950Ultra")
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
+        self.assertEqual(state.stages, [(400, 400), (800, 800), (1600, 1600), (3200, 3200)])
+        self.assertEqual(state.dpi, 800)
+        self.assertEqual(state.polling_rate, 1000)
+        self.assertEqual(state.lod_code, 6)
+        self.assertEqual(state.debounce_ms, 8)
+        self.assertEqual(session.caps.link_ceiling, 8000)
+        self.assertFalse(session.caps.dpi_lighting)
+        self.assertFalse(session.caps.stage_colors)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_debounce(0)
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_led_mode(1, 1, 1)
+        self.assertEqual(session.transport.writes, [])
+
+
 class _A9NBUltraTransport(FakeTransport):
     def __init__(self) -> None:
         super().__init__()

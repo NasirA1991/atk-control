@@ -76,6 +76,25 @@ class ModelTests(unittest.TestCase):
         self.assertFalse(model.experimental)
         self.assertIs(devices.MODEL_BY_USB[(0x373B, 0x11B6)], model)
 
+    def test_a9_ultra_max_2_identity_and_capabilities(self) -> None:
+        model = devices.model_for(
+            1, 37, 0x373B, 0x11FE, "Compx Wireless mouse 8k NANO dongle-L"
+        )
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "ATK A9 Ultra Max 2.0 Tri-Mode")
+        self.assertEqual(model.sensor, "PAW3950Ultra")
+        self.assertEqual(model.support, devices.SUPPORT_VERIFIED)
+        self.assertIn("373b:11fe", model.evidence)
+        self.assertTrue(model.button_remap)
+        receiver = devices.receiver_for(0x11FE, "Compx Wireless mouse 8k NANO dongle-L")
+        caps = devices.capabilities_for(model=model, receiver=receiver)
+        self.assertEqual(caps.link_ceiling, 8000)
+        self.assertNotIn(0, caps.debounce_options)
+        self.assertFalse(caps.dpi_lighting)
+        self.assertFalse(caps.stage_colors)
+        self.assertIsNone(devices.MODEL_BY_USB.get((0x373B, 0x11FE)))
+
     def test_atk_f1_v3_ultimate_identity(self) -> None:
         model = devices.model_for(
             1, 62, 0x373B, 0x1278, "Compx Wireless mouse 8k dongle-L"

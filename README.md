@@ -39,6 +39,7 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | **ATK MAD R+** | 8K dongle |
 | **VXE R1 Pro** | 1K, 4K |
 | **ATK A9 Ultimate** | USB `373b:11b6`, 8K dongle `373b:11d9` |
+| **ATK A9 Ultra Max 2.0 Tri-Mode** | 8K NANO receiver `373b:11fe` |
 | **VXE R1 NK (NearLink, 2,67)** | 1K receiver `373b:10c9`, cable `373b:10c7` |
 | **VXE R1 SE+ (HyperCore 26K)** | 1K receiver `373b:133f`, cable `373b:12dc` |
 

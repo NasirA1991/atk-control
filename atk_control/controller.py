@@ -978,6 +978,7 @@ class Controller:
         return new_count
 
     def set_led_mode(self, mode: int, brightness: int, speed: int) -> tuple[int, int, int]:
+        self._require(self.caps.dpi_lighting, "DPI lighting is not available on this model")
         self._require(self.state.supports_lighting, "This mouse does not expose DPI lighting")
         self._require(mode in (0, 1, 2), "LED mode must be off, steady or breathing")
         self._require(brightness in (0, 1, 2), "Invalid brightness")

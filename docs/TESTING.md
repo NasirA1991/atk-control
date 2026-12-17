@@ -165,6 +165,15 @@ rejects, with the exact command and the error text.
   code `2`, not a confirmed mapping for the vendor's code `6`. The Performance
   page warns about the unmapped level; writing a verified value is allowed and
   verified by read-back.
+- **ATK A9 Ultra Max 2.0 Tri-Mode**: verified on the `373b:11fe` 8K
+  receiver. Polling through 8000 Hz, DPI, active stage, stage count, button
+  remapping, sensor controls and profile switching were changed, read back and
+  restored. The owner felt the DPI change during use, confirmed normal input
+  afterward, and power-cycled the mouse to verify both a saved DPI change and
+  its restoration. The vendor
+  disables 0 ms debounce and DPI RGB for this identity. The current lift-off
+  level `6` is unmapped, so do not change it if you need to restore that exact
+  value. Lighting is hidden; cable and Bluetooth support have not been tested.
 - **VXE R1 SE+** — added from a report in 0.9.2. Its owner confirmed polling
   and DPI writes on 0.9.2; button remapping, lighting and the remaining
   controls are still untested. Its 1K receiver caps polling at 1000 Hz and the
