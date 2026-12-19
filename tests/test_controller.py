@@ -1281,6 +1281,8 @@ class A9UltraMax2Tests(unittest.TestCase):
         self.assertEqual(session.caps.link_ceiling, 8000)
         self.assertFalse(session.caps.dpi_lighting)
         self.assertFalse(session.caps.stage_colors)
+        self.assertFalse(state.supports_lighting)
+        self.assertFalse(state.supports_stage_colors)
         with self.assertRaises(protocol.ProtocolError):
             session.set_debounce(0)
         with self.assertRaises(protocol.ProtocolError):

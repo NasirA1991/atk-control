@@ -574,6 +574,11 @@ class Controller:
         self.caps.performance_mode = self.caps.performance_mode or state.supports_performance_mode
         self.caps.dpi_lighting = self.caps.dpi_lighting and state.supports_lighting
         self.caps.stage_colors = self.caps.stage_colors and state.supports_stage_colors
+        # The model capability is authoritative for the window and support
+        # report too.  A readable register row alone must not expose controls
+        # the vendor disables (for example DPI RGB on the A9 Ultra Max 2.0).
+        state.supports_lighting = self.caps.dpi_lighting
+        state.supports_stage_colors = self.caps.stage_colors
         return state
 
     def read_live(self) -> MouseState:
