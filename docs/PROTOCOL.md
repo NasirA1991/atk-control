@@ -42,8 +42,9 @@ Settings are written directly to the active profile (no v1 profile bounce).
 Commands used by the app include DPI (`0x02`), polling (`0x01`), LOD (`0x03`),
 buttons (`0x05`), profile (`0x0a`), angle snap (`0x0b`), ripple (`0x0c`),
 Motion Sync (`0x0d`), lighting (`0x14`), sleep (`0x15`), debounce (`0x16`) and
-sensor mode (`0x1f`). The protocol has no sensor-rotation command and no
-DPI-stage count command. Unknown identities are discovered but never written.
+sensor mode (`0x1f`). ATK Control does not expose V2 sensor rotation or stage count changes.
+HUB has a candidate rotation memory read on some variants.
+See [Bitmouse feature discovery](audit/hub.md#bitmouse). Unknown identities are discovered but never written.
 
 This was reimplemented from the public `atk-hub-linux` and `atk-tool` protocol
 observations; neither source is copied. The owner of an A9 Pro Max 2.0 has since
@@ -107,6 +108,8 @@ Two details from that work are worth repeating:
 | Address | Meaning |
 |---|---|
 | `0x0000` | polling rate, DPI stage count, active stage (value/checksum pairs) |
+| `0x0006` | [Wheel guard](audit/hub.md#compx) in 10 ms units, read-only on selected identities |
+| `0x0008` | Button mode, bit 7 indicates DPI toggle on 1,62, read-only |
 | `0x000a` | lift-off distance |
 | `0x000c` | four-byte DPI stage records |
 | `0x002c` | DPI stage colours (four bytes per colour, in groups of two) |

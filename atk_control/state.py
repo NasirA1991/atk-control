@@ -73,6 +73,10 @@ class MouseState:
     performance_mode: bool | None = None
     sensor_mode: int | None = None
 
+    # Read-only observations from the existing V1 system block.
+    wheel_guard_ms: int | None = None
+    dpi_toggle_enabled: bool | None = None
+
     # Lighting
     led_mode: int | None = None
     led_brightness: int | None = None

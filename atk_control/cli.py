@@ -204,6 +204,11 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
         return 0
     print(f"DPI        : {state.dpi} x {state.dpi_y}  (stage {state.active_stage + 1}/{state.stage_count})")
     print(f"Polling    : {state.polling_rate} Hz")
+    if state.wheel_guard_ms is not None:
+        guard = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "off"
+        print(f"Wheel guard: {guard} (experimental readback)")
+    if state.dpi_toggle_enabled is not None:
+        print(f"DPI toggle : {_onoff(state.dpi_toggle_enabled)} (experimental readback)")
     print(f"Motion sync: {_onoff(state.motion_sync)}")
     print(f"Ripple     : {_onoff(state.ripple_control)}")
     if state.sensor_mode is not None:

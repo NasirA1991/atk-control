@@ -62,6 +62,23 @@ def check(window: MainWindow) -> None:
     assert all(button.get_sensitive() for button in window.nav_buttons.values())
     assert all(button.get_sensitive() for button in window.style_buttons.values())
 
+    extras = replace(state, cid=1, mid=62, model_name="ATK F1 V3 Ultimate+",
+                     sensor="PAW3955", wheel_guard_ms=30, dpi_toggle_enabled=False,
+                     supports_lighting=False, motion_sync=None, dpi_y=800)
+    window.on_state(extras, set(), None)
+    assert window.feature_rows["Wheel guard"][1].get_text() == "30 ms"
+    assert window.feature_rows["DPI toggle"][1].get_text() == "Off"
+    assert window.feature_rows["DPI lighting"][1].get_text() == "Unavailable"
+    assert window.extras_note.get_visible()
+    assert not window.dash_motion_row.get_visible()
+    assert window.metric_values["dpi"].get_text() == "1,600 × 800"
+    window.on_state(replace(extras, wheel_guard_ms=0), set(), None)
+    assert window.feature_rows["Wheel guard"][1].get_text() == "Off"
+    window.on_state(state, set(), None)
+    assert not window.feature_rows["Wheel guard"][0].get_visible()
+    assert not window.extras_note.get_visible()
+    assert window.dash_motion_row.get_visible()
+
     selected_style = window._tray_style
     window.set_tray_style("bars")
     assert "active" in window.style_buttons["bars"].get_css_classes()
@@ -80,6 +97,10 @@ def check(window: MainWindow) -> None:
     telemetry = replace(state, support="experimental", protocol="v2",
                         read_only=True, telemetry_only=True)
     window.on_state(telemetry, set(), None)
+    assert not window.quick_card.get_visible()
+    assert not window.metrics.get_visible()
+    assert not window.profile_card.get_visible()
+    assert not any(row.get_visible() for row, _ in window.feature_rows.values())
     assert "Battery-only support" in window.notice_label.get_text()
     assert "0xFF05" not in window.notice_label.get_text()
     window.on_state(state, set(), None)

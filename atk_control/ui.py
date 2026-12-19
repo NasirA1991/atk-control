@@ -109,7 +109,7 @@ window {
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 2.0px;
-    opacity: 0.56;
+    opacity: 0.72;
 }
 .battery-number {
     font-size: 76px;
@@ -821,12 +821,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.notice_label = self._label("Waiting for an ATK/VXE mouse…", None, wrap=True)
         self.notice_label.set_hexpand(True)
         notice_box.append(self.notice_label)
-        retry = Gtk.Button(label="Retry")
-        retry.add_css_class("pill")
-        retry.connect("clicked", lambda *_: self.worker.retry())
-        notice_box.append(retry)
         self.notice.set_child(notice_box)
-        self.notice.set_reveal_child(True)
+        self.notice.set_reveal_child(False)
         content.append(self.notice)
 
         self.stack = Gtk.Stack()
@@ -872,7 +868,7 @@ class MainWindow(Adw.ApplicationWindow):
         # status-page size.  Use the 128 px full-colour mouse icon instead.
         page.set_icon_name("input-mouse")
         self.empty_description = (
-            "Plug in the 8K dongle or a USB cable, then retry detection."
+            "Plug in a receiver or USB cable, then retry detection."
         )
         page.set_description(self.empty_description)
 
@@ -947,7 +943,7 @@ class MainWindow(Adw.ApplicationWindow):
         card.set_margin_start(12)
         card.set_margin_end(12)
         card.set_margin_bottom(14)
-        self.sidebar_device = self._label("NO DEVICE", "sidebar-device")
+        self.sidebar_device = self._label("NO DEVICE", "sidebar-device", wrap=True)
         self.sidebar_link = self._label("Plug in a receiver", "sidebar-link", wrap=True)
         self.sidebar_battery = self._label("—", "metric-value")
         self.sidebar_battery.set_halign(Gtk.Align.START)
@@ -1002,8 +998,8 @@ class MainWindow(Adw.ApplicationWindow):
         left.append(value_row)
         self.battery_rail = BatteryRail()
         left.append(self.battery_rail)
-        left.append(self._label("MOUSE", "eyebrow"))
-        self.hero_model = self._label("No mouse connected", "hero-model")
+        left.set_valign(Gtk.Align.CENTER)
+        self.hero_model = self._label("No mouse connected", "hero-model", wrap=True)
         self.hero_sub = self._label("Waiting for a receiver", "hero-sub", wrap=True)
         left.append(self.hero_model)
         left.append(self.hero_sub)
@@ -1012,8 +1008,8 @@ class MainWindow(Adw.ApplicationWindow):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         right.set_valign(Gtk.Align.CENTER)
         right.set_size_request(150, -1)
-        self.hero_link = self._label("OFFLINE", "status-pill offline")
-        self.hero_link.set_halign(Gtk.Align.END)
+        self.hero_link = self._label("OFFLINE", "hero-badge")
+        self.hero_link.set_halign(Gtk.Align.START)
         right.append(self.hero_link)
         right.append(self._label("LINK", "eyebrow"))
         self.hero_receiver = self._label("—", "mono")
@@ -1021,9 +1017,9 @@ class MainWindow(Adw.ApplicationWindow):
         right.append(self._label("FIRMWARE", "eyebrow"))
         self.hero_firmware = self._label("—", "mono")
         right.append(self.hero_firmware)
-        right.append(self._label("IDENTITY", "eyebrow"))
-        self.hero_identity = self._label("—", "mono")
-        right.append(self.hero_identity)
+        right.append(self._label("SENSOR", "eyebrow"))
+        self.hero_sensor = self._label("—", "mono")
+        right.append(self.hero_sensor)
         hero.append(right)
         root.append(hero)
 
@@ -1035,6 +1031,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.metric_profile = self._metric("PROFILE", "—", "ONBOARD BANK", "device", "profile")
         for widget in (self.metric_dpi, self.metric_polling, self.metric_profile):
             metrics.append(widget)
+        self.metrics = metrics
         root.append(metrics)
 
         quick, body = self._card("Quick control", "The three settings worth reaching most often.")
@@ -1059,6 +1056,7 @@ class MainWindow(Adw.ApplicationWindow):
         more.connect("clicked", lambda *_: self._select_page("performance"))
         self.overview_more = more
         body.append(more)
+        self.quick_card = quick
         root.append(quick)
         return page
 
@@ -1193,9 +1191,8 @@ class MainWindow(Adw.ApplicationWindow):
     def _confirm_button_reset(self) -> None:
         dialog = Adw.AlertDialog(
             heading="Restore default button assignments?",
-            body="Left, right, middle, back, forward and bottom return to their standard mouse "
-                 "actions. Any macro or keyboard shortcut currently assigned to those six buttons "
-                 "will be overwritten.",
+            body="This resets all button assignments on the current profile, including "
+                 "custom shortcuts and macros. ATK Control cannot restore those assignments.",
         )
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("reset", "Restore defaults")
@@ -1504,15 +1501,39 @@ class MainWindow(Adw.ApplicationWindow):
         devices_body.append(self.devices_list)
         root.append(self.devices_card)
 
+        features, feature_body = self._card("This mouse")
+        self.feature_title = self._label("", "hero-model", wrap=True)
+        self.feature_summary = self._label("", "row-sub", wrap=True)
+        feature_body.append(self.feature_title)
+        feature_body.append(self.feature_summary)
+        self.feature_separator = Gtk.Separator()
+        feature_body.append(self.feature_separator)
+        self.feature_rows: dict[str, tuple[Gtk.Box, Gtk.Label]] = {}
+        for title in ("Polling ceiling", "DPI stages", "Button mapping", "Sensor rotation",
+                      "DPI lighting", "Wheel guard", "DPI toggle"):
+            row = Gtk.Box(spacing=12)
+            name = self._label(title, "row-title")
+            name.set_hexpand(True)
+            row.append(name)
+            value = self._label("", "device-value", xalign=1, wrap=True)
+            row.append(value)
+            self.feature_rows[title] = row, value
+            feature_body.append(row)
+        self.extras_note = self._label(
+            "Wheel guard and DPI toggle are experimental readings. "
+            "Only detected values appear here. These controls are read-only.",
+            "row-sub", wrap=True,
+        )
+        feature_body.append(self.extras_note)
+        root.append(features)
+
         support, support_body = self._card(
             "Request support",
             "Add it by sharing a read-only report from this device.",
         )
         support_text = self._label(
-            "Save a report, then use Request support and attach it. It contains "
-            "no raw registers, full RF ID, USB serial or host name unless you "
-            "include raw bytes. If no mouse is detected, it lists the ATK/VXE "
-            "interfaces instead.",
+            "Save a local report, review it, then attach it to a support request. "
+            "Raw registers are excluded by default.",
             "row-sub", wrap=True,
         )
         support_text.set_max_width_chars(78)
@@ -1536,7 +1557,6 @@ class MainWindow(Adw.ApplicationWindow):
         support_body.append(self._label(
             "Terminal equivalent: atkctl support", "footer-note", wrap=True,
         ))
-        root.append(support)
 
         details, body = self._card("Hardware", "Read directly from the configuration channel.")
         self.device_values: dict[str, Gtk.Label] = {}
@@ -1561,8 +1581,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.dongle_firmware_value.set_visible(False)
         firmware_body.append(self.dongle_firmware_value)
         firmware_body.append(self._label(
-            "Firmware updates are handled by ATK HUB. Download and install them there, "
-            "then reconnect the mouse. Settings are kept.",
+            "Use ATK HUB for firmware updates. Record your settings before updating.",
             "row-sub", wrap=True,
         ))
         firmware_button = Gtk.Button(label="Firmware updates in ATK HUB")
@@ -1585,7 +1604,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.profile_buttons.append(button)
             self.profile_box.append(button)
         profile_body.append(self.profile_box)
-        root.append(self.profile_card)
+        root.insert_child_after(self.profile_card, features)
+        root.insert_child_after(support, self.profile_card)
 
         about, about_body = self._card("About", "Independent, local and intentionally offline.")
         about_body.append(self._label(
@@ -2100,9 +2120,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.battery_rail.set_state(None, None)
         self.hero_charging.set_text("NO TELEMETRY")
         self.hero_model.set_text("No mouse connected")
-        self.hero_sub.set_text("Plug in the 8K dongle or connect the mouse over USB.")
+        self.hero_sub.set_text("Connect a receiver or USB cable.")
         self.hero_firmware.set_text("—")
-        self.hero_identity.set_text("—")
+        self.hero_sensor.set_text("—")
         self.sidebar_device.set_text("NO DEVICE")
         self.sidebar_link.set_text("Waiting for a receiver")
         self.sidebar_battery.set_text("—")
@@ -2133,57 +2153,20 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._last_state_signature = signature
         telemetry = bool(state.telemetry_only)
-        legacy_read_only = bool(state.experimental)
-        experimental_support = state.support == "experimental"
-        self.notice.set_reveal_child(
-            bool(
-                state.read_only
-                or state.protocol == "v2"
-                or experimental_support
-                or not state.dpi_writable
-            )
-        )
         if telemetry:
-            self.notice_label.set_text(
-                "Battery-only support. Settings are locked. "
-                "Go to Device to request support."
-            )
-        elif experimental_support and state.protocol != "v2":
-            text = (
-                "Experimental support: settings can be changed but are not fully verified. "
-                "Keep a backup."
-            )
-            if not state.dpi_writable:
-                text += " DPI and colours stay read-only until the sensor is identified."
-            self.notice_label.set_text(text)
-        elif legacy_read_only:
-            self.notice_label.set_text(
-                "Read-only: this model is recognized, but its settings are not "
-                "verified yet. Go to Device to request support."
-            )
-        elif state.protocol == "v2" and state.support == "verified":
-            self.notice_label.set_text(
-                "Support verified: every advertised setting has been tested on "
-                "this mouse."
-            )
-        elif state.protocol == "v2":
-            text = (
-                "Experimental support: settings can be changed and checked after "
-                "each change, but this model is not fully verified. Keep a backup."
-            )
-            if not state.dpi_writable:
-                text += " DPI and colours stay read-only until the sensor is identified."
-            self.notice_label.set_text(text)
-        elif not state.dpi_writable and not state.read_only:
-            self.notice_label.set_text(
-                "The sensor is not identified yet, so DPI and colours are read-only. "
-                "Other settings can be changed and are checked after each change."
-            )
+            notice = "Battery-only support. Open Device to request support for settings."
         elif state.read_only:
-            self.notice_label.set_text(
-                "This model is not supported yet. Settings are read-only. "
-                "Go to Device to request support."
-            )
+            notice = "Read-only access. Open Device to save a report and request support."
+        elif state.support == "experimental" or (state.protocol == "v2" and state.support != "verified"):
+            notice = "Experimental support. Record your settings before making changes."
+        elif state.protocol == "v2" and state.support == "verified":
+            notice = "Support verified for this model. See Device for the available controls."
+        else:
+            notice = ""
+        if not state.dpi_writable and not (telemetry or state.read_only):
+            notice = (notice + " DPI and colours are read-only until the sensor is identified.").strip()
+        self.notice_label.set_text(notice)
+        self.notice.set_reveal_child(bool(notice))
         locked = telemetry or state.read_only
         for key, button in self.nav_buttons.items():
             button.set_sensitive(not (locked and key in ("buttons", "performance", "dpi", "lighting")))
@@ -2242,60 +2225,62 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             self.hero_charging.set_text("ON BATTERY")
         self.hero_model.set_text(state.connected_name)
-        if state.telemetry_only:
-            self.hero_sub.set_text("Battery-only support")
-        else:
-            firmware = state.firmware or ("not reported" if state.via_receiver else "unknown")
-            self.hero_sub.set_text(
-                f"{state.sensor} · FW {firmware} · {state.cid or '?'}, {state.mid or '?'}"
-            )
+        self.hero_sub.set_text(self._support_label(state))
         link = state.link_label
-        if state.wired:
-            link_badge = "USB"
-        else:
-            ceiling = caps.link_ceiling
-            link_badge = "8K LINK" if ceiling >= 8000 else ("4K LINK" if ceiling >= 4000 else "1K LINK")
-        self.hero_link.set_text(link_badge)
+        self.hero_link.set_text("USB" if state.wired else "WIRELESS")
         self.hero_link.remove_css_class("offline")
-        if state.charging:
-            self.hero_link.add_css_class("charging")
-        else:
-            self.hero_link.remove_css_class("charging")
         self.hero_receiver.set_text(link)
         self.hero_firmware.set_text(
             state.firmware or ("not reported" if state.via_receiver else "—")
         )
-        self.hero_identity.set_text(state.identity)
+        self.hero_sensor.set_text(state.sensor or "—")
         self.sidebar_device.set_text(state.connected_name.upper())
         self.sidebar_battery.set_text(
             f"{state.battery}%" if state.battery is not None else "—"
         )
-        self.sidebar_link.set_text(f"{link}\nFW {state.firmware or 'n/a'}")
+        profile = f"Profile {state.profile}" if state.profile else self._support_label(state)
+        self.sidebar_link.set_text(f"{link}\n{profile}")
         locked = bool(state.read_only or state.telemetry_only)
         if state.telemetry_only:
             for key in ("dpi", "polling", "profile"):
                 self.metric_values[key].set_text("—")
         else:
-            self.metric_values["dpi"].set_text(f"{state.dpi:,}")
+            resolution = f"{state.dpi:,}"
+            if state.dpi_y != state.dpi:
+                resolution += f" × {state.dpi_y:,}"
+            self.metric_values["dpi"].set_wrap(True)
+            self.metric_values["dpi"].set_text(resolution)
             self.metric_values["polling"].set_text(f"{state.polling_rate:,} Hz")
             self.metric_values["profile"].set_text(
                 f"{state.profile}/4" if state.profile else "—"
             )
-        for key in ("dpi", "polling", "profile"):
+        available = {"dpi": state.dpi_writable, "polling": True, "profile": state.profile is not None}
+        for key in available:
             self._update_metric_a11y(key)
-            self.metric_buttons[key].set_sensitive(not locked)
+            self.metric_buttons[key].set_sensitive(not locked and available[key])
         self._set_switch(self.dash_motion, state.motion_sync, self.dash_motion_row)
         self._set_switch(self.dash_ripple, state.ripple_control, self.dash_ripple_row)
         self._set_switch(self.dash_line, state.straight_line, self.dash_line_row)
-        for row, switch in (
-            (self.dash_motion_row, self.dash_motion),
-            (self.dash_ripple_row, self.dash_ripple),
-            (self.dash_line_row, self.dash_line),
-        ):
-            row.set_visible(not state.telemetry_only)
+        self.metrics.set_visible(not state.telemetry_only)
+        self.quick_card.set_visible(not state.telemetry_only and any(
+            row.get_visible() for row in (self.dash_motion_row, self.dash_ripple_row, self.dash_line_row)
+        ))
+        for switch in (self.dash_motion, self.dash_ripple, self.dash_line):
             switch.set_sensitive(not locked)
         self.overview_more.set_sensitive(not locked)
         self.overview_more.set_visible(not state.telemetry_only)
+
+    @staticmethod
+    def _support_label(state: MouseState) -> str:
+        if state.telemetry_only:
+            return "Battery only"
+        if state.read_only:
+            return "Read-only access"
+        if state.support == "verified":
+            return "Verified model"
+        if state.support == "experimental":
+            return "Experimental support"
+        return "Settings available"
 
     @staticmethod
     def _set_switch(switch: Gtk.Switch, value: bool | None, row: Gtk.Widget | None = None) -> None:
@@ -2509,6 +2494,38 @@ class MainWindow(Adw.ApplicationWindow):
             button.remove_css_class("active")
 
     def _update_device(self, state: MouseState) -> None:
+        self.feature_title.set_text(state.connected_name)
+        self.feature_separator.set_visible(not state.telemetry_only)
+        self.feature_summary.set_text(
+            f"{self._support_label(state)} · {state.link_label} · FW {state.firmware or 'unknown'}"
+        )
+        locked = state.read_only or state.telemetry_only
+        unavailable = "Unavailable"
+        values = {"Polling ceiling": f"{self._caps().link_ceiling:,} Hz"} if not state.telemetry_only else {}
+        if not state.telemetry_only:
+            if state.stages:
+                mode = "Read-only" if locked or not state.dpi_writable else (
+                    "Adjustable" if state.supports_stage_count else "Fixed count"
+                )
+                values["DPI stages"] = f"{len(state.stages)} · {mode}"
+            if state.buttons:
+                mode = "Read-only" if locked or not state.supports_button_remap else "Remappable"
+                values["Button mapping"] = f"{len(state.buttons)} slots · {mode}"
+            if state.supports_angle and state.angle_degrees is not None:
+                angle = f"{state.angle_degrees}°"
+                values["Sensor rotation"] = angle if state.angle_enabled else f"Off · saved {angle}"
+            if state.supports_lighting:
+                values["DPI lighting"] = "Read-only" if locked else "Available"
+            if state.wheel_guard_ms is not None:
+                values["Wheel guard"] = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "Off"
+            if state.dpi_toggle_enabled is not None:
+                values["DPI toggle"] = "On" if state.dpi_toggle_enabled else "Off"
+        for title, (row, value) in self.feature_rows.items():
+            row.set_visible(title in values or (
+                not state.telemetry_only and title not in ("Wheel guard", "DPI toggle")
+            ))
+            value.set_text(values.get(title, unavailable))
+        self.extras_note.set_visible("Wheel guard" in values or "DPI toggle" in values)
         self.device_values["Model"].set_text(state.connected_name)
         self.device_values["Sensor"].set_text(state.sensor or "—")
         self.device_values["Connection"].set_text(state.link_label)
@@ -2523,7 +2540,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.dongle_firmware_value.set_text(f"Receiver firmware {dongle}" if dongle else "")
         self.dongle_firmware_value.set_visible(bool(dongle))
         self._update_device_choices(state)
-        self.profile_card.set_visible(state.profile is not None)
+        self.profile_card.set_visible(state.profile is not None and not state.telemetry_only)
         for number, button in enumerate(self.profile_buttons, start=1):
             self._set_active(button, state.profile == number)
             button.set_sensitive(not state.read_only and not state.telemetry_only)
@@ -2534,7 +2551,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         available = self.worker.available_devices()
         current = self.worker.device_path
-        self.devices_card.set_visible(bool(available))
+        self.devices_card.set_visible(len(available) > 1 or any(i.path != current for i in available))
         for child in list(self.devices_list):
             self.devices_list.remove(child)
         for info in available:

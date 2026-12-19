@@ -56,6 +56,9 @@ fields plus:
 - `supported_polling_rates` — rates the app offers;
 - `dpi_min`, `dpi_max` — sensor range.
 
+The experimental fields `wheel_guard_ms` and `dpi_toggle_enabled` are
+`null` when unavailable. Zero and `false` mean off. See [eligible models](HARDWARE.md#experimental-readings).
+
 RF identifiers are partially redacted in JSON output.
 
 ```bash

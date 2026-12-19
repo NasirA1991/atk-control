@@ -1,0 +1,66 @@
+# Supported hardware
+
+**Verified** means an owner confirmed it on that exact model; **Experimental** means writes are enabled and read back
+but not every control has been confirmed on that exact model yet; **Read-only** models are recognised but writes are blocked.
+
+## Verified
+
+| Device | Link |
+| --- | --- |
+| **ATK MAD R+** | 8K dongle |
+| **VXE R1 Pro** | 1K, 4K |
+| **ATK A9 Ultimate** | USB `373b:11b6`, 8K dongle `373b:11d9` |
+| **ATK A9 Ultra Max 2.0 Tri-Mode** | 8K NANO receiver `373b:11fe` |
+| **VXE R1 NK (NearLink, 2,67)** | 1K receiver `373b:10c9`, cable `373b:10c7` |
+| **VXE R1 SE+ (HyperCore 26K)** | 1K receiver `373b:133f`, cable `373b:12dc` |
+| **ATK A9 Plus 3.0** | USB `373b:1337`, 1K receiver `373b:1216` |
+
+## Experimental
+
+| Device | Link | Notes |
+| --- | --- | --- |
+| **ATK Dragonfly A9 Pro Max 2.0** | USB `373b:1264`, 8K dongle `373b:11dc` | Owner-tested; no rotation or stage count; no Bluetooth configuration |
+| **VXE R1 NK (NearLink, 2,8)** | 1K receiver `373b:1216`, cable `373b:124c` | Wired/1K only; no lighting or performance mode |
+| **VXE R1 SE+ (2,31, 2,32)** | 1K receiver | 2,31 polling and DPI confirmed; 2,32 report only; other controls untested |
+| **ATK F1 V3 Ultimate+** | 8K dongle | PAW3955; DPI writable; 8 kHz link |
+| **ATK A9 NB Ultra** | 8K dongle | PAW3950Ultra; DPI 400–3200; no performance mode |
+| MAD R, MAD R MAJOR, MAD R MAJOR+, VXE R1, R1 Pro Max, ATK X1 Pro Max, ATK A9 Plus NearLink, VXE R1 Ultra | varies | Same firmware family as a verified model; variant untested |
+
+## Read-only
+
+| Hardware | Notes |
+| --- | --- |
+| **VXE Dragonfly R2** | Identity only; settings blocked until a raw report arrives |
+| 25 additional ATK/VXE identities | Model and sensor from the ATK HUB catalogue (selected F1, X1, Z1, U2, A9, VXE R1 SE/R1S+, V3 and X3); writes blocked until a report and a test |
+| Other ATK/VXE mice | Identity only; discovery report available |
+
+Receiver ceilings: 1K = 1000 Hz, VXE 4K = 4000 Hz, MAD 8K = 8000 Hz. Polling is capped at the link ceiling; run `atkctl caps` or open the Device page for values.
+
+Missing a model or found a broken setting? Send a [device support report](DEVICE_REPORTS.md).
+
+## Features
+
+- **DPI and polling.** X/Y DPI stages, the active stage, and a report rate within the receiver and sensor limits.
+- **Sensor controls.** Lift-off distance, debounce, sleep timer, Motion Sync, ripple control, straight-line correction and rotation where supported.
+- **Sensor modes.** Basic, Competitive and Competitive MAX where the firmware allows them; Competitive MAX 13K can be read but not selected.
+- **Buttons.** Remap the five main buttons plus the optional bottom button, or restore defaults.
+- **Lighting and profiles.** DPI indicator with off, steady and breathing modes and four onboard profile banks where supported; Bitmouse devices write to the active profile directly.
+- **Tray and CLI.** Seven tray icon styles, live battery, charging, quick DPI/profile changes and receiver switching; `atkctl` covers every supported setting without GTK.
+- **Preferences.** Tray icon gallery, start at login, start minimized, low-battery notifications and threshold, and battery/full refresh intervals.
+- **Native and safe.** GTK4/libadwaita, with the main window kept out of the way until it is needed; writes are verified by read-back and unknown models stay read-only.
+
+## Limitations
+
+- Support is model-specific; a family name does not mean every variant has been verified on hardware. Polling is capped by the receiver and model; see the tables above.
+- Experimental models are writable but not verified control-by-control. The `0xFF05` path has no rotation control and no way to add or remove stages; Bluetooth exposes no configuration interface.
+- Lift-off codes are vendor levels, not millimetres: codes 1-3 map to 1 mm / 2 mm / 0.7 mm, and any other code is shown as `Lift-off: level N (unmapped)` rather than a guessed distance.
+- The ATK A9 Ultimate (`0xFF02`) and ATK A9 Plus 3.0 (`0xFF05`) both report code `6`, which is outside that map.
+- Firmware flashing is not implemented. Use [ATK HUB](https://hub.atk.pro) for firmware updates.
+- Macro recording, keyboard-shortcut assignment, config import/export, receiver pairing and factory reset are not implemented. Existing assignments are preserved and shown as unsupported.
+
+
+## Experimental readings
+
+On Compx A9 Ultimate 1,3, A9 Ultra Max 2.0 Tri-Mode 1,37 and F1 V3 Ultimate+ 1,62, **Device** can show the wheel guard interval. It represents the scroll wheel anti-mistouch setting. The F1 variant can also show DPI toggle. These fields are read-only and still need owner confirmation. A missing row means no usable reading.
+
+Compare [driver feature flags](audit/hub.md) and the [full identity inventory](audit/catalog.md) when investigating a variant. Only the support tables above describe app support.

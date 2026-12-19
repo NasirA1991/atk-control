@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-20 at ee555493cc0639fc1e7e479e612aad4bf14317fa on local main. Line references use this revision. On 2026-12-20 GitHub confirmed push access and the published review branch at `530e945`. The follow-up used a clean archive of that commit, excluding in-progress local edits. Only the changelog and audit files differed from the original review revision.
 
-**Fix write ordering first.** The queue can apply an edit to the previous profile. Protect the target of each edit before tuning throughput. Next protect diagnostic exports and make failures visible. This branch contains documentation and an offline probe only.
+**Fix write ordering first.** The queue can apply an edit to the previous profile. Protect the target of each edit before tuning throughput. Next protect diagnostic exports and make failures visible. The original findings describe the audit baseline. The web driver follow-up below includes changes to the app and tests.
 
 ## Evidence and limits
 
@@ -84,6 +84,22 @@ Centralize both report types in one writer. Reserve automatic names with exclusi
 - **Target and save status.** Keep device, connection type and profile beside the controls. Distinguish queued, saving, verified and unverified states using text and accessible announcements. Disable conflicting actions during switches. On quit, surface outstanding edits and offer to finish or discard unsent changes.
 - **Support workflow.** Preview the exact sanitized report, highlight raw data inclusion, offer a copy action and provide a before/after comparison with stable field ordering. Mark cached values when `worker.py:439–447` falls back to controller.state after a read error. Confirm that default exports never inherit raw mode.
 - **Device-specific help.** `cli.py:464–469` currently sends read-only devices to the same missing-model explanation. Reuse the worker's telemetry-only and experimental distinctions. Give GTK and CLI the same reason and next action. Test keyboard navigation, focus restoration after a failed switch, 200% scaling and light/dark contrast in a real GTK session.
+
+## Web driver follow-up · 2026-12-20
+
+The [ATK HUB 3.2.37 comparison](hub.md) and [identity inventory](catalog.md) cover 167 Compx and 87 Bitmouse identities. Of these, 56 have local entries, including read-only models. Prioritise read-only Bitmouse capability discovery and review explicit feature exclusions before adding setters. Additional transports require separate identification.
+
+### 13 · Rotation support disagreed across CLI and GTK — reproduced offline and corrected
+
+On `829d323`, a simulated V1 VXE R1 NK 2,67 with a valid rotation row reported no CLI capability but accepted a mock rotation change. A MAD R + 2,54 with an invalid row had the opposite capability mismatch. V1 now requires both a permitted model and a valid row. The test `test_rotation_requires_model_and_valid_row` checks both and asserts zero writes. The earlier hardware report showed rotation off with −30° saved. The Device page now distinguishes these values.
+
+### UI and readback
+
+- Device shows model-specific capabilities, profile controls and the active link before the report form. The sidebar keeps the active profile visible. Overview distinguishes split-axis DPI and hides unavailable quick controls.
+- Wheel guard and DPI toggle decode existing V1 data on selected models. These remain experimental and read-only. Regression tests replay the system blocks from issues #11, #19 and #29. Nonzero examples use simulated data. The Bitmouse decoder accepts captured replies offline. No new device commands were added.
+- [Screenshots](../SCREENSHOTS.md) show synthetic GTK states. They do not verify F1 or A9 hardware.
+
+The isolated follow-up passed 282 unit tests, Wayland and X11 GTK smoke tests, Ruff, mypy, version checks and documentation checks. A second process held the MAD R lock during the attempted live recheck. The hardware section above records the earlier successful read-only run.
 
 ## DeepSeek handoff
 

@@ -7,6 +7,8 @@ supported hardware and quick installation. These guides go into detail.
 
 | Guide | What it covers |
 | --- | --- |
+| [Hardware and features](HARDWARE.md) | Model variants, supported links, features and limitations |
+| [Screenshots](SCREENSHOTS.md) | Window, controls and tray gallery |
 | [Installation](INSTALLATION.md) | AUR, Flatpak, AppImage, source installs, dependencies and udev |
 | [CLI reference](CLI.md) | Every command, JSON output, exit codes and scripting |
 | [Troubleshooting](TROUBLESHOOTING.md) | Detection, permissions, tray, persistence and packaging problems |
@@ -19,6 +21,9 @@ supported hardware and quick installation. These guides go into detail.
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | Development setup, tests, linting and pull requests |
 | [Releasing](RELEASING.md) | Changelog style, version bump, tagging and release-notes workflow |
+| [Web driver comparison](audit/hub.md) | Feature gates, protocol findings and offline tools |
+| [Identity inventory](audit/catalog.md) | Look up HUB models by protocol, CID/MID or USB ID |
+| [Technical review](audit/technical-review.md) | Reproductions, hardware checks and recommendations |
 | [Protocol notes](PROTOCOL.md) | v1 and v2 hardware protocol, registers and evidence |
 | [Security policy](../SECURITY.md) | Permission scope, local-only design and reporting vulnerabilities |
 | [Changelog](../CHANGELOG.md) | Release history and notable fixes |

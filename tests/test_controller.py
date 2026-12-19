@@ -183,6 +183,59 @@ class _FirstDPIWriteIgnored(FakeTransport):
 
 
 class ControllerTests(unittest.TestCase):
+    def test_reported_system_rows(self) -> None:
+        # Only the system block from issues #11, #19 and #29, respectively.
+        for cid, mid, firmware, row, guard, toggle in (
+            (1, 3, "3.03", "20 35 04 51 02 53 00 55 00 55", 0, None),
+            (1, 62, "1.21", "40 15 05 50 01 54 00 55 00 55", 0, False),
+            (2, 32, "3.15", "01 54 01 54 00 55 00 55 00 55", None, None),
+        ):
+            with self.subTest(cid=cid, mid=mid):
+                self.ctl._identify = lambda: (cid, mid, firmware)
+                self.fake.mem[:10] = bytes.fromhex(row)
+                # F1 reports five stages. The base fake only provides four.
+                self.fake.mem[0x1C:0x20] = protocol.pack_dpi_stage(1600, 1600, "ultra")
+                state = self.ctl.read_full()
+                self.assertEqual((state.wheel_guard_ms, state.dpi_toggle_enabled), (guard, toggle))
+        self.assertFalse(self.fake.writes)
+
+    def test_read_only_system_extras_by_identity(self) -> None:
+        for cid, mid, delay, toggle in (
+            (1, 3, 30, None), (1, 37, 30, None), (1, 62, 30, True),
+            (2, 54, None, None), (1, 26, None, None), (1, 250, None, None),
+        ):
+            with self.subTest(cid=cid, mid=mid):
+                self.ctl._identify = lambda: (cid, mid, "3.00")
+                self.fake.mem[6:10] = pack_pair(3) + pack_pair(0x81)
+                state = self.ctl.read_full()
+                self.assertEqual((state.wheel_guard_ms, state.dpi_toggle_enabled), (delay, toggle))
+        self.assertFalse(self.fake.writes)
+
+    def test_system_extras_distinguish_off_from_unavailable(self) -> None:
+        self.ctl._identify = lambda: (1, 62, "3.00")
+        self.fake.mem[6:10] = pack_pair(0) + pack_pair(3)
+        state = self.ctl.read_full()
+        self.assertEqual(state.wheel_guard_ms, 0)
+        self.assertIs(state.dpi_toggle_enabled, False)
+        self.fake.mem[6:10] = bytes(4)
+        state = self.ctl.read_live()
+        self.assertIsNone(state.wheel_guard_ms)
+        self.assertIsNone(state.dpi_toggle_enabled)
+        self.ctl._read_system_extras(state, b"")
+        self.assertIsNone(state.wheel_guard_ms)
+        self.assertFalse(self.fake.writes)
+
+    def test_rotation_requires_model_and_valid_row(self) -> None:
+        for mid, row in ((67, pack_pair(0) + pack_pair(0)), (54, bytes(4))):
+            self.ctl._identify = lambda: (2, mid, "3.00")
+            self.fake.mem[0xBD:0xC1] = row
+            state = self.ctl.read_full()
+            self.assertFalse(state.supports_angle)
+            self.assertFalse(self.ctl.caps.angle)
+            with self.assertRaises(protocol.ProtocolError):
+                self.ctl.set_angle(5, True)
+        self.assertFalse(self.fake.writes)
+
     def setUp(self) -> None:
         info = DeviceInfo(
             path="/dev/hidraw-test",

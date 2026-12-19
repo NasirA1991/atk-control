@@ -245,6 +245,22 @@ class Controller:
                 pass
         return cid, mid, firmware
 
+    def _read_system_extras(self, state: MouseState, system: bytes) -> None:
+        # HUB Compx 3.2.37. Require an exact identity, not a USB fallback.
+        # Keep this separate from the polling/DPI writes and from Bitmouse.
+        state.wheel_guard_ms = None
+        state.dpi_toggle_enabled = None
+        if state.cid != 1 or state.mid not in (3, 37, 62):
+            return
+        if len(system) >= 8:
+            units = decode_pair(system[6], system[7])
+            if units is not None:
+                state.wheel_guard_ms = units * 10
+        if state.mid == 62 and len(system) >= 10:
+            mode = decode_pair(system[8], system[9])
+            if mode is not None:
+                state.dpi_toggle_enabled = bool(mode & 0x80)
+
     def _decode_system(self, system: bytes) -> tuple[int, int, int]:
         rate_code = system[0] if system else 0
         polling = protocol.POLLING_FROM_CODE.get(rate_code, self.state.polling_rate)
@@ -520,7 +536,7 @@ class Controller:
                 state.lod_mm = lod_mm(code)
 
         angle, angle_enabled = self._read_angle()
-        if angle is not None:
+        if angle is not None and self.model is not None and self.model.angle_supported:
             state.angle_degrees = angle
             state.angle_enabled = angle_enabled
             state.supports_angle = True
@@ -548,6 +564,7 @@ class Controller:
         except ProtocolError:
             state.profile = None
 
+        self._read_system_extras(state, system)
         state.buttons = self._read_buttons(self.model.bottom_button if self.model else True)
 
         receiver_info = self._read_receiver()
@@ -571,6 +588,7 @@ class Controller:
             usb_name=state.usb_name,
         )
         # Discovered rows take precedence over the conservative model table.
+        self.caps.angle = state.supports_angle
         self.caps.performance_mode = self.caps.performance_mode or state.supports_performance_mode
         self.caps.dpi_lighting = self.caps.dpi_lighting and state.supports_lighting
         self.caps.stage_colors = self.caps.stage_colors and state.supports_stage_colors
@@ -607,6 +625,7 @@ class Controller:
         system = self._read_optional(ADDR_SYSTEM, 10)
         if system is not None:
             polling, count, active = self._decode_system(system)
+            self._read_system_extras(state, system)
             state.polling_rate = polling
             if count != state.stage_count or active != state.active_stage:
                 try:
