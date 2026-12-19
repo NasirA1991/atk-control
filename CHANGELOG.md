@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.22 — 2026-12-20
+
+- Added verified support for the ATK A9 Ultra Max 2.0 Tri-Mode.
+- Marked the ATK A9 Plus 3.0 verified and added experimental support for another VXE R1 SE+ revision.
+- Fixed tray DPI targeting, stage-removal checks, hidden-mode reconnect backoff and autostart detection.
+- Hid unsupported lighting controls and hardened udev permission installation and the per-user desktop launcher.
+
 ## 0.9.21 — 2026-12-16
 
 - Enabled DPI controls for the ATK A9 Plus 3.0 and removed its unsupported 0 ms debounce option.
