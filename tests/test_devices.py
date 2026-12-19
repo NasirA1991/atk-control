@@ -229,6 +229,16 @@ class ModelTests(unittest.TestCase):
         )
 
 
+    def test_vxe_r1_se_plus_second_identity(self) -> None:
+        model = devices.model_for(2, 32, 0x373B, 0x1085, "CX Wireless mouse -1k dongle")
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "VXE R1 SE+")
+        self.assertEqual(model.sensor, "PAW3395SE")
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertTrue(model.button_remap)
+        self.assertFalse(model.read_only)
+
     def test_vxe_r1_se_plus_leaves_the_read_only_catalog(self) -> None:
         model = devices.model_for(2, 31, 0x373B, 0x1085, "CX Wireless mouse -1k dongle")
         self.assertIsNotNone(model)

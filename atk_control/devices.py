@@ -151,6 +151,11 @@ MODELS: tuple[Model, ...] = (
     # button records and a readable rotation row.  The 373b:1085 receiver is
     # shared with other VXE 1K mice, so the identity stays authoritative.
     Model(2, 31, "VXE R1 SE+", "VXE", "PAW3395SE", 1000, button_remap=True),
+    # A second VXE R1 SE+ identity (CID/MID 2,32) reported in issue #29 on the
+    # same 373b:1085 1K receiver, firmware 3.15.  Its complete register set
+    # matches the 2,31 surface; the single DPI stage decodes as 1300 under the
+    # PAW3395SE table.  Keep it experimental until its writes are tested.
+    Model(2, 32, "VXE R1 SE+", "VXE", "PAW3395SE", 1000, button_remap=True),
     # VXE R1 NK (NearLink, CID/MID 2,67) reported in issue #26: a separate
     # 0xFF02 revision behind the ATK NearLink Dongle (373b:10c9) and cable
     # (373b:10c7), not the 0xFF05 2,8 unit from issue #10.  The report reads

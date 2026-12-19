@@ -157,6 +157,13 @@ writable from 0.9.2; its owner confirmed polling and DPI writes, but the
 remaining controls have not been exercised, so it stays labelled experimental
 in the README.
 
+A second VXE R1 SE+ identity (CID/MID `2,32`, firmware `3.15`) was reported in
+issue #29 on the same `373b:1085` 1K receiver. Its readable registers show
+polling 1000 Hz, one 1300 DPI stage, lift-off `1`, debounce 8 ms, Motion Sync
+on, ripple and straight-line correction off, sleep 60 s, rotation off, the
+lighting/stage-colour rows and the six standard button records. The DPI record
+decodes under PAW3395SE, so it is added as experimental pending write tests.
+
 A second VXE R1 NK (NearLink, CID/MID `2,67`, firmware `1.27`) was reported in
 issue #26 behind the `0x10c9` ATK NearLink Dongle. This one answers `0xFF02`,
 not `0xFF05` like the `2,8` unit from issue #10. The report reads polling

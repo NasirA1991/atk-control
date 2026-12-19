@@ -49,7 +49,7 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | --- | --- | --- |
 | **ATK Dragonfly A9 Pro Max 2.0** | USB `373b:1264`, 8K dongle `373b:11dc` | Owner-tested; no rotation or stage count; no Bluetooth configuration |
 | **VXE R1 NK (NearLink, 2,8)** | 1K receiver `373b:1216`, cable `373b:124c` | Wired/1K only; no lighting or performance mode |
-| **VXE R1 SE+** | 1K receiver | Polling and DPI confirmed; other controls untested |
+| **VXE R1 SE+ (2,31, 2,32)** | 1K receiver | 2,31 polling and DPI confirmed; 2,32 report only; other controls untested |
 | **ATK F1 V3 Ultimate+** | 8K dongle | PAW3955; DPI writable; 8 kHz link |
 | **ATK A9 NB Ultra** | 8K dongle | PAW3950Ultra; DPI 400–3200; no performance mode |
 | MAD R, MAD R MAJOR, MAD R MAJOR+, VXE R1, R1 Pro Max, ATK X1 Pro Max, ATK A9 Plus NearLink, VXE R1 Ultra | varies | Same firmware family as a verified model; variant untested |

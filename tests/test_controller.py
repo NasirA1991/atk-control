@@ -1334,19 +1334,23 @@ class DpiWriteGateTests(unittest.TestCase):
 
 
 class _R1SEPlusIdentity(FakeTransport):
+    def __init__(self, mid: int = 31) -> None:
+        super().__init__()
+        self.mid = mid
+
     def read_identity(self):
-        return 2, 31
+        return 2, self.mid
 
 
 class R1SEPlusTests(unittest.TestCase):
-    def _controller(self):
+    def _controller(self, mid: int = 31):
         info = DeviceInfo(
             "/dev/hidraw-seplus", 0x373B, 0x1085,
             "CX Wireless mouse -1k dongle", "0110", "0315",
             True, b"", "v1", True,
         )
         session = controller.Controller(info)
-        session.transport = _R1SEPlusIdentity()
+        session.transport = _R1SEPlusIdentity(mid)
         return session
 
     def test_identity_is_writable(self) -> None:
@@ -1359,6 +1363,14 @@ class R1SEPlusTests(unittest.TestCase):
         self.assertTrue(state.supports_button_remap)
         self.assertTrue(state.supports_angle)
         self.assertTrue(state.supports_lighting)
+
+    def test_second_identity_is_writable(self) -> None:
+        state = self._controller(mid=32).read_full()
+        self.assertEqual(state.model_name, "VXE R1 SE+")
+        self.assertEqual((state.cid, state.mid), (2, 32))
+        self.assertEqual(state.sensor, "PAW3395SE")
+        self.assertFalse(state.read_only)
+        self.assertTrue(state.supports_button_remap)
 
     def test_polling_is_capped_by_the_one_kilohertz_receiver(self) -> None:
         session = self._controller()

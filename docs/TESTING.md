@@ -166,11 +166,12 @@ rejects, with the exact command and the error text.
   code `2`, not a confirmed mapping for the vendor's code `6`. The Performance
   page warns about the unmapped level; writing a verified value is allowed and
   verified by read-back.
-- **VXE R1 SE+** — added from a report in 0.9.2. Its owner confirmed polling
-  and DPI writes on 0.9.2; button remapping, lighting and the remaining
-  controls are still untested. Its 1K receiver caps polling at 1000 Hz and the
-  DPI table is the PAW3395SE one (100-18,000); DPI stages above that are rejected
-  before the write.
+- **VXE R1 SE+** — 2,31 was added from a report in 0.9.2. Its owner confirmed
+  polling and DPI writes on 0.9.2; button remapping, lighting and the remaining
+  controls are still untested. 2,32 was added from the issue #29 report with
+  the same register surface and has not been write-tested. Its 1K receiver caps
+  polling at 1000 Hz and the DPI table is the PAW3395SE one (100-18,000); DPI
+  stages above that are rejected before the write.
 - **VXE R1 SE+ (HyperCore 26K)** — verified from issue #21 after its owner
   confirmed polling, DPI, profiles, buttons, sensor controls and battery reads,
   including settings surviving a power cycle. ATK HUB does not offer `0 ms`
