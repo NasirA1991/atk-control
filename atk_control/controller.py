@@ -694,7 +694,20 @@ class Controller:
         )
         self.state.active_stage = active
         self.state.dpi, self.state.dpi_y = self.state.stages[active]
-        return self.set_stage_dpi(active, x, y)
+        # After a button-driven stage change the firmware can need a moment
+        # before accepting a DPI write to the newly active stage.  Retry the
+        # verified write; never fall back to the cached stage.
+        last_error: ProtocolError | None = None
+        for attempt in range(3):
+            try:
+                return self.set_stage_dpi(active, x, y)
+            except ProtocolError as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(0.15)
+        if last_error is None:
+            raise ProtocolError("The mouse did not retain the DPI settings")
+        raise last_error
 
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
         self._require_dpi_writable()
@@ -1509,7 +1522,20 @@ class V2Controller:
         )
         self.state.active_stage = active
         self.state.dpi, self.state.dpi_y = self.state.stages[active]
-        return self.set_stage_dpi(active, x, y)
+        # After a button-driven stage change the firmware can need a moment
+        # before accepting a DPI write to the newly active stage.  Retry the
+        # verified write; never fall back to the cached stage.
+        last_error: ProtocolError | None = None
+        for attempt in range(3):
+            try:
+                return self.set_stage_dpi(active, x, y)
+            except ProtocolError as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(0.15)
+        if last_error is None:
+            raise ProtocolError("The mouse did not retain the DPI settings")
+        raise last_error
 
     def _reload_dpi(self) -> None:
         self._apply_dpi(self.state, self.transport.read_dpi())

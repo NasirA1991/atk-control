@@ -167,6 +167,21 @@ class _LaggingActiveAfterStageRemoval(FakeTransport):
         return bytes(data)
 
 
+class _FirstDPIWriteIgnored(FakeTransport):
+    """Drop the first write to one stage, modeling a firmware settle window."""
+
+    def __init__(self, address: int) -> None:
+        super().__init__()
+        self.address = address
+        self.ignore = True
+
+    def write_eeprom(self, addr: int, data: bytes) -> None:
+        if self.ignore and addr == self.address:
+            self.ignore = False
+            return
+        super().write_eeprom(addr, data)
+
+
 class ControllerTests(unittest.TestCase):
     def setUp(self) -> None:
         info = DeviceInfo(
@@ -385,6 +400,12 @@ class ControllerTests(unittest.TestCase):
             protocol.ProtocolError, "active DPI stage"
         ):
             self.ctl.remove_last_stage()
+
+    def test_active_stage_dpi_retries_a_settling_write(self) -> None:
+        fake = _FirstDPIWriteIgnored(controller.ADDR_DPI_BASE + 2 * 4)
+        self.ctl.transport = fake
+        self.ctl.read_full()
+        self.assertEqual(self.ctl.set_active_stage_dpi(1000, 1000), (1000, 1000))
 
     def test_active_stage_dpi_reads_the_current_hardware_stage(self) -> None:
         self.assertEqual(self.ctl.state.active_stage, 2)
@@ -671,6 +692,20 @@ class _LaggingActiveTransport(_FakeV2Transport):
         return bytes(raw)
 
 
+class _FirstV2DPIWriteIgnored(_FakeV2Transport):
+    """Ignore the first DPI write, as after a stage-change settle window."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ignore = True
+
+    def set_dpi(self, stage, x, y, color, active):
+        if self.ignore:
+            self.ignore = False
+            return
+        super().set_dpi(stage, x, y, color, active)
+
+
 class V2ControllerTests(unittest.TestCase):
     def _controller(self):
         info = DeviceInfo(
@@ -715,6 +750,12 @@ class V2ControllerTests(unittest.TestCase):
         self.assertEqual(state.battery, 55)
         self.assertFalse(state.charging)
         self.assertEqual(state.polling_rate, 8000)
+
+    def test_active_stage_dpi_retries_a_settling_write(self) -> None:
+        session = self._controller()
+        session.transport = _FirstV2DPIWriteIgnored()
+        session.read_full()
+        self.assertEqual(session.set_active_stage_dpi(2000, 2000), (2000, 2000))
 
     def test_active_stage_dpi_reads_the_current_hardware_stage(self) -> None:
         session = self._controller()
