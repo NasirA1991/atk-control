@@ -187,9 +187,10 @@ README only shows the current support level.
   performance mode. ATK HUB's 0xFF05 model table lists `2,34` as an ATK A9 Plus
   3.0 NK with a PAW3950Ultra, so DPI stage values are writable; stage colours
   remain read-only. The owner of the issue #17 unit confirmed polling, lift-off,
-  debounce, Motion Sync, ripple, sleep, profiles and buttons on 2026-12-12.
-  ATK HUB does not offer a `0 ms` debounce choice on this revision, so the app
-  omits it.
+  debounce, Motion Sync, ripple, sleep, profiles and buttons on 2026-12-12, and
+  DPI 1600 on stage 2 surviving a power cycle and both cable and receiver links
+  on 2026-12-19. ATK HUB offers debounce `1`, `2`, `4`, `8`, `15` and `20` ms
+  on this revision, with no `0 ms` choice, so the app matches that list.
 - **ATK F1 V3 Ultimate+** (CID/MID `1,62`, firmware `1.21`, `0xFF02`, 8K dongle
   `373b:1278`). The report shows polling 8000 Hz, five stages
   (400/800/1600/3200/3200, active stage 2), lift-off 2.0 mm, debounce 4 ms,

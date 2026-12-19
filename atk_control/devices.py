@@ -288,8 +288,8 @@ V2_MODELS: tuple[Model, ...] = (
     # The 0xFF05 model table in ATK HUB lists CID/MID 2,34 as "ATK A9 Plus
     # 3.0 NK" with a PAW3950Ultra; atk-hub-linux agrees.  The 0xFF04 table
     # reuses 2,34 for the VXE R1 Pro Max, so the transport and receiver
-    # identity must not be mixed.  The owner-visible controls are the same
-    # 0xFF05 surface as before; the sensor only unlocks DPI writes.
+    # identity must not be mixed.  The owner confirmed DPI 1600 on stage 2
+    # and persistence across a power cycle and both links on 2026-12-19.
     Model(2, 34, "ATK A9 Plus 3.0", "ATK", "PAW3950Ultra", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=True,
@@ -297,10 +297,13 @@ V2_MODELS: tuple[Model, ...] = (
           debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x1216),),
           normalizes_default_buttons=True,
+          support=SUPPORT_VERIFIED,
           evidence="Issue #17 report, firmware 1.0.20, 1K receiver "
                    "373b:1216; owner confirmed polling, lift-off, debounce, "
                    "Motion Sync, ripple, sleep, profiles and buttons, "
-                   "2026-12-12."),
+                   "2026-12-12; DPI 1600 on stage 2 survived off/on and both "
+                   "cable and receiver, 2026-12-19. ATK HUB offers debounce "
+                   "1/2/4/8/15/20, with no 0 ms option."),
     # VXE R1 SE+ (HyperCore 26K), CID/MID 2,22, firmware 1.0.20.  This newer
     # 0xFF05 revision reports four stages (400/800/1600/2400), polling 1000 Hz,
     # debounce 4 ms, Motion Sync on, ripple off, sleep 30 s, performance mode

@@ -1032,7 +1032,7 @@ class A9Plus3ControllerTests(unittest.TestCase):
         state = self._controller().read_full()
         self.assertEqual(state.model_name, "ATK A9 Plus 3.0")
         self.assertEqual(state.sensor, "PAW3950Ultra")
-        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
         self.assertFalse(state.read_only)
         self.assertFalse(state.telemetry_only)
         self.assertTrue(state.dpi_writable)

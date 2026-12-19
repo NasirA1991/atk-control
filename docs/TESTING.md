@@ -86,9 +86,10 @@ and lighting/stage colours but no angle snapping. Check the identity in
 
 The ATK A9 Plus 3.0 now identifies its sensor as a PAW3950Ultra from ATK HUB's
 0xFF05 model table, so DPI stage values are writable. Its owner confirmed
-polling, lift-off, debounce, Motion Sync, ripple, sleep, profiles and buttons;
-DPI writes are still waiting for owner confirmation. ATK HUB does not offer a
-`0 ms` debounce choice on this revision, so the app omits it. The ATK F1 V3
+polling, lift-off, debounce, Motion Sync, ripple, sleep, profiles and buttons,
+then DPI 1600 on stage 2 surviving a power cycle and both links. ATK HUB offers
+debounce `1`, `2`, `4`, `8`, `15` and `20` ms on this revision, with no `0 ms`
+choice, so the app matches that list. The ATK F1 V3
 Ultimate+ identifies its PAW3955 sensor, so DPI and stage colours are writable
 there; its write checks are still pending.
 
