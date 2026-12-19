@@ -1130,6 +1130,7 @@ def _guard_read_only(method):
 _WRITE_METHODS = (
     "set_polling",
     "set_active_stage",
+    "set_active_stage_dpi",
     "set_stage_dpi",
     "set_stage_color",
     "set_lift_off_code",
@@ -1537,6 +1538,7 @@ class V2Controller:
 
     def set_active_stage_dpi(self, x: int, y: int | None = None) -> tuple[int, int]:
         """Set the resolution of whichever stage the mouse reports active now."""
+        self._require(not self.read_only, "DPI stages are read-only on this mouse")
         active_raw = self.transport.read_memory(1, 1)
         if not active_raw:
             raise ProtocolError("The mouse did not report its active DPI stage")

@@ -43,10 +43,11 @@ class AtkApplication(Adw.Application):
         self._activated_once = False
         self._latest_state: MouseState | None = None
         self._latest_link: tuple[bool, str | None] = (False, None)
-        self._low_battery_notified = False
+        self._low_battery_notified: set[str] = set()
         self._tray_fallback_shown = False
         self._last_error_notification = 0.0
         self._permission_prompted = False
+        self._preferences_cache: tuple[tuple[int, int, int] | None, dict] | None = None
         GLib.set_application_name(config.APP_NAME)
         GLib.set_prgname("atk-control")
         self.connect("startup", self._on_startup)
@@ -192,23 +193,50 @@ class AtkApplication(Adw.Application):
 
     # -- thread dispatch ---------------------------------------------------
     def _state_from_thread(self, state, changed) -> None:
-        GLib.idle_add(self._apply_state, state, changed)
+        generation = getattr(self.worker, "generation", None)
+        GLib.idle_add(self._apply_state, state, changed, generation)
 
     def _link_from_thread(self, connected: bool, error: str | None) -> None:
-        GLib.idle_add(self._apply_link, connected, error)
+        generation = getattr(self.worker, "generation", None)
+        GLib.idle_add(self._apply_link, connected, error, generation)
 
     def _caps(self):
         """The worker's capability snapshot, never a local rebuild."""
         return self.worker.capabilities if self.worker is not None else None
 
+    def _preferences(self) -> dict:
+        """Cache parsed preferences until the config file changes."""
+        cache = getattr(self, "_preferences_cache", None)
+        try:
+            info = config.config_path().stat()
+            stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = None
+        if cache is None or cache[0] != stamp:
+            cache = (stamp, config.load())
+            self._preferences_cache = cache
+        return cache[1]
+
     def _toast_from_thread(self, message: str) -> None:
         GLib.idle_add(self._apply_toast, message)
 
-    def _apply_state(self, state, changed) -> bool:
+    @staticmethod
+    def _battery_device_key(state: MouseState) -> str:
+        if state.cid is not None and state.mid is not None:
+            return f"{state.cid}:{state.mid}"
+        return (
+            f"{state.vendor_id:04x}:{state.product_id:04x}:"
+            f"{state.usb_name or state.model_name}"
+        )
+
+    def _apply_state(self, state, changed, generation: int | None = None) -> bool:
         # Ignore a state update that was queued before a disconnect; the link
         # callback is authoritative and must not be overwritten by an older
         # snapshot.
         if self.worker is not None and not self.worker.connected:
+            return False
+        current = getattr(self.worker, "generation", None)
+        if generation is not None and current is not None and generation != current:
             return False
         self._latest_state = state
         self._latest_link = (True, None)
@@ -219,25 +247,36 @@ class AtkApplication(Adw.Application):
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
             self.tray.update(state, True, caps=caps)
-        preferences = config.load()
+        preferences = self._preferences()
         threshold = int(preferences.get("low_battery_threshold", 15))
+        device_key = self._battery_device_key(state)
         if (
             state.battery is not None
             and state.battery <= threshold
             and not state.charging
-            and not self._low_battery_notified
+            and device_key not in self._low_battery_notified
             and preferences.get("low_battery_notifications", True)
         ):
-            self._low_battery_notified = True
+            self._low_battery_notified.add(device_key)
             note = Gio.Notification.new(f"{state.connected_name} battery low")
             note.set_body(f"{state.battery}% remaining — time to charge.")
             note.set_icon(Gio.ThemedIcon.new("battery-low-symbolic"))
             self.send_notification("low-battery", note)
-        elif state.battery is None or state.battery > threshold + 5 or state.charging:
-            self._low_battery_notified = False
+        elif state.battery is not None and (
+            state.battery > threshold + 5 or state.charging
+        ):
+            self._low_battery_notified.discard(device_key)
         return False
 
-    def _apply_link(self, connected: bool, error: str | None) -> bool:
+    def _apply_link(
+        self,
+        connected: bool,
+        error: str | None,
+        generation: int | None = None,
+    ) -> bool:
+        current = getattr(self.worker, "generation", None)
+        if generation is not None and current is not None and generation != current:
+            return False
         self._latest_link = (connected, error)
         if connected:
             self._latest_state = self.worker.state if self.worker else None

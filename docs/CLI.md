@@ -186,7 +186,9 @@ writable by ATK Control, so `sensor-mode` accepts only 0–2.
 
 `lod` accepts a distance in millimetres or `low`, `medium`, `high`. The app
 maps those names to the values the firmware exposes; 0.7 mm is available only
-on supported PAW3950/PAW3950DM sensors. `angle` is available only where the
+on supported PAW3950/PAW3950DM sensors. Numeric values within the exposed
+range snap to the nearest available choice; values outside it and non-finite
+values are rejected. `angle` is available only where the
 model exposes rotation; `--off` disables it.
 
 `add-stage` and `remove-stage` add or remove the last DPI stage on v1 models.

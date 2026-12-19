@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import platform
+import stat
+import tempfile
 from pathlib import Path
 
 from . import config
@@ -323,23 +326,97 @@ def discovery_filename() -> str:
 
 
 def write_discovery_report(path: str | Path, reason: str | None = None,
-                           interfaces=None) -> Path:
+                           interfaces=None, *, unique: bool = False) -> Path:
     target = Path(path).expanduser()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        discovery_report_text(reason=reason, interfaces=interfaces),
-        encoding="utf-8",
-    )
-    return target
+    text = discovery_report_text(reason=reason, interfaces=interfaces)
+    return _write_export(target, text, unique=unique)
 
 
 def write_report(path: str | Path, state: MouseState,
                  device_path: str | None = None, caps=None,
-                 raw_registers: dict[int, bytes | None] | None = None) -> Path:
+                 raw_registers: dict[int, bytes | None] | None = None,
+                 *, unique: bool = False) -> Path:
     target = Path(path).expanduser()
+    text = report_text(state, device_path, caps, raw_registers)
+    return _write_export(target, text, unique=unique)
+
+
+def _write_export(target: Path, text: str, *, unique: bool) -> Path:
+    """Write a report without exposing a partially written destination.
+
+    Automatic names are reserved with an exclusive hard link and retried with
+    a numeric suffix.  Explicit destinations replace the file atomically.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        report_text(state, device_path, caps, raw_registers),
-        encoding="utf-8",
+    if unique:
+        temporary = _write_temporary(target, text, 0o600)
+        try:
+            candidate = target
+            suffix = 2
+            while True:
+                try:
+                    os.link(temporary, candidate)
+                    _fsync_directory(target.parent)
+                    return candidate
+                except FileExistsError:
+                    candidate = target.with_name(
+                        f"{target.stem}-{suffix}{target.suffix}"
+                    )
+                    suffix += 1
+        finally:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+    mode = 0o600
+    try:
+        info = target.stat()
+        if stat.S_ISREG(info.st_mode):
+            mode = stat.S_IMODE(info.st_mode)
+    except OSError:
+        pass
+    temporary = _write_temporary(target, text, mode)
+    try:
+        os.replace(temporary, target)
+        _fsync_directory(target.parent)
+        return target
+    finally:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+
+
+def _write_temporary(target: Path, text: str, mode: int) -> str:
+    fd, temporary = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=target.parent,
     )
-    return target
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        if fd != -1:
+            os.close(fd)
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return temporary
+
+
+def _fsync_directory(path: Path) -> None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass

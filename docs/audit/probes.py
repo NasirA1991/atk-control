@@ -27,8 +27,8 @@ with TemporaryDirectory() as directory:
 
     report = root / diagnostics.default_filename()
     report.write_text("previous")
-    diagnostics.write_report(report, MouseState())
-    print("previous report retained", report.read_text() == "previous")
+    saved = diagnostics.write_report(report, MouseState(), unique=True)
+    print("previous report retained", report.read_text() == "previous", saved.name)
     with patch.object(cli, "discover", return_value=[]), patch.object(
         cli, "discover_all", return_value=[]
     ):
@@ -60,4 +60,4 @@ worker.submit("polling", 500)
 worker._apply_pending()
 worker.save_support_report("first.md")
 worker.save_support_report("second.md", True)
-print("report slot", worker._report_path, worker._report_include_raw, worker._wake.is_set())
+print("report queue", worker._report_requests, worker._wake.is_set())

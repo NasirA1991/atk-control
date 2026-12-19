@@ -63,6 +63,9 @@ bash get.sh
 It refuses to run as root, verifies every download against `SHA256SUMS` and
 confirms the plan before changing anything. Options: `--user`, `--method
 aur|flatpak|tarball`, `--version X.Y.Z`, `--yes`, `--dry-run` and `--uninstall`.
+The AUR package tracks the current release; `get.sh` checks the installed
+package version before recording `--version`, and asks you to use another
+method for an exact older release.
 On a non-Arch system without Flatpak, pass `--method tarball`. Read the script
 before running it, and never pipe it from `curl` into `sudo`.
 

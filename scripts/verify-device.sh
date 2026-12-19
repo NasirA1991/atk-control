@@ -175,8 +175,13 @@ else
 fi
 
 section "Battery (read-only)"
-BATTERY_OUTPUT="$("${CLI[@]}" "${DEVICE_ARGS[@]}" battery 2>&1)" || true
-printf '%s\n' "$BATTERY_OUTPUT"
+if BATTERY_OUTPUT="$("${CLI[@]}" "${DEVICE_ARGS[@]}" battery 2>&1)"; then
+    printf '%s\n' "$BATTERY_OUTPUT"
+else
+    printf '%s\n' "$BATTERY_OUTPUT"
+    FAILURES=$((FAILURES + 1))
+    note "battery query failed; check the battery command independently."
+fi
 
 REPORT_PATH=""
 if [ "$WRITE_REPORT" -eq 1 ]; then

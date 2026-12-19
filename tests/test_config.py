@@ -60,6 +60,28 @@ class ConfigTests(unittest.TestCase):
         self.write({"low_battery_threshold": 25})
         self.assertEqual(config.load()["low_battery_threshold"], 25)
 
+    def test_huge_integers_are_ignored_without_losing_other_preferences(self) -> None:
+        huge = int("9" * 400)
+        for key in (
+            "low_battery_threshold",
+            "live_refresh_seconds",
+            "full_refresh_seconds",
+        ):
+            for value in (huge, -huge):
+                payload = {
+                    key: value,
+                    "start_hidden": True,
+                    "tray_icon_style": "ring",
+                }
+                self.write(payload)
+                data = config.load()
+                self.assertEqual(
+                    data[key], config.DEFAULTS[key], f"{key} with {value!r}"
+                )
+                self.assertTrue(data["start_hidden"])
+                self.assertEqual(data["tray_icon_style"], "ring")
+                self.assertEqual(data["low_battery_threshold"], 15)
+
     def test_atomic_save_uses_safe_permissions(self) -> None:
         self.assertTrue(config.save({"tray_icon_style": "hex", "live_refresh_seconds": 4}))
         mode = config.config_path().stat().st_mode & 0o777

@@ -6,6 +6,7 @@ import argparse
 import dataclasses
 import json
 import logging
+import math
 import sys
 import time
 from datetime import datetime
@@ -68,12 +69,13 @@ def _open(path: str | None = None, debug: bool = False) -> Controller | V2Contro
         if not candidates:
             raise ProtocolError(f"{path} is not an ATK/VXE configuration interface")
     errors: list[str] = []
+    denied: list[str] = []
     for info in candidates:
         controller = controller_for(info, debug=debug)
         try:
             controller.open()
         except PermissionDenied as exc:
-            errors.append(str(exc))
+            denied.append(str(exc))
             continue
         except (ProtocolError, OSError) as exc:
             receiver = devices.receiver_for(info.product_id, info.product_name)
@@ -91,6 +93,8 @@ def _open(path: str | None = None, debug: bool = False) -> Controller | V2Contro
                 errors.append(f"{info.product_name}: {exc}")
             continue
         return _PersistingController(controller)  # type: ignore[return-value]
+    if denied:
+        raise PermissionDenied(denied[0])
     if errors:
         raise ProtocolError(errors[0])
     raise DeviceNotFound(
@@ -125,12 +129,23 @@ def _print_scan(all_devices: bool = False) -> int:
 def _write_discovery(args, reason: str) -> int:
     interfaces = discover_all()
     text = diagnostics.discovery_report_text(reason=reason, interfaces=interfaces)
-    if args.command == "support" and not args.output:
+    automatic = args.command == "support" and not args.output
+    if automatic:
         args.output = diagnostics.discovery_filename()
     if args.output:
-        path = diagnostics.write_discovery_report(
-            args.output, reason=reason, interfaces=interfaces
-        )
+        try:
+            path = diagnostics.write_discovery_report(
+                args.output,
+                reason=reason,
+                interfaces=interfaces,
+                unique=automatic,
+            )
+        except OSError as exc:
+            print(
+                f"atkctl: could not write discovery report to {args.output}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
         print(f"Discovery report saved to {path}")
         print("Attach it to the device-support issue so maintainers can identify the protocol.")
     else:
@@ -453,24 +468,54 @@ def main(argv: list[str] | None = None) -> int:
             text = diagnostics.report_text(
                 state, controller.path, controller.caps, raw_registers=raw
             )
-            if args.command == "support" and not args.output:
+            automatic = args.command == "support" and not args.output
+            if automatic:
                 args.output = diagnostics.default_filename()
             if args.output:
-                path = diagnostics.write_report(
-                    args.output, state, controller.path, controller.caps,
-                    raw_registers=raw,
-                )
-                print(f"Support report saved to {path}")
+                try:
+                    path = diagnostics.write_report(
+                        args.output,
+                        state,
+                        controller.path,
+                        controller.caps,
+                        raw_registers=raw,
+                        unique=automatic,
+                    )
+                except OSError as exc:
+                    print(
+                        f"atkctl: could not write support report to {args.output}: {exc}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                privacy = "raw registers included" if raw is not None else "sanitized"
+                print(f"Support report saved to {path} ({privacy})")
                 print(f"Attach it to: {config.SUPPORT_URL}")
             else:
                 print(text)
                 print(f"\nSupport request: {config.SUPPORT_URL}")
             return 0
         if controller.state.read_only and args.command not in read_only_commands:
+            state = controller.state
+            if state.telemetry_only:
+                reason = "Battery-only support; settings are not available yet."
+                action = "Run `atkctl report` and open a device support issue."
+            elif state.support == "recognised" or state.experimental:
+                reason = (
+                    "This model is recognized, but its settings are not verified "
+                    "yet; settings are read-only."
+                )
+                action = (
+                    "Run `atkctl report` and open a device support issue if you "
+                    "can help test it."
+                )
+            else:
+                reason = (
+                    "This model is not in the supported model database yet; "
+                    "settings are read-only."
+                )
+                action = "Run `atkctl report` and open a device support issue."
             print(
-                "atkctl: this mouse is recognized but not in the supported model "
-                "database yet; settings are read-only. Run `atkctl report` and "
-                "open a device support issue.",
+                f"atkctl: {reason} {action}",
                 file=sys.stderr,
             )
             return 4
@@ -562,6 +607,14 @@ def _set_lod(controller: Controller | V2Controller, value: str) -> int:
             mm = float(text)
         except ValueError:
             raise ProtocolError("lift-off must be a distance in millimetres, for example 1 or 2") from None
+    if not math.isfinite(mm):
+        raise ProtocolError("lift-off must be a finite distance in millimetres")
+    low = min(choice for _code, choice in choices)
+    high = max(choice for _code, choice in choices)
+    if mm < low or mm > high:
+        raise ProtocolError(
+            f"lift-off must be between {low:g} and {high:g} mm"
+        )
     code, actual = min(choices, key=lambda item: abs(item[1] - mm))
     controller.set_lift_off_code(code)
     return _set_and_print("Lift-off", f"{actual:g} mm")

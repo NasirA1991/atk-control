@@ -141,6 +141,102 @@ class PackageOwnershipGuardTests(unittest.TestCase):
                 self.assertIn("--force", result.stderr)
 
 
+class VerifyDeviceScriptTests(unittest.TestCase):
+    def _run_with_battery_status(self, battery_exit: int):
+        with tempfile.TemporaryDirectory() as temp:
+            stub = Path(temp) / "atkctl"
+            stub.write_text(
+                "#!/bin/sh\n"
+                'case "${1:-}" in\n'
+                '  scan) echo "/dev/null  373b:1040  receiver  Compx MAD 8K DONGLE  [read/write]  supported" ;;\n'
+                '  status) echo "Mouse      : ATK MAD R +"; echo "Battery    : 100%" ;;\n'
+                '  caps) echo "Model: MAD R +" ;;\n'
+                f'  battery) echo "Battery: 100%"; exit {battery_exit} ;;\n'
+                "  *) exit 1 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            env = os.environ.copy()
+            env["ATKCTL"] = str(stub)
+            return subprocess.run(
+                ["/bin/bash", str(ROOT / "scripts" / "verify-device.sh"), "--no-report"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_battery_failure_marks_the_summary_as_failed(self) -> None:
+        result = self._run_with_battery_status(1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("battery query failed", result.stdout)
+        self.assertIn("result: attention needed", result.stdout)
+        self.assertNotIn("result: OK", result.stdout)
+
+    def test_successful_battery_query_allows_a_clean_summary(self) -> None:
+        result = self._run_with_battery_status(0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("result: OK", result.stdout)
+
+
+class GetShAurVersionTests(unittest.TestCase):
+    def _run_aur(self, installed_version: str, requested: str):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            os_release = base / "os-release"
+            os_release.write_text("ID=arch\nID_LIKE=arch\n", encoding="utf-8")
+            stub_bin = base / "bin"
+            stub_bin.mkdir()
+            paru = stub_bin / "paru"
+            paru.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            pacman = stub_bin / "pacman"
+            pacman.write_text(
+                "#!/bin/sh\n"
+                'if [ "${1:-}" = "-Q" ] && [ "${2:-}" = "atk-control" ]; then\n'
+                f'  echo "atk-control {installed_version}-1"\n'
+                "  exit 0\n"
+                "fi\n"
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            paru.chmod(0o755)
+            pacman.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(base / "home")
+            env["XDG_STATE_HOME"] = str(base / "state")
+            env["GET_SH_OS_RELEASE"] = str(os_release)
+            env["PATH"] = f"{stub_bin}{os.pathsep}{env['PATH']}"
+            result = subprocess.run(
+                [
+                    "/bin/bash", str(ROOT / "get.sh"),
+                    "--version", requested, "--method", "aur", "--yes",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            state = base / "state" / "atk-control" / "get-sh.state"
+            state_text = state.read_text(encoding="utf-8") if state.exists() else None
+            return result, state_text
+
+    def test_installed_aur_version_is_checked_before_state_is_recorded(self) -> None:
+        result, state_text = self._run_aur("0.9.21", "0.9.22")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AUR package installed 0.9.21", result.stderr)
+        self.assertIn("0.9.22 was requested", result.stderr)
+        self.assertIsNone(state_text)
+
+    def test_matching_aur_version_is_recorded(self) -> None:
+        result, state_text = self._run_aur("0.9.22", "0.9.22")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNotNone(state_text)
+        self.assertIn("VERSION=0.9.22", state_text)
+
+
 class GetShReleaseTests(unittest.TestCase):
     """get.sh must install the latest published release, not a future one."""
 

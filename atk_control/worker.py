@@ -7,7 +7,7 @@ import logging
 import os
 import threading
 import time
-from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -27,6 +27,47 @@ LinkCallback = Callable[[bool, str | None], None]
 ToastCallback = Callable[[str], None]
 
 logger = logging.getLogger(__name__)
+
+_BARRIER_METHODS = frozenset({"profile", "buttons_reset", "add_stage", "remove_stage"})
+_ORDER_BARRIER_METHODS = frozenset({"buttons_reset", "add_stage", "remove_stage"})
+_METHOD_LABELS = {
+    "active_stage": "active DPI stage",
+    "add_stage": "DPI stages",
+    "angle": "sensor rotation",
+    "button": "button mapping",
+    "buttons_reset": "button reset",
+    "debounce": "debounce",
+    "led": "lighting",
+    "lift_off": "lift-off distance",
+    "motion_sync": "Motion Sync",
+    "polling": "polling rate",
+    "profile": "profile",
+    "remove_stage": "DPI stages",
+    "ripple": "ripple control",
+    "sensor_mode": "sensor mode",
+    "sleep": "sleep timer",
+    "stage_color": "stage colour",
+    "stage_dpi": "DPI stage",
+    "stage_dpi_active": "active DPI stage",
+    "straight_line": "straight-line correction",
+}
+
+
+@dataclass(frozen=True)
+class RequestGuard:
+    """Identity of the device/profile/layout a delayed request targets."""
+
+    generation: int
+    profile: int | None
+    stage_count: int | None
+
+
+@dataclass
+class _PendingOperation:
+    method: str
+    args: tuple
+    key: str
+    guard: RequestGuard | None = None
 
 
 def _prioritise_candidates(candidates, preferred: str | None):
@@ -62,14 +103,18 @@ class DeviceWorker:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._lock = threading.Lock()
-        self._pending: OrderedDict[str, tuple] = OrderedDict()
+        self._pending: list[_PendingOperation] = []
+        self._generation = 0
         self._force_full = False
+        self._force_live = False
+        self._refresh_id = 0
+        self._refresh_failures = 0
+        self._refresh_retry_at = 0.0
         self._retry_now = False
         self._rescan_devices = False
         self._preferred_path: str | None = None
         self._available: list[DeviceInfo] = []
-        self._report_path: str | None = None
-        self._report_include_raw = False
+        self._report_requests: list[tuple[str, bool]] = []
         self._state = MouseState()
         self._caps = devices.default_capabilities()
         self._controller: Controller | V2Controller | None = None
@@ -97,6 +142,8 @@ class DeviceWorker:
     def stop(self, timeout: float = 2.5) -> None:
         self._stop.set()
         self._wake.set()
+        with self._lock:
+            self._report_requests.clear()
         thread = self._thread
         if thread and thread.is_alive():
             thread.join(timeout)
@@ -147,14 +194,49 @@ class DeviceWorker:
             if caps is not None:
                 self._caps = caps
 
-    def submit(self, method: str, *args, key: str | None = None) -> None:
-        """Queue one verified device operation. Last value for a key wins."""
+    def submit(
+        self,
+        method: str,
+        *args,
+        key: str | None = None,
+        guard: RequestGuard | None = None,
+    ) -> None:
+        """Queue one verified device operation.
+
+        Absolute settings coalesce only with the same key/target inside the
+        current profile segment.  Profile switches, button resets and stage
+        layout changes are ordering barriers and are never coalesced.
+        """
+        operation = _PendingOperation(method, args, key or method, guard)
         with self._lock:
-            self._pending[key or method] = (method, args)
+            if method not in _BARRIER_METHODS:
+                coalesced = False
+                for index in range(len(self._pending) - 1, -1, -1):
+                    existing = self._pending[index]
+                    if existing.method in _BARRIER_METHODS:
+                        break
+                    if (
+                        existing.key == operation.key
+                        and existing.guard == operation.guard
+                    ):
+                        self._pending[index] = operation
+                        coalesced = True
+                        break
+                if not coalesced:
+                    self._pending.append(operation)
+            else:
+                self._pending.append(operation)
+        self._wake.set()
 
     def refresh(self, full: bool = True) -> None:
         with self._lock:
-            self._force_full = True
+            if full:
+                self._force_full = True
+            else:
+                self._force_live = True
+            self._refresh_id += 1
+            self._refresh_failures = 0
+            self._refresh_retry_at = 0.0
             self._rescan_devices = True
         self._wake.set()
 
@@ -165,6 +247,9 @@ class DeviceWorker:
             self._foreground = bool(foreground)
             if changed and foreground:
                 self._force_full = True
+                self._refresh_id += 1
+                self._refresh_failures = 0
+                self._refresh_retry_at = 0.0
         if changed and foreground:
             # A reconnect may be sleeping on the hidden-mode backoff.  Opening
             # the window should retry immediately.
@@ -175,6 +260,9 @@ class DeviceWorker:
             self.live_seconds = max(1.0, live)
             self.full_seconds = max(10.0, full)
             self._force_full = True
+            self._refresh_id += 1
+            self._refresh_failures = 0
+            self._refresh_retry_at = 0.0
         self._wake.set()
 
     def _intervals(self) -> tuple[float, float]:
@@ -210,11 +298,17 @@ class DeviceWorker:
             self._retry_now = True
         self._wake.set()
 
+    @property
+    def generation(self) -> int:
+        """Identify the current device session; reused paths get a new value."""
+        with self._lock:
+            return self._generation
+
     def save_support_report(self, path: str, include_raw: bool = False) -> None:
         """Queue a read-only support report on the worker thread."""
         with self._lock:
-            self._report_path = path
-            self._report_include_raw = bool(include_raw)
+            self._report_requests.append((path, bool(include_raw)))
+        self._wake.set()
 
     # -- callbacks --------------------------------------------------------
     def _emit_state(self, state: MouseState, changed: set[str] | None = None) -> None:
@@ -291,6 +385,8 @@ class DeviceWorker:
                     errors.append(f"{info.product_name}: {exc}")
                 continue
             self._controller = controller
+            with self._lock:
+                self._generation += 1
             self._query_misses = 0
             self._online_misses = 0
             self._last_online_ping = time.monotonic()
@@ -334,6 +430,7 @@ class DeviceWorker:
         with self._lock:
             self._state = MouseState()
             self._pending.clear()
+            self._generation += 1
         self._query_misses = 0
         self._online_misses = 0
         self._emit_link(False, reason)
@@ -366,69 +463,236 @@ class DeviceWorker:
                 self._emit_state(controller.state, set())
             return
         with self._lock:
-            pending = list(self._pending.values())
+            pending = list(self._pending)
             self._pending.clear()
+        if not pending:
+            return
         wrote = False
-        for method, args in pending:
-            operation = OPERATIONS.get(method)
-            if operation is None:
+        index = 0
+        while index < len(pending):
+            queued = pending[index]
+            index += 1
+            if queued.guard is not None and not self._guard_matches(queued.guard):
+                self._toast(
+                    "Discarded a stale edit after the device, profile or "
+                    "stage layout changed."
+                )
                 continue
-            try:
-                operation(controller, *args)
-                if method != "profile":
-                    wrote = True
-                # A profile switch changes the whole stored configuration.
-                full_refresh = method in ("profile", "add_stage", "remove_stage")
-                state = controller.read_full() if full_refresh else controller.state
-                if full_refresh:
-                    self._last_full = time.monotonic()
-                self._store_state(state)
-                self._emit_state(state, set())
-            except PermissionDenied as exc:
-                self._permission_failed(controller, exc)
-                return
-            except (ProtocolError, ValueError) as exc:
-                # Re-read the confirmed state so a rejected write cannot leave
-                # the UI showing an optimistic value that the mouse rejected.
-                try:
-                    state = controller.read_full()
-                    self._store_state(state)
-                    self._emit_state(state, set())
-                except PermissionDenied as denied:
-                    self._permission_failed(controller, denied)
+            if queued.method == "profile":
+                if wrote:
+                    if not self._commit_segment(
+                        controller,
+                        [queued] + pending[index:],
+                        before_profile=True,
+                    ):
+                        return
+                    wrote = False
+                if not self._switch_profile(controller, queued, pending[index:]):
                     return
-                except Exception:
-                    logger.exception("failed to re-read state after a rejected write")
-                self._toast(str(exc))
-            except Exception as exc:  # keep the HID loop alive
-                logger.exception("setting operation failed")
-                self._toast(f"Could not apply setting: {exc}")
+                continue
+            status = self._apply_operation(controller, queued)
+            if status == "fatal":
+                return
+            if status == "ok":
+                if queued.method != "profile":
+                    wrote = True
+            elif queued.method in _ORDER_BARRIER_METHODS:
+                skipped = pending[index:]
+                if skipped:
+                    self._toast(self._skip_summary(skipped))
+                return
         if wrote:
-            try:
-                controller.commit_settings()
-                state = controller.read_full()
+            self._commit_segment(controller, [], before_profile=False)
+
+    def _guard_matches(self, guard: RequestGuard) -> bool:
+        with self._lock:
+            return (
+                guard.generation == self._generation
+                and guard.profile == self._state.profile
+                and guard.stage_count == self._state.stage_count
+            )
+
+    @staticmethod
+    def _skip_summary(operations: list[_PendingOperation]) -> str:
+        labels: list[str] = []
+        for operation in operations:
+            label = _METHOD_LABELS.get(
+                operation.method, operation.method.replace("_", " ")
+            )
+            if label not in labels:
+                labels.append(label)
+        if not labels:
+            return ""
+        shown = ", ".join(labels[:4])
+        if len(labels) > 4:
+            shown += f" and {len(labels) - 4} more"
+        return f"Skipped {len(operations)} queued change(s): {shown}."
+
+    def _recover_state(self, controller) -> bool:
+        try:
+            state = controller.read_full()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return False
+        except Exception:
+            logger.exception("failed to re-read state after a rejected write")
+            return False
+        self._last_full = time.monotonic()
+        self._store_state(state)
+        self._emit_state(state, set())
+        return True
+
+    def _apply_operation(self, controller, queued: _PendingOperation) -> str:
+        operation = OPERATIONS.get(queued.method)
+        if operation is None:
+            return "ok"
+        try:
+            operation(controller, *queued.args)
+            full_refresh = queued.method in ("add_stage", "remove_stage")
+            state = controller.read_full() if full_refresh else controller.state
+            if full_refresh:
                 self._last_full = time.monotonic()
-                self._store_state(state)
-                self._emit_state(state, set())
-            except PermissionDenied as exc:
-                self._permission_failed(controller, exc)
-            except (ProtocolError, ValueError) as exc:
-                self._toast(f"Setting applied but not saved to onboard memory: {exc}")
-            except Exception as exc:
-                logger.exception("settings commit failed")
-                self._toast(f"Setting applied but could not be saved: {exc}")
+            self._store_state(state)
+            self._emit_state(state, set())
+            return "ok"
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return "fatal"
+        except (ProtocolError, ValueError) as exc:
+            # Re-read the confirmed state so a rejected write cannot leave the
+            # UI showing an optimistic value that the mouse rejected.
+            self._recover_state(controller)
+            self._toast(str(exc))
+            return "failed" if controller is self._controller else "fatal"
+        except Exception as exc:  # keep the HID loop alive
+            logger.exception("setting operation failed")
+            self._toast(f"Could not apply setting: {exc}")
+            return "failed"
+
+    def _commit_segment(
+        self,
+        controller,
+        skipped: list[_PendingOperation],
+        *,
+        before_profile: bool,
+    ) -> bool:
+        try:
+            controller.commit_settings()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return False
+        except (ProtocolError, ValueError) as exc:
+            prefix = (
+                "Could not save queued changes before switching profile"
+                if before_profile
+                else "Setting applied but not saved to onboard memory"
+            )
+            message = f"{prefix}: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        except Exception as exc:
+            logger.exception("settings commit failed")
+            prefix = (
+                "Could not save queued changes before switching profile"
+                if before_profile
+                else "Setting applied but could not be saved"
+            )
+            message = f"{prefix}: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        try:
+            state = controller.read_full()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return False
+        except (ProtocolError, ValueError) as exc:
+            self._force_full = True
+            self._wake.set()
+            message = f"Could not verify settings: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        except Exception as exc:
+            logger.exception("settings verification failed")
+            self._force_full = True
+            self._wake.set()
+            message = f"Could not verify settings: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        self._last_full = time.monotonic()
+        self._store_state(state)
+        self._emit_state(state, set())
+        return True
+
+    def _switch_profile(
+        self,
+        controller,
+        queued: _PendingOperation,
+        skipped: list[_PendingOperation],
+    ) -> bool:
+        try:
+            OPERATIONS["profile"](controller, *queued.args)
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return False
+        except (ProtocolError, ValueError) as exc:
+            self._recover_state(controller)
+            message = f"Could not switch profile: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        except Exception as exc:
+            logger.exception("profile switch failed")
+            message = f"Could not switch profile: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        try:
+            state = controller.read_full()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return False
+        except (ProtocolError, ValueError) as exc:
+            self._force_full = True
+            self._wake.set()
+            message = f"Could not verify settings after switching profile: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        except Exception as exc:
+            logger.exception("profile verification failed")
+            self._force_full = True
+            self._wake.set()
+            message = f"Could not verify settings after switching profile: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._toast(message)
+            return False
+        self._last_full = time.monotonic()
+        self._store_state(state)
+        self._emit_state(state, set())
+        return True
 
     def _write_support_report(self, path: str, include_raw: bool = False) -> None:
         controller = self._controller
         target = Path(path).expanduser()
         if controller is None:
             try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(
-                    diagnostics.discovery_report_text(),
-                    encoding="utf-8",
+                saved = diagnostics.write_discovery_report(
+                    target,
+                    interfaces=None,
                 )
-                self._toast(f"Discovery report saved: {target.name}")
+                self._toast(f"Discovery report saved: {saved}")
             except OSError as exc:
                 self._toast(f"Could not write report: {exc}")
             except Exception as exc:
@@ -444,12 +708,15 @@ class DeviceWorker:
             except ProtocolError:
                 state = controller.state
             raw = controller.collect_raw_registers() if include_raw else None
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(
-                diagnostics.report_text(state, controller.path, controller.caps, raw),
-                encoding="utf-8",
+            saved = diagnostics.write_report(
+                target,
+                state,
+                controller.path,
+                controller.caps,
+                raw_registers=raw,
             )
-            self._toast(f"Support report saved: {target.name}")
+            privacy = "raw registers included" if raw is not None else "sanitized"
+            self._toast(f"Support report saved: {saved} ({privacy})")
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return
@@ -458,6 +725,15 @@ class DeviceWorker:
         except Exception as exc:
             logger.exception("support report creation failed")
             self._toast(f"Could not create support report: {exc}")
+
+    def _drain_report_requests(self) -> None:
+        with self._lock:
+            report_requests = list(self._report_requests)
+            self._report_requests.clear()
+        for report_path, include_raw in report_requests:
+            if self._stop.is_set():
+                break
+            self._write_support_report(report_path, include_raw)
 
     def _heartbeat_due(self, now: float, live_interval: float,
                        foreground: bool) -> bool:
@@ -469,6 +745,37 @@ class DeviceWorker:
             and getattr(controller.info, "is_receiver", False)
             and now - self._last_online_ping >= live_interval
         )
+
+    def _idle_wait(self) -> float:
+        """Wait until the next unplug check, poll or refresh retry is due."""
+        now = time.monotonic()
+        live_interval, _full_interval = self._intervals()
+        with self._lock:
+            if self._pending:
+                return 0.0
+            force_requested = self._force_full or self._force_live
+            if force_requested and now >= self._refresh_retry_at:
+                return 0.0
+            retry_at = self._refresh_retry_at
+            last_path = self._last_path_check
+            last_emit = self._last_emit
+            foreground = self._foreground
+            controller = self._controller
+        deadlines = [
+            max(0.0, last_path + 1.0 - now),
+            max(0.0, last_emit + live_interval - now),
+        ]
+        if force_requested:
+            deadlines.append(max(0.0, retry_at - now))
+        if (
+            controller is not None
+            and getattr(getattr(controller, "info", None), "is_receiver", False)
+            and not foreground
+        ):
+            deadlines.append(
+                max(0.0, self._last_online_ping + live_interval - now)
+            )
+        return min(deadlines)
 
     def _reconnect_cap(self) -> float:
         """Keep retrying fast in the foreground, slowly while hidden."""
@@ -495,13 +802,13 @@ class DeviceWorker:
         elif status is True:
             self._online_misses = 0
 
-    def _poll(self, force_full: bool = False) -> None:
+    def _poll(self, force_full: bool = False) -> bool:
         controller = self._controller
         if controller is None:
-            return
+            return False
         if not os.path.exists(controller.path):
             self._disconnect("Mouse disconnected.")
-            return
+            return False
         now = time.monotonic()
         _live_interval, full_interval = self._intervals()
         try:
@@ -517,16 +824,19 @@ class DeviceWorker:
                     self._disconnect(
                         "The paired mouse is offline; looking for another connected mouse."
                     )
-                    return
+                    return False
             else:
                 self._query_misses = 0
             self._store_state(state)
             self._emit_state(state, set())
             self._last_emit = now
+            return True
         except DeviceNotFound:
             self._disconnect("Mouse disconnected.")
+            return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
+            return False
         except ProtocolError as exc:
             self._query_misses += 1
             logger.warning("device poll failed (%d/4): %s", self._query_misses, exc)
@@ -537,8 +847,10 @@ class DeviceWorker:
             message = str(exc)
             if self._query_misses >= 4:
                 self._disconnect(message)
+            return False
         except OSError as exc:
             self._disconnect(f"Device error: {exc}")
+            return False
 
     def _run(self) -> None:
         backoff = 0.8
@@ -548,13 +860,7 @@ class DeviceWorker:
                 self._retry_now = False
             with self._lock:
                 preferred = self._preferred_path
-            with self._lock:
-                report_path = self._report_path
-                include_raw = self._report_include_raw
-                self._report_path = None
-                self._report_include_raw = False
-            if report_path:
-                self._write_support_report(report_path, include_raw)
+            self._drain_report_requests()
             if (
                 retry
                 and self._controller is not None
@@ -577,8 +883,6 @@ class DeviceWorker:
                     self._disconnect("Mouse disconnected; looking for another connected mouse.")
                     continue
             with self._lock:
-                force = self._force_full
-                self._force_full = False
                 rescan = self._rescan_devices
                 self._rescan_devices = False
                 has_pending = bool(self._pending)
@@ -595,16 +899,46 @@ class DeviceWorker:
             else:
                 live_interval, _full_interval = self._intervals()
                 now = time.monotonic()
-                if force or now - self._last_emit >= live_interval:
-                    self._poll(force_full=force)
+                with self._lock:
+                    force_full = self._force_full
+                    force_live = self._force_live
+                    refresh_id = self._refresh_id
+                    retry_due = now >= self._refresh_retry_at
+                force_due = (force_full or force_live) and retry_due
+                if force_due or now - self._last_emit >= live_interval:
+                    ok = self._poll(force_full=force_full and retry_due)
                     self._last_online_ping = time.monotonic()
+                    if force_due:
+                        if ok:
+                            with self._lock:
+                                if self._refresh_id == refresh_id:
+                                    self._force_full = False
+                                    self._force_live = False
+                                    self._refresh_failures = 0
+                                    self._refresh_retry_at = 0.0
+                        else:
+                            with self._lock:
+                                self._refresh_failures += 1
+                                failed_attempt = self._refresh_failures
+                                if failed_attempt >= 3:
+                                    self._force_full = False
+                                    self._force_live = False
+                                    self._refresh_failures = 0
+                                    self._refresh_retry_at = 0.0
+                                else:
+                                    self._refresh_retry_at = time.monotonic() + 1.0
+                            if failed_attempt >= 3:
+                                self._toast("Could not refresh device state.")
+                            else:
+                                self._toast("Could not refresh device state; retrying.")
                 else:
                     with self._lock:
                         foreground = self._foreground
                     if self._heartbeat_due(now, live_interval, foreground):
                         self._last_online_ping = now
                         self._check_online_heartbeat()
-            self._stop.wait(0.04)
+            self._wake.wait(self._idle_wait())
+            self._wake.clear()
         self._disconnect(None)
 
 
@@ -772,17 +1106,23 @@ class DemoWorker:
 
     def save_support_report(self, path: str, include_raw: bool = False) -> None:
         target = Path(path).expanduser()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            diagnostics.report_text(
-                self._state, "/dev/hidraw-demo", self.capabilities, None
-            ),
-            encoding="utf-8",
+        saved = diagnostics.write_report(
+            target,
+            self._state,
+            "/dev/hidraw-demo",
+            self.capabilities,
+            raw_registers=None,
         )
         if self.on_toast is not None:
-            self.on_toast(f"Support report saved: {target.name}")
+            self.on_toast(f"Support report saved: {saved} (sanitized)")
 
-    def submit(self, method: str, *args, key: str | None = None) -> None:
+    def submit(
+        self,
+        method: str,
+        *args,
+        key: str | None = None,
+        guard: RequestGuard | None = None,
+    ) -> None:
         state = self._state
         try:
             if method == "polling":

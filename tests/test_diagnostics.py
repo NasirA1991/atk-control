@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +53,56 @@ class DiagnosticsTests(unittest.TestCase):
             path = diagnostics.write_report(target, self._state())
             self.assertTrue(path.exists())
             self.assertIn("# ATK Control device report", path.read_text())
+
+    def test_new_export_is_private(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "report.md"
+            diagnostics.write_report(target, self._state())
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+
+    def test_automatic_exports_do_not_replace_an_existing_report(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder) / diagnostics.default_filename()
+            base.write_text("earlier sanitized report", encoding="utf-8")
+            first = diagnostics.write_report(base, self._state(), unique=True)
+            second = diagnostics.write_report(
+                base, self._state(), raw_registers={0x0000: b"\x01"}, unique=True
+            )
+            self.assertEqual(base.read_text(encoding="utf-8"), "earlier sanitized report")
+            self.assertEqual(first.name, f"{base.stem}-2{base.suffix}")
+            self.assertEqual(second.name, f"{base.stem}-3{base.suffix}")
+            self.assertIn("Omitted by default", first.read_text(encoding="utf-8"))
+            self.assertIn("Raw configuration registers", second.read_text(encoding="utf-8"))
+            self.assertNotEqual(first, second)
+
+    def test_explicit_overwrite_is_atomic_and_keeps_existing_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "report.md"
+            target.write_text("old", encoding="utf-8")
+            os.chmod(target, 0o644)
+            diagnostics.write_report(target, self._state())
+            self.assertIn("# ATK Control device report", target.read_text(encoding="utf-8"))
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+            self.assertEqual(
+                [path for path in Path(folder).iterdir() if path.name.startswith(".")],
+                [],
+            )
+
+    def test_failed_replacement_leaves_the_original_report(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "report.md"
+            target.write_text("old", encoding="utf-8")
+            with mock.patch(
+                "atk_control.diagnostics.os.replace",
+                side_effect=OSError("disk full"),
+            ):
+                with self.assertRaises(OSError):
+                    diagnostics.write_report(target, self._state())
+            self.assertEqual(target.read_text(encoding="utf-8"), "old")
+            self.assertEqual(
+                [path for path in Path(folder).iterdir() if path.name.startswith(".")],
+                [],
+            )
 
     def test_report_has_support_link_and_no_hostname(self) -> None:
         import socket

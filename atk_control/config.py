@@ -55,7 +55,10 @@ def _valid_bool(value: object, default: bool) -> bool:
 def _valid_percent(value: object, default: int, minimum: int, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return default
     if not math.isfinite(number):
         return default
     return min(max(int(number), minimum), maximum)
@@ -64,7 +67,10 @@ def _valid_percent(value: object, default: int, minimum: int, maximum: int) -> i
 def _valid_seconds(value: object, default: float, minimum: float, maximum: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return default
     if not math.isfinite(number) or number < minimum:
         return default
     return min(number, maximum)

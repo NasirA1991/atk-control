@@ -55,11 +55,12 @@ log() {
 }
 
 load_os_release() {
-    if [ ! -r /etc/os-release ]; then
+    local release="${GET_SH_OS_RELEASE:-/etc/os-release}"
+    if [ ! -r "$release" ]; then
         return 0
     fi
-    OS_ID="$(grep -E '^ID=' /etc/os-release | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
-    OS_LIKE="$(grep -E '^ID_LIKE=' /etc/os-release | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
+    OS_ID="$(grep -E '^ID=' "$release" | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
+    OS_LIKE="$(grep -E '^ID_LIKE=' "$release" | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
     case " $OS_ID $OS_LIKE " in
         *arch*|*cachyos*|*endeavouros*|*manjaro*) DISTRO="arch" ;;
         *debian*|*ubuntu*|*linuxmint*|*pop*) DISTRO="debian" ;;
@@ -296,6 +297,13 @@ install_aur() {
         (cd "$TMP_DIR/aur-$AUR_PACKAGE" && makepkg -si)
     else
         die "neither paru/yay nor git+base-devel is available; install an AUR helper"
+    fi
+    local installed
+    installed="$(pacman -Q "$AUR_PACKAGE" 2>/dev/null | awk '{print $2}')" || \
+        die "could not query the installed AUR package version"
+    installed="${installed%-*}"
+    if [ "$installed" != "$VERSION" ]; then
+        die "the AUR package installed $installed, but $VERSION was requested; use --method tarball or flatpak for an exact release"
     fi
 }
 

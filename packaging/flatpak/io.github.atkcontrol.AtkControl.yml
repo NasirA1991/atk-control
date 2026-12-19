@@ -8,7 +8,7 @@ finish-args:
   - --share=ipc
   - --socket=fallback-x11
   - --socket=wayland
-  # The 0xff02:0002 vendor HID collection is a raw hidraw device.
+  # The 0xff02 / 0xff05 vendor HID collections are raw hidraw devices.
   - --device=all
   # StatusNotifierItem tray (KDE and AppIndicator hosts).
   - --talk-name=org.kde.StatusNotifierWatcher

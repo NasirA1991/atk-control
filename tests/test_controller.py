@@ -1546,3 +1546,22 @@ class F1V3ControllerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadOnlyWriteGuardTests(unittest.TestCase):
+    def test_every_v1_write_method_rejects_a_read_only_model(self) -> None:
+        ctl = controller.Controller(
+            DeviceInfo("/dev/hidraw-ro", 0x373B, 0x1040, "MAD 8K", "0215")
+        )
+        ctl.read_only = True
+        for name in controller._WRITE_METHODS:
+            with self.subTest(method=name):
+                with self.assertRaises(protocol.ProtocolError):
+                    getattr(ctl, name)()
+
+    def test_v2_active_stage_write_rejects_a_read_only_model(self) -> None:
+        session = V2ControllerTests()._controller()
+        session.read_full()
+        session.read_only = True
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_active_stage_dpi(1600, 1600)

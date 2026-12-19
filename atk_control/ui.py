@@ -32,6 +32,7 @@ from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
 from .state import MouseState  # noqa: E402
 from .view_state import state_signature  # noqa: E402
+from .worker import RequestGuard  # noqa: E402
 
 CSS = """
 @define-color accent_bg_color #ff6b3d;
@@ -462,9 +463,14 @@ class MainWindow(Adw.ApplicationWindow):
         self._loading = False
         self._reverting_switch: Gtk.Switch | None = None
         self._angle_timer = 0
+        self._angle_pending: tuple[int, bool, RequestGuard | None] | None = None
         self._dpi_timers: dict[tuple[int, str], int] = {}
         self._dpi_last: dict[tuple[int, str], int] = {}
+        self._dpi_pending: dict[int, tuple[int, int]] = {}
+        self._dpi_guards: dict[int, RequestGuard | None] = {}
         self._color_timers: dict[int, int] = {}
+        self._color_guards: dict[int, RequestGuard | None] = {}
+        self._state_generation: int | None = None
         self._tray_style = config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE)
         self._last_page = initial_page or "overview"
         self.metric_buttons: dict[str, Gtk.Button] = {}
@@ -1786,6 +1792,77 @@ class MainWindow(Adw.ApplicationWindow):
         )
 
     # -------------------------------------------------------------- handlers
+    def _worker_generation(self) -> int | None:
+        return getattr(self.worker, "generation", None)
+
+    def _request_guard(self) -> RequestGuard | None:
+        if self._state is None:
+            return None
+        generation = self._worker_generation()
+        if generation is None:
+            return None
+        return RequestGuard(
+            generation,
+            self._state.profile,
+            self._state.stage_count,
+        )
+
+    def _dpi_row_values(self, index: int) -> tuple[int, int]:
+        row = self.dpi_rows[index]
+        caps = self._caps()
+        return (
+            clamp_dpi(int(round(row["x"].get_value())), caps.dpi_options),
+            clamp_dpi(int(round(row["y"].get_value())), caps.dpi_options),
+        )
+
+    def _cancel_deferred_edits(self) -> int:
+        dropped = 0
+        if self._angle_timer:
+            GLib.source_remove(self._angle_timer)
+            self._angle_timer = 0
+            dropped += 1
+        self._angle_pending = None
+        for timer in self._dpi_timers.values():
+            GLib.source_remove(timer)
+            dropped += 1
+        self._dpi_timers.clear()
+        self._dpi_pending.clear()
+        self._dpi_guards.clear()
+        for timer in self._color_timers.values():
+            GLib.source_remove(timer)
+            dropped += 1
+        self._color_timers.clear()
+        self._color_guards.clear()
+        if dropped:
+            self.toast(
+                "Discarded unsaved edits after the mouse, profile or stage "
+                "layout changed."
+            )
+        return dropped
+
+    def _target_changed(
+        self,
+        previous: MouseState | None,
+        state: MouseState,
+        generation: int | None,
+    ) -> bool:
+        if previous is None:
+            return False
+        if (
+            self._state_generation is not None
+            and generation is not None
+            and generation != self._state_generation
+        ):
+            return True
+        return (
+            previous.profile != state.profile
+            or previous.stage_count != state.stage_count
+            or previous.vendor_id != state.vendor_id
+            or previous.product_id != state.product_id
+            or previous.cid != state.cid
+            or previous.mid != state.mid
+        )
+
     def _toggle(self, method: str, switch: Gtk.Switch, scope: str) -> None:
         if self._loading:
             return
@@ -1797,19 +1874,26 @@ class MainWindow(Adw.ApplicationWindow):
     def _angle_changed(self) -> None:
         if self._loading:
             return
-        self.angle_value.set_text(f"{round(self.angle_scale.get_value())}°")
+        degrees = round(self.angle_scale.get_value())
+        enabled = bool(self.angle_switch.get_active())
+        self.angle_value.set_text(f"{degrees}°")
         if self._angle_timer:
             GLib.source_remove(self._angle_timer)
+        self._angle_pending = (degrees, enabled, self._request_guard())
         self._angle_timer = GLib.timeout_add(350, self._send_angle)
 
     def _send_angle(self) -> bool:
         self._angle_timer = 0
-        if not self._loading:
+        pending = self._angle_pending
+        self._angle_pending = None
+        if not self._loading and pending is not None:
+            degrees, enabled, guard = pending
             self.worker.submit(
                 "angle",
-                round(self.angle_scale.get_value()),
-                bool(self.angle_switch.get_active()),
+                degrees,
+                enabled,
                 key="angle",
+                guard=guard,
             )
         return False
 
@@ -1830,6 +1914,8 @@ class MainWindow(Adw.ApplicationWindow):
             finally:
                 self._loading = False
         self._dpi_last[key] = snapped
+        self._dpi_pending[index] = self._dpi_row_values(index)
+        self._dpi_guards[index] = self._request_guard()
         timer = self._dpi_timers.get(key)
         if timer:
             GLib.source_remove(timer)
@@ -1840,13 +1926,19 @@ class MainWindow(Adw.ApplicationWindow):
             timer = self._dpi_timers.pop((index, axis), 0)
             if timer:
                 GLib.source_remove(timer)
+        guard = self._dpi_guards.pop(index, None)
+        pending = self._dpi_pending.pop(index, None)
         if self._loading or self._state is None:
             return False
-        row = self.dpi_rows[index]
-        caps = self._caps()
-        x = clamp_dpi(int(round(row["x"].get_value())), caps.dpi_options)
-        y = clamp_dpi(int(round(row["y"].get_value())), caps.dpi_options)
-        self.worker.submit("stage_dpi", index, x, y, key=f"stage:{index}")
+        x, y = pending if pending is not None else self._dpi_row_values(index)
+        self.worker.submit(
+            "stage_dpi",
+            index,
+            x,
+            y,
+            key=f"stage:{index}",
+            guard=guard,
+        )
         return False
 
     def _activate_stage(self, index: int) -> None:
@@ -1868,10 +1960,19 @@ class MainWindow(Adw.ApplicationWindow):
         existing = self._color_timers.pop(index, None)
         if existing:
             GLib.source_remove(existing)
+        guard = self._request_guard()
+        self._color_guards[index] = guard
 
         def submit() -> bool:
             self._color_timers.pop(index, None)
-            self.worker.submit("stage_color", index, color, key=key)
+            self._color_guards.pop(index, None)
+            self.worker.submit(
+                "stage_color",
+                index,
+                color,
+                key=key,
+                guard=guard,
+            )
             return False
 
         self._color_timers[index] = GLib.timeout_add(250, submit)
@@ -2087,6 +2188,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._update_device_choices(state)
 
     def on_link(self, connected: bool, error: str | None) -> None:
+        self._cancel_deferred_edits()
         self._connected = connected
         self._link_known = True
         if connected:
@@ -2094,6 +2196,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.stack.set_sensitive(True)
             return
         self._state = None
+        self._state_generation = None
         self._last_state_signature = None
         self._last_device_signature = None
         self.stack.set_sensitive(True)
@@ -2139,6 +2242,10 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_state(self, state: MouseState, changed: set[str],
                  caps: devices.Capabilities | None = None) -> None:
+        generation = self._worker_generation()
+        if self._target_changed(self._state, state, generation):
+            self._cancel_deferred_edits()
+        self._state_generation = generation
         self._state = state
         # The worker publishes the controller's capabilities with the state;
         # rebuilding them here would drop its per-model adjustments.
