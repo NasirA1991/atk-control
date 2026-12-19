@@ -12,8 +12,12 @@ are opt-in and should be reviewed before sharing.
 
 ## Model status and write support
 
-A model is in one of three states. `README.md` shows the current state, and
-`docs/TESTING.md#promotion-criteria` lists the checks behind each one.
+The [device list](docs/devices.csv) shows the support level for each variant.
+See [promotion criteria](docs/TESTING.md#promotion-criteria) for the required checks.
+
+After editing the model tables, run `python3 scripts/device_list.py` and commit
+the updated CSV. Review the [hardware guide](docs/HARDWARE.md) and the
+[README summary](README.md#supported-hardware) for affected entries.
 
 ### Read-only (catalog)
 
@@ -31,7 +35,7 @@ A read-only model becomes experimental when all of these are true:
 3. the capability flags come from that evidence, not from the marketing name.
 
 Writes are enabled at this stage, every write is verified by read-back, and the
-model stays labelled **experimental** in `README.md`. The issue is labelled
+model stays labelled **experimental** in the device list. The issue is labelled
 `needs-verification` and may be closed once support ships.
 
 ### Verified

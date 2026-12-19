@@ -18,11 +18,33 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/NasirA1991/atk-control" alt="MIT licence"></a>
 </p>
 
-[Install](#install) · [Screenshots](#screenshots) · [Check your mouse](docs/HARDWARE.md) · [CLI](docs/CLI.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [All guides](docs/README.md)
+<p align="center">
+  <a href="docs/devices.csv"><strong>Find my mouse</strong></a> ·
+  <a href="#supported-hardware">Supported hardware</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="docs/TROUBLESHOOTING.md">Get help</a> ·
+  <a href="docs/README.md">All guides</a>
+</p>
 
-ATK Control reads and saves settings on your mouse. It runs locally without an account, telemetry or a background service running as root.
+ATK Control runs locally and saves settings on your mouse. No account, telemetry or root service is required.
 
-![Overview with demo battery, DPI, polling and profile data](docs/screenshots/overview.png)
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="720" alt="Overview with demo battery, DPI, polling and profile data">
+</p>
+
+## Supported hardware
+
+**[Search all mouse variants](docs/devices.csv)** · [Check cables and receivers](docs/HARDWARE.md) · [Request support](#device-reports)
+
+Type part of your model name, such as `R1` or `A9`, in the search box above the device list. Several mice share a name, so check the exact variant before changing settings.
+
+| Brand | Verified variants |
+| --- | --- |
+| **ATK** | MAD R+ · A9 Ultimate · A9 Ultra Max 2.0 Tri-Mode · A9 Plus 3.0 |
+| **VXE** | R1 Pro (1K and 4K receivers, ID `2, 8`) · R1 NK (NearLink, ID `2, 67`) · R1 SE+ (HyperCore 26K) |
+
+**Verified** means an owner tested that variant. **Experimental** lets you change settings with limited hardware testing. **Read-only** lets you inspect available information without changing the mouse.
 
 ## Install
 
@@ -37,10 +59,6 @@ bash get.sh
 ```
 
 See [Installation](docs/INSTALLATION.md) for Flatpak, AppImage, source builds and removal. If the device needs permissions, use **Fix permissions** in the app or follow the [udev instructions](docs/INSTALLATION.md#hid-permissions).
-
-## Supported hardware
-
-Check the [model and receiver tables](docs/HARDWARE.md) for your exact variant. **Verified** models have owner testing. **Experimental** models allow changes with limited testing. **Read-only** models block changes.
 
 ## Getting started
 
@@ -88,9 +106,11 @@ For a missing model or broken setting, choose **Device → Save support report**
 
 Run as your normal user. The udev rule grants access to vendor interfaces. Reports stay local until you share them. See [Security](SECURITY.md).
 
-## Contributing
+## Technical details and contributing
 
-Start with [Contributing](CONTRIBUTING.md), [testing a mouse](docs/TESTING.md) and the [protocol notes](docs/PROTOCOL.md). The [driver comparison](docs/audit/hub.md) tracks potential features and untested models.
+- [Protocol notes](docs/PROTOCOL.md) explain how ATK Control communicates with mice and receivers.
+- [ATK HUB comparison](docs/audit/hub.md) covers potential features and untested variants.
+- [Hardware testing](docs/TESTING.md) and [contributing](CONTRIBUTING.md) explain how to help verify a model.
 
 ## License and project information
 

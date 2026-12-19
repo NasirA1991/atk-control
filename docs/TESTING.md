@@ -239,8 +239,7 @@ live USB when a test depends on them.
 
 ## Promotion criteria
 
-A model is in one of three states; the [README](../README.md#supported-hardware)
-shows the current one.
+The [device list](devices.csv) shows the current support level for each variant.
 
 | Level | What it claims | What is required |
 | --- | --- | --- |

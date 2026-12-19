@@ -7,6 +7,7 @@ supported hardware and quick installation. These guides go into detail.
 
 | Guide | What it covers |
 | --- | --- |
+| [Search devices](devices.csv) | Find your exact mouse and its support level |
 | [Hardware and features](HARDWARE.md) | Model variants, supported links, features and limitations |
 | [Screenshots](SCREENSHOTS.md) | Window, controls and tray gallery |
 | [Installation](INSTALLATION.md) | AUR, Flatpak, AppImage, source installs, dependencies and udev |

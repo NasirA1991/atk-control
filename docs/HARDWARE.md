@@ -1,18 +1,27 @@
 # Supported hardware
 
-**Verified** means an owner confirmed it on that exact model; **Experimental** means writes are enabled and read back
-but not every control has been confirmed on that exact model yet; **Read-only** models are recognised but writes are blocked.
+**[Search the full device list](devices.csv)** · [Features](#features) · [Limitations](#limitations)
+
+On GitHub, type part of the model name in the search box above the table. Try `MAD R`, `R1` or `X1`. You can also search by sensor or support level.
+
+### Which version do I have?
+
+If a name appears more than once, open **Device → Hardware** and compare the sensor and **CID / MID** with the list. These two numbers identify a variant within a protocol. For example, the R1 Pro has both verified and experimental variants.
+
+If the numbers also match multiple entries, save a support report and check **Configuration protocol** in the local file. You can do this without sharing the report. A shared receiver alone cannot identify the paired mouse.
+
+**Verified** means an owner tested the variant. **Experimental** allows changes with limited testing. **Read-only** blocks changes.
 
 ## Verified
 
 | Device | Link |
 | --- | --- |
 | **ATK MAD R+** | 8K dongle |
-| **VXE R1 Pro** | 1K, 4K |
+| **VXE R1 Pro (2,8)** | 1K, 4K |
 | **ATK A9 Ultimate** | USB `373b:11b6`, 8K dongle `373b:11d9` |
 | **ATK A9 Ultra Max 2.0 Tri-Mode** | 8K NANO receiver `373b:11fe` |
 | **VXE R1 NK (NearLink, 2,67)** | 1K receiver `373b:10c9`, cable `373b:10c7` |
-| **VXE R1 SE+ (HyperCore 26K)** | 1K receiver `373b:133f`, cable `373b:12dc` |
+| **VXE R1 SE+ (HyperCore 26K, 2,22)** | 1K receiver `373b:133f`, cable `373b:12dc` |
 | **ATK A9 Plus 3.0** | USB `373b:1337`, 1K receiver `373b:1216` |
 
 ## Experimental
@@ -24,6 +33,7 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | **VXE R1 SE+ (2,31, 2,32)** | 1K receiver | 2,31 polling and DPI confirmed; 2,32 report only; other controls untested |
 | **ATK F1 V3 Ultimate+** | 8K dongle | PAW3955; DPI writable; 8 kHz link |
 | **ATK A9 NB Ultra** | 8K dongle | PAW3950Ultra; DPI 400–3200; no performance mode |
+| VXE R1 Pro (2,7 and 2,125) | varies | Other variants of the R1 Pro remain experimental |
 | MAD R, MAD R MAJOR, MAD R MAJOR+, VXE R1, R1 Pro Max, ATK X1 Pro Max, ATK A9 Plus NearLink, VXE R1 Ultra | varies | Same firmware family as a verified model; variant untested |
 
 ## Read-only
@@ -31,7 +41,7 @@ but not every control has been confirmed on that exact model yet; **Read-only** 
 | Hardware | Notes |
 | --- | --- |
 | **VXE Dragonfly R2** | Identity only; settings blocked until a raw report arrives |
-| 25 additional ATK/VXE identities | Model and sensor from the ATK HUB catalogue (selected F1, X1, Z1, U2, A9, VXE R1 SE/R1S+, V3 and X3); writes blocked until a report and a test |
+| [Additional ATK/VXE variants](devices.csv) | Model and sensor from the ATK HUB catalogue (selected F1, X1, Z1, U2, A9, VXE R1 SE/R1S+, V3 and X3); writes blocked until a report and a test |
 | Other ATK/VXE mice | Identity only; discovery report available |
 
 Receiver ceilings: 1K = 1000 Hz, VXE 4K = 4000 Hz, MAD 8K = 8000 Hz. Polling is capped at the link ceiling; run `atkctl caps` or open the Device page for values.
