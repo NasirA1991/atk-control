@@ -237,6 +237,25 @@ install -Dm644 "$ROOT/data/icons/hicolor/scalable/apps/atk-control.svg" \
     "$ICON_ROOT/scalable/apps/io.github.atkcontrol.AtkControl.svg"
 install -Dm644 "$ROOT/data/applications/io.github.atkcontrol.AtkControl.desktop" \
     "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop"
+if [ "$USER_INSTALL" -eq 1 ]; then
+    python3 - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$BIN_DIR/atk-control" <<'PY'
+import sys
+from pathlib import Path
+
+desktop_file = Path(sys.argv[1])
+executable = sys.argv[2]
+escaped = executable.replace("\\", "\\\\")
+for special in ('"', "`", "$"):
+    escaped = escaped.replace(special, "\\" + special)
+
+content = desktop_file.read_text(encoding="utf-8")
+if content.count("Exec=atk-control\n") != 1:
+    raise SystemExit("install.sh: desktop entry has no unique launcher command")
+
+updated = content.replace("Exec=atk-control\n", f'Exec="{escaped}"\n')
+desktop_file.write_text(updated, encoding="utf-8")
+PY
+fi
 install -Dm644 "$ROOT/data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml" \
     "$METAINFO_DIR/io.github.atkcontrol.AtkControl.metainfo.xml"
 install -Dm644 "$ROOT/LICENSE" "$LICENSE_DIR/LICENSE"

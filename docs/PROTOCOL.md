@@ -186,6 +186,29 @@ These entries were added from owner reports after the protocol sections above.
 They record the CID/MID identity and the settings surface from the report; the
 README only shows the current support level.
 
+- **ATK A9 Ultra Max 2.0 Tri-Mode** (CID/MID `1,37`, firmware `3.03`,
+  `0xFF02`, 8K NANO receiver `373b:11fe`). ATK HUB 3.2.37 maps this exact
+  identity to a PAW3950Ultra. The raw stage records are `27 27 00 07`,
+  `4f 4f 00 b7`, `9f 9f 00 17` and `3f 3f 44 93`. They decode as
+  400/800/1600/3200 DPI under the ultra encoding; the generic step-50
+  fallback incorrectly reported 2000/4000/8000/16000. The report has four
+  stages, six standard button records, a readable sensor-mode and rotation
+  row, 8 ms debounce, Motion Sync on, 60 s sleep and lift-off level `6`
+  (unmapped). ATK HUB marks this variant with `noZeroKeyDebounce` and disables
+  DPI RGB, so ATK Control omits 0 ms debounce and hides lighting and stage
+  colours. On the receiver, reversible writes with read-back succeeded for
+  polling (1000 to 500 to 1000 and 1000 to 8000 to 1000 Hz), stage 3 DPI
+  (1600 to 1700 to 1600, plus separate X/Y values 1700/1800), active stage
+  2 to 3 to 2, stage count 4 to 5 to 4, button 4 (Back to Forward to Back)
+  and the factory button reset, debounce,
+  Motion Sync, sleep, ripple, straight-line correction, Basic/Competitive
+  sensor mode, rotation (including 5 degrees) and profile 1 to 2 to 1. All
+  tested values returned to their originals. The temporary 1700 DPI stage
+  survived a power cycle, and the restored 1600 DPI stage survived a second
+  power cycle. The owner felt the DPI change during use and confirmed normal
+  tracking, clicks, scrolling and side buttons afterward. Lighting is hidden;
+  lift-off level `6` cannot be restored through this app, so lift-off writes
+  were not tested. The cable and Bluetooth remain untested.
 - **ATK A9 Plus 3.0** (CID/MID `2,34`, firmware `1.0.20`, `0xFF05`, 1K receiver
   `373b:1216`). The config block reads polling 1000 Hz, lift-off level `6`
   (unmapped), debounce 8 ms, Motion Sync on, ripple off, sleep 30 s and class-0

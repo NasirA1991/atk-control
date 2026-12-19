@@ -10,6 +10,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class UserInstallTests(unittest.TestCase):
+    def test_desktop_entry_uses_the_absolute_user_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "user home"
+            home.mkdir()
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env.pop("DESTDIR", None)
+
+            subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--user", "--skip-deps"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+
+            desktop = home / ".local/share/applications/io.github.atkcontrol.AtkControl.desktop"
+            launcher = home / ".local/bin/atk-control"
+            self.assertIn(f'Exec="{launcher}"', desktop.read_text(encoding="utf-8"))
+            self.assertTrue(launcher.is_file())
+
+
 class UninstallScriptTests(unittest.TestCase):
     def test_destdir_uninstall_leaves_autostart_alone(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

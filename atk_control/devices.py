@@ -190,6 +190,18 @@ MODELS: tuple[Model, ...] = (
                    "path confirmed; owner reported settings persisted across "
                    "reconnect on both links, 2026-11-16 (issue #11). "
                    "Lift-off code 6 remains unmapped."),
+    # ATK HUB 3.2.37 maps 1,37 to the PAW3950Ultra 0xFF02 Tri-Mode variant.
+    # The owner's 373b:11fe receiver report shows four ultra-encoded DPI
+    # stages, the shared settings layout and six standard button records.
+    # The vendor disables zero debounce and DPI RGB for this variant. Keep
+    # lighting controls hidden until the hardware effect is verified.
+    Model(1, 37, "ATK A9 Ultra Max 2.0 Tri-Mode", "ATK", "PAW3950Ultra", 8000,
+          dpi_lighting=False, stage_colors=False, button_remap=True,
+          debounce_options=(1, 2, 4, 8, 15, 20), support=SUPPORT_VERIFIED,
+          evidence="Owner-tested on 373b:11fe 8K NANO receiver, firmware 3.03; "
+                   "polling, DPI, stages, buttons and sensor settings read back "
+                   "and restored; DPI survived a power cycle and its restoration "
+                   "survived another, 2026-12-17 (docs/PROTOCOL.md#model-notes)."),
     # ATK A9 NB Ultra (CID/MID 2,115, firmware 2.10) over the 373b:11f4 8K
     # tower dongle.  The stage records decode under the PAW3950Ultra encoding
     # (400/800/1600/3200, not the 2000-16000 the step-50 table gives), and the
