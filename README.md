@@ -18,7 +18,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/NasirA1991/atk-control" alt="MIT licence"></a>
 </p>
 
-[Install](#install) · [Check your mouse](docs/HARDWARE.md) · [CLI](docs/CLI.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [All guides](docs/README.md)
+[Install](#install) · [Screenshots](#screenshots) · [Check your mouse](docs/HARDWARE.md) · [CLI](docs/CLI.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [All guides](docs/README.md)
 
 ATK Control reads and saves settings on your mouse. It runs locally without an account, telemetry or a background service running as root.
 
@@ -50,6 +50,20 @@ Check the [model and receiver tables](docs/HARDWARE.md) for your exact variant. 
 
 Closing the window can leave the tray running. Use **Quit** to release the device, or start with `atk-control --no-tray`. See [tray troubleshooting](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing).
 
+## Screenshots
+
+| Device | Buttons |
+| --- | --- |
+| <img src="docs/screenshots/device.png" width="430" alt="Device page showing capabilities, profiles and report actions"> | <img src="docs/screenshots/buttons.png" width="430" alt="Buttons page with button assignments"> |
+| **Performance** | **DPI** |
+| <img src="docs/screenshots/performance.png" width="430" alt="Performance page with polling and sensor options"> | <img src="docs/screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
+| **Preferences** | **Waiting for a mouse** |
+| <img src="docs/screenshots/preferences.png" width="430" alt="Preferences page with tray icon previews, startup controls and low-battery settings"> | <img src="docs/screenshots/no-mouse.png" width="430" alt="Connect your ATK/VXE mouse screen with retry, save support report and request support buttons"> |
+| **Lighting** | **Tray styles** |
+| <img src="docs/screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="docs/screenshots/tray-styles.png" width="430" alt="Hex gauge, signal bars, reticle, battery, ring, number and stacked tray styles"> |
+
+Screenshots use demo data. Controls vary by model and firmware. [See the full gallery, including experimental F1 V3 Ultimate+ readings](docs/SCREENSHOTS.md).
+
 ## CLI
 
 Quit the app and stop any `atkctl watch` instance first. The GUI and CLI share a lock per vendor. These checks only read the mouse.
@@ -65,10 +79,6 @@ See the [CLI reference](docs/CLI.md) for JSON, keybindings and commands that cha
 ## Limitations
 
 Controls depend on the sensor, firmware and link. Use [ATK HUB](https://hub.atk.pro/) for firmware updates. Macro editing, shortcut assignment, configuration import and export, pairing and factory reset are outside the current app. See [feature details](docs/HARDWARE.md#features).
-
-## Screenshots
-
-[Browse all screens](docs/SCREENSHOTS.md), including the Device page and tray styles. Screenshots use demo data.
 
 ## Device reports
 
