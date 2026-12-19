@@ -6,6 +6,7 @@
 - Marked the ATK A9 Plus 3.0 verified and added experimental support for another VXE R1 SE+ revision.
 - Fixed tray DPI targeting, stage-removal checks, hidden-mode reconnect backoff and autostart detection.
 - Hid unsupported lighting controls and hardened udev permission installation and the per-user desktop launcher.
+- Thanks to [@s4ammy](https://github.com/s4ammy) for the ATK A9 Ultra Max 2.0 support and the per-user launcher fix.
 
 ## 0.9.21 — 2026-12-16
 
