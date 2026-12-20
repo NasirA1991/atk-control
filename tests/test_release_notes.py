@@ -38,6 +38,12 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertNotIn("- Next change", result.stdout)
             self.assertIn("**Full changelog:**", result.stdout)
 
+    def test_release_candidate_is_not_the_final_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            changelog = Path(temp) / "CHANGELOG.md"
+            changelog.write_text("## 0.10.0-rc1 — draft\n- Preview only\n", encoding="utf-8")
+            self.assertEqual(self._run(changelog, "0.10.0").returncode, 2)
+
     def test_missing_section_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             changelog = Path(temp) / "CHANGELOG.md"
@@ -126,6 +132,19 @@ class ReleaseBumpTests(unittest.TestCase):
             metainfo = self._metainfo(root)
             self.assertEqual(metainfo.count(f'<release version="{self.TARGET}"'), 1)
             self.assertIn(f'<release version="{current}"', metainfo)
+
+    def test_bump_rejects_relabelled_or_duplicate_history(self) -> None:
+        for duplicate in (False, True):
+            with self.subTest(duplicate=duplicate), tempfile.TemporaryDirectory() as temp:
+                root = self._tree(temp, add_entry=duplicate)
+                current = self._current(root)
+                xml = root / self.FILES[-1]
+                xml.write_text(self._metainfo(root).replace(
+                    f'version="{current}"', f'version="{self.TARGET}"', 1
+                ), encoding="utf-8")
+                before = [(root / name).read_bytes() for name in self.FILES]
+                self.assertNotEqual(self._bump(root, self.TARGET).returncode, 0)
+                self.assertEqual(before, [(root / name).read_bytes() for name in self.FILES])
 
     def test_bump_rejects_an_invalid_version(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

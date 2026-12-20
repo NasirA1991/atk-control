@@ -6,7 +6,7 @@ This guide is for maintainers publishing ATK Control. For an existing build, see
 
 1. Choose the version `X.Y.Z` and replace that placeholder throughout the commands below.
 2. Add a section at the top of [CHANGELOG.md](../CHANGELOG.md), directly below the title. The [release renderer](../scripts/release_notes.py) uses that section as the GitHub release body and fails if it is missing.
-3. Add the new dated `<release>` entry **first** in the [AppStream release list](../data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml). The bump script edits the first entry in place.
+3. Add the new dated `<release>` entry **first** in the [AppStream release list](../data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml). Keep the previous version in the history. The bump script validates the XML and leaves it unchanged.
 4. Run the bump and preview the release. Check that older entries still have their original versions.
 
 The bump script refuses to run until that first AppStream entry already carries

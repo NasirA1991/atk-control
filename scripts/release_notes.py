@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "NasirA1991/atk-control"
 HEADING_RE = re.compile(r"^##\s+(.*)$", re.MULTILINE)
-VERSION_RE = re.compile(r"^v?(\d+\.\d+\.\d+)\b")
+VERSION_RE = re.compile(r"^v?(\d+\.\d+\.\d+)(?=\s|$)")
 
 
 def extract_section(text: str, version: str) -> str:
