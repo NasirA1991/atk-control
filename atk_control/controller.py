@@ -5,8 +5,9 @@ from __future__ import annotations
 import functools
 import logging
 import time
+from dataclasses import replace
 
-from . import devices, protocol
+from . import capabilities, devices, protocol
 from .protocol import (
     ADDR_ADVANCED,
     ADDR_ANGLE,
@@ -246,20 +247,17 @@ class Controller:
         return cid, mid, firmware
 
     def _read_system_extras(self, state: MouseState, system: bytes) -> None:
-        # HUB Compx 3.2.37. Require an exact identity, not a USB fallback.
-        # Keep this separate from the polling/DPI writes and from Bitmouse.
-        state.wheel_guard_ms = None
-        state.dpi_toggle_enabled = None
-        if state.cid != 1 or state.mid not in (3, 37, 62):
-            return
-        if len(system) >= 8:
-            units = decode_pair(system[6], system[7])
-            if units is not None:
-                state.wheel_guard_ms = units * 10
-        if state.mid == 62 and len(system) >= 10:
-            mode = decode_pair(system[8], system[9])
-            if mode is not None:
-                state.dpi_toggle_enabled = bool(mode & 0x80)
+        capabilities.system_extras(state, system)
+
+    def _observe_system(self, state: MouseState, system: bytes) -> None:
+        self._read_system_extras(state, system)
+        state.polling_observed = (len(system) >= 2 and
+                                  decode_pair(*system[:2]) in protocol.POLLING_FROM_CODE)
+        count = decode_pair(*system[2:4]) if len(system) >= 4 else None
+        active = decode_pair(*system[4:6]) if len(system) >= 6 else None
+        state.stages_observed = (count is not None and active is not None
+                                 and 0 <= active < count <= 8 and count == len(state.stages)
+                                 and active == state.active_stage)
 
     def _decode_system(self, system: bytes) -> tuple[int, int, int]:
         rate_code = system[0] if system else 0
@@ -341,14 +339,22 @@ class Controller:
             return None, None
         return signed, bool(enabled)
 
+    def _decode_sensor_mode(self, raw: bytes | None) -> int | None:
+        if raw is None or len(raw) != 6:
+            return None
+        enabled = decode_pair(*raw[:2])
+        delay = decode_pair(*raw[2:4])
+        mode = decode_pair(*raw[4:6])
+        # HUB stores sleep enable and delay here, not a fixed signature.
+        # The zero-delay layout was captured on MAD R+ firmware 3.00.
+        if enabled not in (0, 1) or delay is None or mode not in (0, 1, 2, 3):
+            return None
+        if delay == 6 or (enabled == delay == 0 and self.model == devices.MODEL_BY_CIDMID[2, 54]):
+            return mode
+        return None
+
     def _read_sensor_mode(self) -> int | None:
-        raw = self._read_optional(ADDR_SENSOR_MODE, 6)
-        if raw is None or len(raw) < 6:
-            return None
-        if raw[2] != 0x06 or raw[3] != 0x4F:
-            return None
-        mode = decode_pair(raw[4], raw[5])
-        return mode if mode in (0, 1, 2, 3) else None
+        return self._decode_sensor_mode(self._read_optional(ADDR_SENSOR_MODE, 6))
 
     def _read_lighting(self) -> tuple[int | None, int | None, int | None]:
         raw = self._read_optional(ADDR_DPI_LIGHT, 8)
@@ -444,16 +450,11 @@ class Controller:
     def read_full(self) -> MouseState:
         """Read identity and all readable settings.  Missing optional rows are OK."""
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
+        # Invalidate the session before I/O without changing a published snapshot.
+        self.state = replace(self.state, feature_access={}, feature_reasons={})
         cid, mid, firmware = self._identify()
-        if cid is not None and mid is not None:
-            # The mouse answered its identity, so trust only the identity
-            # table.  Falling back to the USB id here would grant writes to a
-            # model this app never actually identified, and shared receivers
-            # make that a real risk.
-            self.model = devices.MODEL_BY_CIDMID.get((cid, mid))
-        else:
-            self.model = devices.MODEL_BY_USB.get((self.info.vendor_id, self.info.product_id))
-        self.read_only = self.model is None or self.model.read_only
+        self.model = (devices.model_for(cid, mid, self.info.vendor_id, self.info.product_id)
+                      if cid is not None and mid is not None else None)
         # Use the identified sensor's DPI family while decoding stages.  The
         # conservative default would decode a PAW3950 Ultra stage incorrectly.
         self.caps = devices.capabilities_for(
@@ -463,9 +464,11 @@ class Controller:
             usb_name=self.info.product_name,
         )
 
-        system = self._read_with_retries(ADDR_SYSTEM, 10)
+        # A catalog label is still useful when the firmware omits the system row.
+        system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model is not None
+                  else self._read_optional(ADDR_SYSTEM, 10) or b"")
         polling, count, active = self._decode_system(system)
-        stages = self._read_stages(count)
+        stages = self._read_stages(count) if self.model else []
         if self.model is not None:
             model_name = self.model.name
         elif self.info.is_receiver:
@@ -488,18 +491,12 @@ class Controller:
             receiver_name=self.receiver.name if self.receiver else "",
             receiver_pid=self.receiver.product_id if self.receiver else None,
             wired=not self.info.is_receiver,
-            read_only=self.read_only,
-            experimental=bool(self.model and self.model.experimental),
-            support=self.model.support if self.model else "unknown",
-            dpi=stages[active][0],
-            dpi_y=stages[active][1],
+            dpi=stages[active][0] if stages else 0,
+            dpi_y=stages[active][1] if stages else 0,
             stages=stages,
             active_stage=active,
             stage_count=count,
-            dpi_writable=bool(self.model and self.model.dpi_writable),
             polling_rate=polling,
-            supports_sensor_max=bool(self.model and self.model.sensor_max),
-            supports_button_remap=bool(self.model and self.model.button_remap),
         )
 
         try:
@@ -521,6 +518,15 @@ class Controller:
         except ProtocolError:
             pass
 
+        capabilities.identify(state, self.model)
+        if not self.info.supported or self.info.protocol != state.protocol:
+            state.read_only = True
+        self._observe_system(state, system)
+        if self.model is None:
+            self.state = state
+            self.read_only = True
+            self.caps = capabilities.resolve(state, self.model, self.receiver)
+            return state
         advanced = self._read_advanced()
         state.debounce_ms = advanced["debounce"] if isinstance(advanced["debounce"], int) else None
         state.motion_sync = advanced["motion_sync"] if isinstance(advanced["motion_sync"], bool) else None
@@ -539,33 +545,28 @@ class Controller:
         if angle is not None and self.model is not None and self.model.angle_supported:
             state.angle_degrees = angle
             state.angle_enabled = angle_enabled
-            state.supports_angle = True
 
         sensor_mode = self._read_sensor_mode()
         if sensor_mode is not None:
             state.sensor_mode = sensor_mode
             state.performance_mode = sensor_mode != 0
-            state.supports_performance_mode = True
 
         led_mode, led_brightness, led_speed = self._read_lighting()
         if led_mode is not None:
             state.led_mode = led_mode
             state.led_brightness = led_brightness
             state.led_speed = led_speed
-            state.supports_lighting = True
 
         colors = self._read_colors(count)
         if colors:
             state.stage_colors = colors
-            state.supports_stage_colors = True
 
         try:
             state.profile = self._read_profile()
         except ProtocolError:
             state.profile = None
 
-        self._read_system_extras(state, system)
-        state.buttons = self._read_buttons(self.model.bottom_button if self.model else True)
+        state.buttons = self._read_buttons(self.caps.bottom_button and state.vendor_flags.get("BottomButton", True))
 
         receiver_info = self._read_receiver()
         if receiver_info is not None:
@@ -578,30 +579,13 @@ class Controller:
             state.receiver_online = True
 
         self.state = state
-        self.caps = devices.capabilities_for(
-            model=self.model,
-            receiver=self.receiver,
-            sensor_name=state.sensor,
-            active_polling=state.polling_rate,
-            debounce=state.debounce_ms,
-            sleep=state.sleep_seconds,
-            usb_name=state.usb_name,
-        )
-        # Discovered rows take precedence over the conservative model table.
-        self.caps.angle = state.supports_angle
-        self.caps.performance_mode = self.caps.performance_mode or state.supports_performance_mode
-        self.caps.dpi_lighting = self.caps.dpi_lighting and state.supports_lighting
-        self.caps.stage_colors = self.caps.stage_colors and state.supports_stage_colors
-        # The model capability is authoritative for the window and support
-        # report too.  A readable register row alone must not expose controls
-        # the vendor disables (for example DPI RGB on the A9 Ultra Max 2.0).
-        state.supports_lighting = self.caps.dpi_lighting
-        state.supports_stage_colors = self.caps.stage_colors
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
+        self.read_only = state.read_only
         return state
 
     def read_live(self) -> MouseState:
         """Cheap poll used between full refreshes."""
-        if not self.state.model_name:
+        if not self.state.feature_access:
             return self.read_full()
         state = self.state
         try:
@@ -625,9 +609,8 @@ class Controller:
         system = self._read_optional(ADDR_SYSTEM, 10)
         if system is not None:
             polling, count, active = self._decode_system(system)
-            self._read_system_extras(state, system)
             state.polling_rate = polling
-            if count != state.stage_count or active != state.active_stage:
+            if self.model and (count != state.stage_count or active != state.active_stage):
                 try:
                     stages = self._read_stages(count)
                     state.stages = stages
@@ -636,12 +619,12 @@ class Controller:
                     state.dpi, state.dpi_y = stages[active]
                 except ProtocolError:
                     pass
-        else:
-            self._read_system_extras(state, b"")
+        self._observe_system(state, system or b"")
         receiver_info = self._read_receiver()
         if receiver_info is not None:
             state.receiver_online = bool(receiver_info["online"])
             state.rf_id = receiver_info["rf_id"]
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
     def collect_raw_registers(self, start: int = 0x0000, end: int = 0x00C0,
@@ -739,6 +722,7 @@ class Controller:
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         y = x if y is None else y
+        self._require(x == y or self.state.can_write("xy_dpi"), "Separate X/Y DPI is unavailable")
         family = self.caps.sensor.family
         if x not in self.caps.dpi_options or y not in self.caps.dpi_options:
             raise ProtocolError(f"{x}×{y} DPI is not supported by {self.caps.sensor.name}")
@@ -854,6 +838,7 @@ class Controller:
                 "Competitive MAX has not been verified for this model; use ATK HUB for it",
             )
         row = bytearray(self.transport.read_eeprom(ADDR_SENSOR_MODE, 6))
+        self._require(self._decode_sensor_mode(bytes(row)) is not None, "Invalid sensor mode row")
         row[4:6] = pack_pair(mode)
         self.transport.write_eeprom(ADDR_SENSOR_MODE, bytes(row))
         time.sleep(0.04)
@@ -874,7 +859,7 @@ class Controller:
         )
         self._require(0 <= index < len(BUTTON_NAMES), "Button index out of range")
         self._require(action in BUTTON_ACTIONS, "Unsupported button action")
-        if index == 5 and self.model is not None and not self.model.bottom_button:
+        if index == 5 and not self.caps.bottom_button:
             raise ProtocolError("This mouse has no bottom button")
         if not self.state.buttons:
             raise ProtocolError("Button assignments are not readable on this mouse")
@@ -883,6 +868,8 @@ class Controller:
                 f"The {BUTTON_NAMES[index]} button record is unreadable; "
                 "restore defaults before remapping it"
             )
+        if index >= len(self.state.buttons):
+            raise ProtocolError("Button record is unreadable")
         if not force and removes_last_left_click(self.state.buttons, index, action):
             raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
         key_class, value1, value2, label = BUTTON_ACTIONS[action]
@@ -937,7 +924,7 @@ class Controller:
                 except (ProtocolError, OSError):
                     restored = False
             self.state.buttons = self._read_buttons(
-                self.model.bottom_button if self.model else True
+                self.caps.bottom_button
             )
             suffix = (
                 "original mappings restored"
@@ -947,7 +934,7 @@ class Controller:
                 f"Button reset stopped after {applied} change(s); {suffix}. ({exc})"
             ) from exc
         self.state.buttons = self._read_buttons(
-            self.model.bottom_button if self.model else True
+            self.caps.bottom_button
         )
 
     def add_stage(self) -> int:
@@ -1113,47 +1100,28 @@ class Controller:
 
 
 def _guard_read_only(method):
-    """Refuse a v1 write unless the model is verified or allowed to write."""
+    feature = capabilities.WRITE_FEATURE[method.__name__]
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        if self.read_only:
-            raise ProtocolError(
-                "This model is read-only until its settings are verified"
-            )
+        if (self.read_only or not self.info.supported or self.info.protocol != self.state.protocol
+                or not self.state.can_write(feature)):
+            reason = self.state.feature_reasons.get(feature, "no current permission")
+            raise ProtocolError(f"{feature} is read-only ({reason})")
+        # A receiver can be re-paired between a full poll and a queued edit.
+        if self.info.is_receiver:
+            try:
+                if self.transport.read_identity() != (self.state.cid, self.state.mid):
+                    raise ProtocolError("Paired mouse changed. Refresh before editing settings.")
+            except (ProtocolError, OSError):
+                self.state = replace(self.state, feature_access={}, feature_reasons={})
+                raise
         return method(self, *args, **kwargs)
 
     return wrapper
 
 
-# Every v1 write lands in one of these methods.  The worker and the CLI also
-# check read_only before queueing work, but a direct caller must not be able to
-# skip the check, so it lives here as well.
-_WRITE_METHODS = (
-    "set_polling",
-    "set_active_stage",
-    "set_active_stage_dpi",
-    "set_stage_dpi",
-    "set_stage_color",
-    "set_lift_off_code",
-    "set_debounce",
-    "set_motion_sync",
-    "set_sleep",
-    "set_straight_line",
-    "set_ripple",
-    "set_angle",
-    "set_sensor_mode",
-    "set_performance_mode",
-    "set_button_action",
-    "reset_buttons",
-    "add_stage",
-    "remove_last_stage",
-    "set_led_mode",
-    "set_profile",
-    "commit_settings",
-)
-for _write_name in _WRITE_METHODS:
-    setattr(Controller, _write_name, _guard_read_only(getattr(Controller, _write_name)))
+_WRITE_METHODS = tuple(capabilities.WRITE_FEATURE)
 
 
 V2_BUTTON_ACTIONS: dict[str, tuple[int, int, int, int]] = {
@@ -1265,19 +1233,6 @@ class V2Controller:
             cid, mid, self.info.vendor_id, self.info.product_id, self.info.product_name
         )
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
-        self.caps = devices.capabilities_for(
-            model=self.model,
-            receiver=self.receiver,
-            sensor_name=self.model.sensor if self.model else None,
-            usb_name=self.info.product_name,
-        )
-        # A9 Pro Max 2.0 is a direct 8 kHz device; a cable still advertises the
-        # same report-rate table even though it has no receiver descriptor.
-        if self.model is not None and self.receiver is None:
-            self.caps.receiver = devices.Receiver(0, "USB cable", self.model.max_polling)
-            self.caps.polling_rates = [hz for hz in (125, 250, 500, 1000, 2000, 4000, 8000)
-                                       if hz <= self.model.max_polling]
-            self.caps.link_ceiling = self.model.max_polling
 
     def _apply_battery(self, state: MouseState) -> None:
         try:
@@ -1297,23 +1252,31 @@ class V2Controller:
         state.voltage_mv = voltage if isinstance(voltage, int) else None
 
     def _apply_config(self, state: MouseState, config: bytes) -> None:
-        if len(config) < 12:
+        state.polling_observed = False
+        state.profile = state.lod_code = state.lod_mm = state.debounce_ms = None
+        state.motion_sync = state.straight_line = state.ripple_control = None
+        state.sleep_seconds = state.dpi_toggle_enabled = None
+        if len(config) < 18:
             return
-        state.profile = config[0] + 1
+        state.polling_observed = config[2] in protocol.V2_CODE_TO_RATE
+        state.profile = config[0] + 1 if config[0] < 4 else None
         state.polling_rate = protocol.V2_CODE_TO_RATE.get(config[2], 1000)
         state.lod_code = config[5] + 1
         state.lod_mm = lod_mm(state.lod_code)
-        state.motion_sync = bool(config[6])
-        state.angle_enabled = bool(config[7])
-        state.straight_line = bool(config[7])
-        state.ripple_control = bool(config[8])
+        state.motion_sync = bool(config[6]) if config[6] in (0, 1) else None
+        state.straight_line = bool(config[7]) if config[7] in (0, 1) else None
+        state.ripple_control = bool(config[8]) if config[8] in (0, 1) else None
         state.sleep_seconds = int.from_bytes(config[9:11], "little")
         state.debounce_ms = config[11]
+        if (state.advertised.get("DPI toggle") and state.vendor_flags.get("DpiToggle", True)
+                and config[17] in (0, 1)):
+            state.dpi_toggle_enabled = bool(config[17])
 
     def _apply_dpi(self, state: MouseState, raw: bytes) -> None:
-        if len(raw) < 2:
+        state.stages_observed = False
+        if len(raw) < 2 or not 0 <= raw[0] < raw[1] <= 8 or len(raw) < 2 + raw[1] * 8:
             return
-        count = max(1, min(8, raw[1]))
+        count = raw[1]
         stages: list[tuple[int, int]] = []
         colors: list[str] = []
         for index in range(count):
@@ -1337,15 +1300,16 @@ class V2Controller:
         count = len(stages)
         active = min(active, count - 1)
         state.stages = stages
+        state.stages_observed = all(x and y for x, y in stages)
         state.stage_colors = colors[:count]
         state.stage_count = count
         state.active_stage = active
         state.dpi, state.dpi_y = stages[active]
 
     def _apply_lighting(self, state: MouseState, raw: bytes) -> None:
-        if len(raw) < 3:
+        if len(raw) < 3 or raw[0] not in protocol.V2_CODE_TO_LIGHT_MODE:
             return
-        state.led_mode = protocol.V2_CODE_TO_LIGHT_MODE.get(raw[0], 0)
+        state.led_mode = protocol.V2_CODE_TO_LIGHT_MODE[raw[0]]
         if state.led_mode == 0:
             state.led_brightness = 0
             state.led_speed = 0
@@ -1358,7 +1322,9 @@ class V2Controller:
         )
 
     def _apply_sensor_mode(self, state: MouseState, raw: int) -> None:
-        state.sensor_mode = protocol.V2_CODE_TO_SENSOR_MODE.get(raw, 0)
+        if raw not in protocol.V2_CODE_TO_SENSOR_MODE:
+            return
+        state.sensor_mode = protocol.V2_CODE_TO_SENSOR_MODE[raw]
         state.performance_mode = state.sensor_mode != 0
 
     def _read_buttons(self, state: MouseState) -> None:
@@ -1367,7 +1333,9 @@ class V2Controller:
         except ProtocolError:
             return
         buttons: list[Button] = []
-        for index in range(6):
+        include_bottom = (self.model is not None and self.model.bottom_button
+                          and state.vendor_flags.get("BottomButton", True))
+        for index in range(6 if include_bottom else 5):
             offset = index * 5
             if offset + 5 > len(raw):
                 break
@@ -1405,21 +1373,6 @@ class V2Controller:
         if buttons:
             state.buttons = buttons
 
-    def _apply_flags(self, state: MouseState) -> None:
-        model = self.model
-        state.read_only = model is None or model.read_only
-        state.telemetry_only = model is None
-        state.support = model.support if model else "unknown"
-        state.experimental = bool(model and model.experimental)
-        state.supports_angle = False
-        state.supports_performance_mode = bool(model and model.performance_mode)
-        state.supports_sensor_max = bool(model and model.sensor_max)
-        state.supports_button_remap = bool(model and model.button_remap)
-        state.supports_lighting = bool(model and model.dpi_lighting)
-        state.supports_stage_colors = bool(model and model.stage_colors)
-        state.supports_stage_count = False
-        self.read_only = state.read_only
-
     def _dongle_firmware(self) -> str:
         """Version of the receiver itself; only receivers answer command 0x88."""
         if not self.info.is_receiver:
@@ -1431,6 +1384,8 @@ class V2Controller:
             return ""
 
     def read_full(self) -> MouseState:
+        # Invalidate the session before I/O without changing a published snapshot.
+        self.state = replace(self.state, feature_access={}, feature_reasons={})
         cid, mid, firmware = self._identity()
         self._set_model(cid, mid)
         state = MouseState(
@@ -1449,10 +1404,17 @@ class V2Controller:
             receiver_name=self.receiver.name if self.receiver else "",
             receiver_pid=self.receiver.product_id if self.receiver else None,
             wired=not self.info.is_receiver,
-            dpi_writable=bool(self.model and self.model.dpi_writable),
             protocol="v2",
         )
-        self._apply_flags(state)
+        capabilities.identify(state, self.model)
+        if not self.info.supported or self.info.protocol != state.protocol:
+            state.read_only = True
+        if self.model is None:
+            self._apply_battery(state)
+            self.state = state
+            self.read_only = True
+            self.caps = capabilities.resolve(state, self.model, self.receiver)
+            return state
 
         try:
             self._apply_config(state, self.transport.read_config())
@@ -1476,33 +1438,55 @@ class V2Controller:
             state.receiver_online = self.transport.read_online() if self.info.is_receiver else True
         except ProtocolError:
             state.receiver_online = None
-        self.caps.performance_mode = self.caps.performance_mode or state.supports_performance_mode
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
+        self.read_only = state.read_only
         self.state = state
         return state
 
+    def probe_features(self) -> None:
+        """Opt-in HUB discovery. Advertisements never change write permissions."""
+        state = self.state
+        state.advertised = {}
+        state.dpi_toggle_enabled = None
+        if (not self.info.supported or self.info.protocol != "v2" or self.model is None
+                or state.telemetry_only or not state.feature_access
+                or state.receiver_online is False or state.vendor_id not in protocol.SUPPORTED_VIDS):
+            raise ProtocolError("Feature discovery requires a known, online Bitmouse device")
+        try:
+            state.advertised = self.transport.read_features()
+            if state.advertised.get("DPI toggle"):
+                self._apply_config(state, self.transport.read_config())
+        finally:
+            self.caps = capabilities.resolve(state, self.model, self.receiver)
+
     def read_live(self) -> MouseState:
-        if not self.state.model_name:
+        if not self.state.feature_access:
             return self.read_full()
         state = self.state
         self._apply_battery(state)
+        if self.model is None:
+            return state
         try:
             self._apply_config(state, self.transport.read_config())
         except ProtocolError:
-            pass
+            self._apply_config(state, b"")
         # The stage button on the mouse changes the active index without
         # touching the config block, so read the one byte and reload only when
         # it moved.
         try:
             active = self.transport.read_memory(1, 1)
-            if active and active[0] != state.active_stage:
+            if not active:
+                state.stages_observed = False
+            elif not state.stages_observed or active[0] != state.active_stage:
                 self._reload_dpi()
         except ProtocolError:
-            pass
+            state.stages_observed = False
         if self.info.is_receiver:
             try:
                 state.receiver_online = self.transport.read_online()
             except ProtocolError:
                 pass
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
     def online_status(self) -> bool | None:
@@ -1567,17 +1551,24 @@ class V2Controller:
         raise last_error
 
     def _reload_dpi(self) -> None:
-        self._apply_dpi(self.state, self.transport.read_dpi())
+        self.state.stages_observed = False
+        try:
+            self._apply_dpi(self.state, self.transport.read_dpi())
+            self._require(self.state.stages_observed, "Invalid DPI table")
+        finally:
+            self.caps = capabilities.resolve(self.state, self.model, self.receiver)
 
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         y = x if y is None else y
+        self._require(x == y or self.state.can_write("xy_dpi"), "Separate X/Y DPI is unavailable")
         self._require(x in self.caps.dpi_options and y in self.caps.dpi_options, "Unsupported DPI value")
         color = self.state.stage_colors[index] if index < len(self.state.stage_colors) else "#ffffff"
         self.transport.set_dpi(index, x, y, color, index == self.state.active_stage)
         self._reload_dpi()
+        self._require(index < len(self.state.stages), "DPI stage disappeared")
         stage = self.state.stages[index]
         self._require(stage == (x, y), "The mouse did not retain the DPI settings")
         return stage
@@ -1595,6 +1586,7 @@ class V2Controller:
         x, y = self.state.stages[index]
         self.transport.set_dpi(index, x, y, color, index == self.state.active_stage)
         self._reload_dpi()
+        self._require(index < len(self.state.stage_colors), "DPI stage disappeared")
         actual = self.state.stage_colors[index]
         self._require(actual.lower() == color.lower(), "The mouse did not retain the stage colour")
         return actual
@@ -1684,8 +1676,10 @@ class V2Controller:
         self._require(self.state.supports_button_remap, "Button remapping has not been verified for this model")
         self._require(0 <= index < len(BUTTON_NAMES), "Button index out of range")
         self._require(action in V2_BUTTON_ACTIONS, "Unsupported button action")
-        if index == 5 and self.model is not None and not self.model.bottom_button:
+        if index == 5 and not self.caps.bottom_button:
             raise ProtocolError("This mouse has no bottom button")
+        if index >= len(self.state.buttons) or not self.state.buttons[index].readable:
+            raise ProtocolError("Button record is unreadable")
         if not force and removes_last_left_click(self.state.buttons, index, action):
             raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
         self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
@@ -1794,6 +1788,11 @@ class V2Controller:
             except ProtocolError:
                 result[address] = None
         return result
+
+
+for _controller in (Controller, V2Controller):
+    for _write_name in _WRITE_METHODS:
+        setattr(_controller, _write_name, _guard_read_only(getattr(_controller, _write_name)))
 
 
 def controller_for(info: DeviceInfo, debug: bool = False) -> Controller | V2Controller:

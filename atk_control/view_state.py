@@ -20,6 +20,7 @@ def state_signature(state: MouseState) -> tuple:
         state.battery, state.charging, state.wired, state.read_only,
         state.telemetry_only, state.experimental, state.support,
         state.dpi_writable, state.protocol, state.vendor_id, state.product_id,
+        state.fast_trigger, tuple(state.feature_access.items()),
         state.wheel_guard_ms, state.dpi_toggle_enabled, state.dongle_firmware,
         state.model_name, state.brand, state.sensor, state.firmware,
         state.usb_bcd, state.cid, state.mid, state.receiver_name,

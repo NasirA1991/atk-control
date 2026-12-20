@@ -65,7 +65,7 @@ class FakeTransport:
         return 2, 54
 
     def read_firmware(self, attempts=1):
-        return "1.24"
+        return "3.00"  # MAD R+ rotation minimum in HUB 3.2.37
 
     def read_profile(self):
         return self.profile
@@ -277,7 +277,7 @@ class ControllerTests(unittest.TestCase):
         state = self.state
         self.assertEqual(state.model_name, "MAD R +")
         self.assertEqual(state.sensor, "PAW3395")
-        self.assertEqual(state.firmware, "1.24")
+        self.assertEqual(state.firmware, "3.00")
         self.assertEqual(state.identity, "2, 54")
         self.assertTrue(state.via_receiver)
         self.assertEqual(state.receiver_name, "MAD 8K Dongle")

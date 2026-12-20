@@ -79,6 +79,23 @@ def check(window: MainWindow) -> None:
     assert not window.extras_note.get_visible()
     assert window.dash_motion_row.get_visible()
 
+    limited = replace(state, feature_access={"polling": "read-only", "motion_sync": "writable",
+                                             "xy_dpi": "read-only", "dpi": "writable"})
+    window.on_state(limited, set(), None)
+    assert not window.rate_box.get_sensitive()
+    assert window.dash_motion.get_sensitive()
+    assert not window.dpi_rows[0]["y"].get_sensitive()
+    window.on_state(replace(limited, feature_access={"polling": "writable"}), set(), None)
+    assert window.rate_box.get_sensitive()
+    assert not window.dash_motion.get_sensitive()
+    catalog = replace(limited, telemetry_only=True, read_only=True, support="recognised",
+                      fast_trigger=(True, False), wheel_guard_ms=100)
+    window.on_state(catalog, set(), None)
+    assert "Read-only" in window.hero_sub.get_text()
+    assert window.feature_rows["Fast trigger"][1].get_text() == "Left on · Right off"
+    assert not window.nav_buttons["dpi"].get_sensitive()
+    window.on_state(state, set(), None)
+
     selected_style = window._tray_style
     window.set_tray_style("bars")
     assert "active" in window.style_buttons["bars"].get_css_classes()

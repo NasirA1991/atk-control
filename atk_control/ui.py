@@ -22,7 +22,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import config, devices, diagnostics  # noqa: E402
+from . import capabilities, config, devices, diagnostics  # noqa: E402
 from .controller import (  # noqa: E402
     BUTTON_ACTION_ORDER,
     BUTTON_ACTIONS,
@@ -1519,7 +1519,7 @@ class MainWindow(Adw.ApplicationWindow):
         feature_body.append(self.feature_separator)
         self.feature_rows: dict[str, tuple[Gtk.Box, Gtk.Label]] = {}
         for title in ("Polling ceiling", "DPI stages", "Button mapping", "Sensor rotation",
-                      "DPI lighting", "Wheel guard", "DPI toggle"):
+                      "DPI lighting", "Wheel guard", "DPI toggle", "Fast trigger"):
             row = Gtk.Box(spacing=12)
             name = self._label(title, "row-title")
             name.set_hexpand(True)
@@ -1529,7 +1529,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.feature_rows[title] = row, value
             feature_body.append(row)
         self.extras_note = self._label(
-            "Wheel guard and DPI toggle are experimental readings. "
+            "Wheel guard, DPI toggle and fast trigger are experimental readings. "
             "Only detected values appear here. These controls are read-only.",
             "row-sub", wrap=True,
         )
@@ -1916,6 +1916,12 @@ class MainWindow(Adw.ApplicationWindow):
                 spin.set_value(snapped)
             finally:
                 self._loading = False
+        if self._state and self._state.feature_access and not self._state.can_write("xy_dpi"):
+            self._loading = True
+            try:
+                self.dpi_rows[index]["y"].set_value(snapped)
+            finally:
+                self._loading = False
         self._dpi_last[key] = snapped
         self._dpi_pending[index] = self._dpi_row_values(index)
         self._dpi_guards[index] = self._request_guard()
@@ -2141,34 +2147,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _caps(self) -> devices.Capabilities:
         if self._caps_snapshot is not None:
             return self._caps_snapshot
-        model = None
-        if (
-            self._state is not None
-            and self._state.cid is not None
-            and self._state.mid is not None
-        ):
-            if self._state.protocol == "v2":
-                model = devices.v2_model_for(
-                    self._state.cid,
-                    self._state.mid,
-                    self._state.vendor_id,
-                    self._state.product_id,
-                    self._state.usb_name,
-                )
-            else:
-                model = devices.MODEL_BY_CIDMID.get((self._state.cid, self._state.mid))
-        receiver = None
-        if self._state is not None and self._state.via_receiver and self._state.receiver_pid:
-            receiver = devices.receiver_for(self._state.receiver_pid, self._state.receiver_name)
-        return devices.capabilities_for(
-            model=model,
-            receiver=receiver,
-            sensor_name=self._state.sensor if self._state else None,
-            active_polling=self._state.polling_rate if self._state else 1000,
-            debounce=self._state.debounce_ms if self._state else None,
-            sleep=self._state.sleep_seconds if self._state else None,
-            usb_name=self._state.usb_name if self._state else "",
-        )
+        return capabilities.snapshot_ranges(self._state) if self._state else devices.default_capabilities()
 
     def _device_signature(self) -> tuple[object, ...]:
         try:
@@ -2275,7 +2254,7 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             notice = ""
         if not state.dpi_writable and not (telemetry or state.read_only):
-            notice = (notice + " DPI and colours are read-only until the sensor is identified.").strip()
+            notice = (notice + " DPI and colours are read-only.").strip()
         self.notice_label.set_text(notice)
         self.notice.set_reveal_child(bool(notice))
         locked = telemetry or state.read_only
@@ -2301,9 +2280,28 @@ class MainWindow(Adw.ApplicationWindow):
             self._update_dpi(state, caps)
             self._update_lighting(state)
             self._update_device(state)
+            if state.feature_access:
+                self._apply_access(state)
             self._last_device_signature = self._device_signature()
         finally:
             self._loading = False
+
+    def _apply_access(self, state: MouseState) -> None:
+        controls = {
+            "polling": (self.rate_box, self.metric_buttons["polling"]),
+            "lift_off": (self.lod_buttons_box,),
+            "motion_sync": (self.dash_motion, self.perf_sync),
+            "ripple": (self.dash_ripple, self.perf_ripple),
+            "straight_line": (self.dash_line, self.perf_line),
+            "sensor_mode": (self.sensor_mode_card,), "angle": (self.angle_card,),
+            "debounce": (self.debounce_dd,), "sleep": (self.sleep_dd,),
+            "profile": (self.metric_buttons["profile"], self.profile_card),
+            "lighting": (self.lighting_card,),
+        }
+        for feature, widgets in controls.items():
+            for widget in widgets:
+                widget.set_sensitive(state.can_write(feature))
+                widget.set_tooltip_text(state.feature_reasons.get(feature))
 
     def _update_header(self, state: MouseState, caps) -> None:
         label = "USB"
@@ -2384,7 +2382,7 @@ class MainWindow(Adw.ApplicationWindow):
     @staticmethod
     def _support_label(state: MouseState) -> str:
         if state.telemetry_only:
-            return "Battery only"
+            return "HUB identity · Read-only" if state.support == "recognised" else "Battery only"
         if state.read_only:
             return "Read-only access"
         if state.support == "verified":
@@ -2462,22 +2460,25 @@ class MainWindow(Adw.ApplicationWindow):
         if state.lod_code is not None and state.lod_code not in known_codes:
             self.lod_note.set_text(
                 f"This firmware reports lift-off level {state.lod_code}, which is not in the "
-                "verified 1 mm / 2 mm map. Choosing a value writes that level and reads it back."
+                "verified map. Changes are locked to preserve this level."
             )
 
-        # ComboRow-like DropDowns.  The current value is added to the list by
-        # capabilities_for so it can always be represented.
+        # An observed value outside the allowed list must not become selectable.
         debounce = [f"{v} ms" for v in caps.debounce_options]
         if self._dropdown_values(self.debounce_dd) != debounce:
             self.debounce_dd.set_model(Gtk.StringList.new(debounce))
         if state.debounce_ms in caps.debounce_options:
             self.debounce_dd.set_selected(caps.debounce_options.index(state.debounce_ms))
+        else:
+            self.debounce_dd.set_selected(Gtk.INVALID_LIST_POSITION)
         self.debounce_dd.set_sensitive(state.debounce_ms is not None)
         sleep = [self._sleep_label(v) for v in caps.sleep_options]
         if self._dropdown_values(self.sleep_dd) != sleep:
             self.sleep_dd.set_model(Gtk.StringList.new(sleep))
         if state.sleep_seconds in caps.sleep_options:
             self.sleep_dd.set_selected(caps.sleep_options.index(state.sleep_seconds))
+        else:
+            self.sleep_dd.set_selected(Gtk.INVALID_LIST_POSITION)
         self.sleep_dd.set_sensitive(state.sleep_seconds is not None)
 
     def _set_polling(self, hz: int) -> None:
@@ -2511,7 +2512,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.dpi_active_note.set_text(
             f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
-            + ("" if writable else " · writes need an identified sensor")
+            + ("" if writable else " · read-only")
         )
         can_change_count = bool(state.supports_stage_count)
         self.add_stage_button.set_sensitive(writable and can_change_count and state.stage_count < 8)
@@ -2536,6 +2537,8 @@ class MainWindow(Adw.ApplicationWindow):
                 if not spin.has_focus() and int(spin.get_value()) != value:
                     spin.set_value(value)
                 spin.set_sensitive(writable)
+            if state.feature_access and not state.can_write("xy_dpi"):
+                row["y"].set_sensitive(False)
             self._dpi_last[(index, "x")] = int(row["x"].get_value())
             self._dpi_last[(index, "y")] = int(row["y"].get_value())
             if writable and caps.stage_colors and state.supports_stage_colors:
@@ -2606,7 +2609,9 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _update_device(self, state: MouseState) -> None:
         self.feature_title.set_text(state.connected_name)
-        self.feature_separator.set_visible(not state.telemetry_only)
+        self.feature_separator.set_visible(not state.telemetry_only or any(
+            v is not None for v in (state.wheel_guard_ms, state.dpi_toggle_enabled, state.fast_trigger)
+        ))
         self.feature_summary.set_text(
             f"{self._support_label(state)} · {state.link_label} · FW {state.firmware or 'unknown'}"
         )
@@ -2626,17 +2631,21 @@ class MainWindow(Adw.ApplicationWindow):
                 angle = f"{state.angle_degrees}°"
                 values["Sensor rotation"] = angle if state.angle_enabled else f"Off · saved {angle}"
             if state.supports_lighting:
-                values["DPI lighting"] = "Read-only" if locked else "Available"
-            if state.wheel_guard_ms is not None:
-                values["Wheel guard"] = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "Off"
-            if state.dpi_toggle_enabled is not None:
-                values["DPI toggle"] = "On" if state.dpi_toggle_enabled else "Off"
+                writable = state.can_write("lighting") if state.feature_access else not locked
+                values["DPI lighting"] = "Available" if writable else "Read-only"
+        if state.wheel_guard_ms is not None:
+            values["Wheel guard"] = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "Off"
+        if state.dpi_toggle_enabled is not None:
+            values["DPI toggle"] = "On" if state.dpi_toggle_enabled else "Off"
+        if state.fast_trigger is not None:
+            left, right = state.fast_trigger
+            values["Fast trigger"] = f"Left {'on' if left else 'off'} · Right {'on' if right else 'off'}"
         for title, (row, value) in self.feature_rows.items():
             row.set_visible(title in values or (
-                not state.telemetry_only and title not in ("Wheel guard", "DPI toggle")
+                not state.telemetry_only and title not in ("Wheel guard", "DPI toggle", "Fast trigger")
             ))
             value.set_text(values.get(title, unavailable))
-        self.extras_note.set_visible("Wheel guard" in values or "DPI toggle" in values)
+        self.extras_note.set_visible(any(k in values for k in ("Wheel guard", "DPI toggle", "Fast trigger")))
         self.device_values["Model"].set_text(state.connected_name)
         self.device_values["Sensor"].set_text(state.sensor or "—")
         self.device_values["Connection"].set_text(state.link_label)

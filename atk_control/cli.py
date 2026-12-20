@@ -11,7 +11,7 @@ import sys
 import time
 from datetime import datetime
 
-from . import config, devices, diagnostics
+from . import capabilities, config, devices, diagnostics
 from .controller import BUTTON_ACTION_ORDER, Controller, V2Controller, controller_for
 from .logging_setup import configure as configure_logging
 from .protocol import (
@@ -163,12 +163,19 @@ def _caps_text(caps: devices.Capabilities) -> str:
         f"Polling rates:  {', '.join(str(v) for v in caps.polling_rates)} Hz",
         f"Link ceiling:   {caps.link_ceiling} Hz",
         f"Receiver:       {caps.receiver.name if caps.receiver else 'wired/direct'}",
-        f"Sensor angle:   {'yes' if caps.angle else 'no'}",
-        f"DPI lighting:   {'yes' if caps.dpi_lighting else 'no'}",
-        f"Stage colours:  {'yes' if caps.stage_colors else 'no'}",
-        f"Performance:    {'yes' if caps.performance_mode else 'no'}",
     ]
     return "\n".join(lines)
+
+
+def _print_discovery(state: MouseState) -> None:
+    if state.wheel_guard_ms is not None:
+        guard = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "off"
+        print(f"Wheel guard: {guard} (experimental readback)")
+    if state.dpi_toggle_enabled is not None:
+        print(f"DPI toggle : {_onoff(state.dpi_toggle_enabled)} (experimental readback)")
+    if state.fast_trigger is not None:
+        left, right = state.fast_trigger
+        print(f"Fast trigger: left {_onoff(left)}, right {_onoff(right)} (experimental readback)")
 
 
 def _status(controller: Controller | V2Controller, as_json: bool) -> int:
@@ -181,6 +188,10 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
         payload["supported_polling_rates"] = caps.polling_rates
         payload["dpi_min"] = caps.sensor.min_dpi
         payload["dpi_max"] = caps.sensor.max_dpi
+        if state.telemetry_only:
+            for key in ("dpi", "dpi_y", "dpi_min", "dpi_max", "active_stage", "stage_count",
+                        "link_ceiling", "polling_rate"):
+                payload[key] = None
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
     display = state.model_name
@@ -213,17 +224,13 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
     elif support == "verified":
         print("Support    : verified (tested on this model, evidence recorded)")
     if not state.dpi_writable and not state.read_only:
-        print("DPI writes : disabled until the sensor is identified")
+        print("DPI writes : disabled", state.feature_reasons.get("dpi", ""))
+    _print_discovery(state)
     if state.telemetry_only:
-        print("Settings   : unavailable (battery-only support on this 0xff05 device)")
+        print("Settings   : unavailable (read-only discovery)")
         return 0
     print(f"DPI        : {state.dpi} x {state.dpi_y}  (stage {state.active_stage + 1}/{state.stage_count})")
     print(f"Polling    : {state.polling_rate} Hz")
-    if state.wheel_guard_ms is not None:
-        guard = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "off"
-        print(f"Wheel guard: {guard} (experimental readback)")
-    if state.dpi_toggle_enabled is not None:
-        print(f"DPI toggle : {_onoff(state.dpi_toggle_enabled)} (experimental readback)")
     print(f"Motion sync: {_onoff(state.motion_sync)}")
     print(f"Ripple     : {_onoff(state.ripple_control)}")
     if state.sensor_mode is not None:
@@ -247,7 +254,7 @@ def _battery_dict(state: MouseState) -> dict:
         "battery": state.battery,
         "charging": state.charging,
         "voltage_mv": state.voltage_mv,
-        "polling_rate": state.polling_rate,
+        "polling_rate": None if state.telemetry_only else state.polling_rate,
     }
 
 
@@ -285,10 +292,8 @@ def _watch(controller: Controller | V2Controller, interval: float, count: int | 
             stamp = datetime.now().strftime("%H:%M:%S")
             battery = "?" if state.battery is None else f"{state.battery}%"
             charging = "+" if state.charging else ""
-            print(
-                f"[{stamp}] {state.connected_name:<18} {battery + charging:>5}  "
-                f"{state.polling_rate:>4} Hz"
-            )
+            rate = "" if state.telemetry_only else f"  {state.polling_rate:>4} Hz"
+            print(f"[{stamp}] {state.connected_name:<18} {battery + charging:>5}{rate}")
         seen += 1
         if count is not None and seen >= count:
             break
@@ -341,7 +346,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("scan", help="list detected ATK/VXE interfaces")
     p.add_argument("--all", action="store_true",
                    help="include interfaces that do not match the supported protocol")
-    sub.add_parser("caps", help="show supported features and ranges")
+    caps_parser = sub.add_parser("caps", help="show supported features and ranges")
+    caps_parser.add_argument("--probe", action="store_true",
+                             help="read Bitmouse feature advertisements (known V2 only)")
 
     p = sub.add_parser("battery", help="show battery level and charging state")
     p.add_argument("--json", action="store_true")
@@ -516,7 +523,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.command in (None, "status"):
             return _status(controller, bool(getattr(args, "json", False)))
         if args.command == "caps":
-            print(_caps_text(controller.caps))
+            if args.probe:
+                if not isinstance(controller, V2Controller):
+                    raise ProtocolError("Feature probe requires Bitmouse V2")
+                controller.probe_features()
+            state = controller.state
+            if state.telemetry_only:
+                print(f"{state.model_name} · {state.sensor} (read-only)")
+            else:
+                print(_caps_text(controller.caps))
+            print(*capabilities.summary(state), sep="\n")
+            _print_discovery(state)
             return 0
         if args.command == "battery":
             return _battery(controller, bool(getattr(args, "json", False)))

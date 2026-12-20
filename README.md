@@ -46,7 +46,7 @@ Type part of your model name, such as `R1` or `A9`, in the search box above the 
 
 **Verified** means an owner tested that variant. **Experimental** lets you change settings with limited hardware testing. **Read-only** lets you inspect available information without changing the mouse.
 
-The compatibility list covers variants ATK Control can identify. The [ATK HUB inventory](docs/audit/catalog.md) lists additional vendor entries that are not yet mapped.
+The list includes **175 additional read-only HUB identities**. These matches help identify your mouse when it uses a supported connection. Open **Device** or run `atkctl caps` to see what your firmware and receiver allow. [How feature access works](docs/CAPABILITIES.md)
 
 ## Install
 

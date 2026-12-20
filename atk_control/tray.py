@@ -19,7 +19,7 @@ import dbus.mainloop.glib
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 
-from . import devices
+from . import capabilities, devices
 from .config import DEFAULT_TRAY_STYLE, TRAY_STYLES
 from .state import MouseState
 
@@ -661,24 +661,7 @@ class Tray(dbus.service.Object):
                 # the v1 model table for 0xFF05 mice.
                 self.caps = caps
             else:
-                model = None
-                if state.cid is not None and state.mid is not None:
-                    if state.protocol == "v2":
-                        model = devices.v2_model_for(
-                            state.cid, state.mid, state.vendor_id,
-                            state.product_id, state.usb_name,
-                        )
-                    else:
-                        model = devices.MODEL_BY_CIDMID.get((state.cid, state.mid))
-                self.caps = devices.capabilities_for(
-                    model=model,
-                    receiver=devices.receiver_for(state.receiver_pid, state.receiver_name)
-                    if state.via_receiver and state.receiver_pid else None,
-                    sensor_name=state.sensor,
-                    active_polling=state.polling_rate,
-                    debounce=state.debounce_ms,
-                    sleep=state.sleep_seconds,
-                )
+                self.caps = capabilities.snapshot_ranges(state)
             self.polling_rates = self.caps.polling_rates
             self._message = (
                 f"{state.connected_name} — {state.battery if state.battery is not None else '?'}% · "
@@ -710,6 +693,7 @@ class Tray(dbus.service.Object):
             state.motion_sync if state else None,
             state.ripple_control if state else None,
             state.straight_line if state else None,
+            tuple(state.feature_access.items()) if state else (),
             state.read_only if state else None,
             state.telemetry_only if state else None,
             state.dpi_writable if state else None,
@@ -917,10 +901,13 @@ class Tray(dbus.service.Object):
             writable = bool(
                 connected and not state.read_only and not state.telemetry_only
             )
-            dpi_writable = bool(writable and state.dpi_writable)
         else:
             writable = False
-            dpi_writable = False
+
+        def permitted(key: str) -> bool:
+            return bool(writable and state and (not state.feature_access or state.can_write(key)))
+
+        dpi_writable = bool(state and state.dpi_writable and permitted("dpi"))
         items: list[dict] = [
             {"id": ID_STATUS, "label": self._message, "enabled": False},
             {"id": ID_SEP1, "type": "separator"},
@@ -930,14 +917,14 @@ class Tray(dbus.service.Object):
             children.append({
                 "id": ID_POLLING_BASE + hz,
                 "label": f"{hz} Hz",
-                "enabled": writable,
+                "enabled": permitted("polling"),
                 "toggle-type": "radio",
                 "toggle-state": 1 if connected and self._rate() == hz else 0,
             })
         items.append({
             "id": ID_POLLING,
             "label": "Polling rate",
-            "enabled": writable,
+            "enabled": permitted("polling"),
             "children": children,
             "children-display": "submenu",
         })
@@ -964,35 +951,35 @@ class Tray(dbus.service.Object):
                 profile_children.append({
                     "id": ID_PROFILE_BASE + number,
                     "label": f"Profile {number}",
-                    "enabled": writable,
+                    "enabled": permitted("profile"),
                     "toggle-type": "radio",
                     "toggle-state": 1 if state.profile == number else 0,
                 })
             items.append({
                 "id": ID_PROFILE,
                 "label": f"Profile {state.profile} of 4",
-                "enabled": writable,
+                "enabled": permitted("profile"),
                 "children": profile_children,
                 "children-display": "submenu",
             })
         items.append({
             "id": ID_MOTION,
             "label": "Motion Sync",
-            "enabled": writable and state is not None and state.motion_sync is not None,
+            "enabled": permitted("motion_sync") and state is not None and state.motion_sync is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.motion_sync else 0,
         })
         items.append({
             "id": ID_RIPPLE,
             "label": "Ripple control",
-            "enabled": writable and state is not None and state.ripple_control is not None,
+            "enabled": permitted("ripple") and state is not None and state.ripple_control is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.ripple_control else 0,
         })
         items.append({
             "id": ID_STRAIGHT,
             "label": "Angle snapping",
-            "enabled": writable and state is not None and state.straight_line is not None,
+            "enabled": permitted("straight_line") and state is not None and state.straight_line is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.straight_line else 0,
         })

@@ -9,7 +9,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from . import config
+from . import capabilities, config
 from .state import MouseState
 
 
@@ -242,14 +242,19 @@ def report_text(state: MouseState, device_path: str | None = None,
     lines.append(f"- Battery: {_safe(state.battery)}%")
     lines.append(f"- Charging: {_safe(state.charging)}")
     lines.append(f"- Voltage: {state.voltage_mv} mV" if state.voltage_mv else "- Voltage: unknown")
-    lines.append(f"- Active DPI: {state.dpi} x {state.dpi_y}")
-    lines.append(f"- DPI stages: {', '.join(f'{x}x{y}' for x, y in state.stages)}")
-    lines.append(f"- Active stage: {state.active_stage + 1} of {state.stage_count}")
-    lines.append(f"- Polling: {state.polling_rate} Hz")
-    if caps is not None:
-        lines.append(f"- Link ceiling: {caps.link_ceiling} Hz")
-        lines.append(f"- DPI range: {caps.sensor.min_dpi}-{caps.sensor.max_dpi} ({caps.sensor.name})")
-        lines.append(f"- Polling choices: {', '.join(str(v) for v in caps.polling_rates)} Hz")
+    if not state.telemetry_only:
+        lines.append(f"- Active DPI: {state.dpi} x {state.dpi_y}")
+        lines.append(f"- DPI stages: {', '.join(f'{x}x{y}' for x, y in state.stages)}")
+        lines.append(f"- Active stage: {state.active_stage + 1} of {state.stage_count}")
+        lines.append(f"- Polling: {state.polling_rate} Hz")
+        if caps is not None:
+            lines.append(f"- Link ceiling: {caps.link_ceiling} Hz")
+            lines.append(f"- DPI range: {caps.sensor.min_dpi}-{caps.sensor.max_dpi} ({caps.sensor.name})")
+            lines.append(f"- Polling choices: {', '.join(str(v) for v in caps.polling_rates)} Hz")
+    if state.feature_access:
+        lines.extend(["", "## Feature access", ""])
+        lines.extend(f"- {line}" for line in capabilities.summary(state))
+        lines.extend(f"- HUB {flag}: {value}" for flag, value in state.vendor_flags.items())
     lines.append("")
     lines.append("## Settings read from the mouse")
     lines.append("")
@@ -258,6 +263,7 @@ def report_text(state: MouseState, device_path: str | None = None,
         ("Lift-off distance", f"{state.lod_mm:.1f} mm" if state.lod_mm else None),
         ("Debounce", f"{state.debounce_ms} ms" if state.debounce_ms is not None else None),
         ("Wheel guard (experimental, ms)", state.wheel_guard_ms),
+        ("Fast trigger (left, right)", state.fast_trigger),
         ("DPI toggle (experimental)", state.dpi_toggle_enabled),
         ("Motion Sync", state.motion_sync),
         ("Ripple control", state.ripple_control),

@@ -402,10 +402,10 @@ def v2_model_for(cid: int | None, mid: int | None,
 def model_for(cid: int | None, mid: int | None,
               vendor_id: int, product_id: int,
               usb_name: str = "") -> Model | None:
-    if cid is not None and mid is not None:
-        model = MODEL_BY_CIDMID.get((cid, mid))
-        if model is not None:
-            return model
+    if cid is not None or mid is not None:
+        if cid is None or mid is None:
+            return None
+        return MODEL_BY_CIDMID.get((cid, mid))
     model = MODEL_BY_USB.get((vendor_id, product_id))
     if model is not None:
         return model
@@ -444,14 +444,6 @@ class Capabilities:
     link_ceiling: int = 1000
 
 
-def _with_current(values: list[int], current: int | None) -> list[int]:
-    result = list(dict.fromkeys(values))
-    if current is not None and current not in result:
-        result.append(current)
-        result.sort()
-    return result
-
-
 def capabilities_for(
     *,
     model: Model | None,
@@ -472,7 +464,6 @@ def capabilities_for(
     else:
         ceiling = 1000
     polling = [hz for _code, hz in POLLING_CODES if hz <= ceiling]
-    polling = _with_current(polling, active_polling)
 
     # The vendor UI exposes 1 mm / 2 mm for the current ATK/VXE mice; PAW3950
     # and PAW3950DM additionally expose a 0.7 mm option (code 3).
@@ -481,22 +472,17 @@ def capabilities_for(
         choices.insert(0, (3, 0.7))
     name = model.name if model else fallback_name(usb_name)
     brand = model.brand if model else ("VXE" if "vxe" in usb_name.lower() else "ATK")
-    model_source = model
+    debounce_choices = model.debounce_options if model else None
     return Capabilities(
         name=name,
         brand=brand,
         sensor=sensor,
-        model=model_source,
+        model=model,
         receiver=receiver,
         polling_rates=polling,
         lift_off_choices=choices,
-        debounce_options=_with_current(
-            list(model.debounce_options)
-            if model is not None and model.debounce_options is not None
-            else list(DEFAULT_DEBOUNCE_OPTIONS),
-            debounce,
-        ),
-        sleep_options=_with_current(list(DEFAULT_SLEEP_OPTIONS), sleep),
+        debounce_options=list(DEFAULT_DEBOUNCE_OPTIONS if debounce_choices is None else debounce_choices),
+        sleep_options=list(DEFAULT_SLEEP_OPTIONS),
         dpi_lighting=model.dpi_lighting if model else True,
         stage_colors=model.stage_colors if model else True,
         angle=model.angle_supported if model else True,

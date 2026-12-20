@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from atk_control import devices  # noqa: E402
+from atk_control.hub_data import HUB  # noqa: E402
 
 OUTPUT = ROOT / "docs" / "devices.csv"
 LABELS = {
@@ -21,6 +22,11 @@ def render() -> str:
     rows = []
     for protocol, models in (("0xFF02", devices.MODEL_BY_CIDMID),
                              ("0xFF05", devices.V2_MODEL_BY_CIDMID)):
+        family = "v1" if protocol == "0xFF02" else "v2"
+        for (driver, cid, mid), (name, sensor, _) in HUB.items():
+            if family == driver and (cid, mid) not in models:
+                rows.append((name.replace(" +", "+"), "Read-only (HUB identity)",
+                             sensor, f"{cid}, {mid}", protocol))
         for model in models.values():
             name = model.name.replace(" +", "+")
             if not name.startswith(model.brand + " "):

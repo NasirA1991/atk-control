@@ -2,6 +2,8 @@
 
 Reviewed 2026-12-20 against ATK Control 0.9.22 and [ATK HUB Web](https://hub.atk.pro/) 3.2.37. [Look up a model, USB ID or feature flag](catalog.md). For confirmed hardware results use the [hardware guide](../HARDWARE.md).
 
+> This audit describes the reviewed 0.9.22 baseline. See the [0.10.0 implementation and independent hardware checks](../CAPABILITIES.md) for expanded recognition, firmware gates and optional Bitmouse discovery.
+
 ## Coverage
 
 | Driver family | HUB identities | Local identities | Missing |

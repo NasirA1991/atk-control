@@ -179,6 +179,12 @@ class TrayIconTests(unittest.TestCase):
     def _item(items, item_id):
         return next(item for item in items if item.get("id") == item_id)
 
+    def test_individual_capability_locks(self) -> None:
+        items = self._menu_items(feature_access={"polling": "read-only", "motion_sync": "writable"})
+        self.assertTrue(self._item(items, ID_MOTION)["enabled"])
+        for item in (ID_POLLING, ID_DPI, ID_RIPPLE, ID_PROFILE):
+            self.assertFalse(self._item(items, item)["enabled"])
+
     def test_read_only_tray_disables_all_write_items(self) -> None:
         items = self._menu_items(read_only=True)
         for item_id in (ID_POLLING, ID_DPI, ID_PROFILE, ID_MOTION, ID_RIPPLE, ID_STRAIGHT):

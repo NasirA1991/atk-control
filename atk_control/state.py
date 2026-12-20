@@ -44,6 +44,19 @@ class MouseState:
     support: str = ""
     protocol: str = "v1"
 
+    # Resolved by capabilities.resolve after a read. Empty on legacy snapshots.
+    feature_access: dict[str, str] = field(default_factory=dict)
+    feature_reasons: dict[str, str] = field(default_factory=dict)
+    vendor_flags: dict[str, bool] = field(default_factory=dict)
+    advertised: dict[str, bool] = field(default_factory=dict)
+    polling_observed: bool = False
+    stages_observed: bool = False
+    fast_trigger: tuple[bool, bool] | None = None
+
+    def can_write(self, feature: str) -> bool:
+        return (not self.read_only and not self.telemetry_only
+                and self.feature_access.get(feature) == "writable")
+
     # Telemetry
     battery: int | None = None
     charging: bool | None = None
@@ -122,6 +135,8 @@ def read_only_reason(state: MouseState) -> str | None:
     """
     if not state.read_only and not state.telemetry_only:
         return None
+    if state.telemetry_only and state.support == "recognised":
+        return "HUB identity recognised. Only read-only observations are available."
     if state.telemetry_only:
         return "Battery-only support; settings are not available yet."
     if state.support == "recognised" or state.experimental:

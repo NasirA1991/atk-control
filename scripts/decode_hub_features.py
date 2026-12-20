@@ -1,20 +1,21 @@
 """Inspect a captured Bitmouse feature reply offline. No device access."""
 import argparse
+import sys
+from pathlib import Path
 
-FEATURES = (
-    "DPI toggle", "Reverse scrolling", "Sensor offset V2", "13K sensor mode",
-    "Turn around", "Glass mode", "LOD 26", "Frame sync",
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from atk_control import protocol  # noqa: E402
 
 
 def decode_features(reply: bytes) -> dict[str, bool]:
-    """Accept a successful one-byte B1 reply with or without report ID 8."""
-    if reply.startswith(b"\x08"):
-        reply = reply[1:]
-    if (len(reply) < 7 or reply[:2] != b"\x72\x00"
-            or reply[4:6] != b"\xb1\x01" or reply[3] not in (0, 1)):
+    try:
+        data = protocol.decode_v2_reply(reply, protocol.V2_CMD_READ_FEATURES)
+    except protocol.ProtocolError as exc:
+        raise ValueError(str(exc)) from exc
+    if not data:
         raise ValueError("Expected a successful Bitmouse 0xb1 reply with one feature byte")
-    return {name: bool(reply[6] & (1 << bit)) for bit, name in enumerate(FEATURES)}
+    return protocol.feature_bits(data[0])
 
 
 def main() -> None:

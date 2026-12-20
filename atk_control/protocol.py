@@ -68,6 +68,7 @@ V2_CMD_READ_FIRMWARE = 0x1C
 V2_CMD_SET_SENSOR_MODE = 0x1F
 V2_CMD_READ_DONGLE_VERSION = 0x88
 V2_CMD_READ_ONLINE = 0x81
+V2_CMD_READ_FEATURES = 0xB1
 
 CMD_READ_EEPROM = 0x08
 CMD_WRITE_EEPROM = 0x07
@@ -269,6 +270,12 @@ def build_v2_frame(command: int, param_length: int, command_length: int,
     return bytes((V2_REPORT_ID,)) + bytes(frame)
 
 
+def feature_bits(mask: int) -> dict[str, bool]:
+    names = ("DPI toggle", "Reverse scrolling", "Sensor offset V2", "13K sensor mode",
+             "Turn around", "Glass mode", "LOD 26", "Frame sync")
+    return {name: bool(mask & (1 << bit)) for bit, name in enumerate(names)}
+
+
 def decode_v2_reply(raw: bytes, command: int) -> bytes | None:
     """Return the data bytes of a matching 0xff05 reply, or None."""
     if not raw:
@@ -288,7 +295,11 @@ def decode_v2_reply(raw: bytes, command: int) -> bytes | None:
         return None
     if data[1] == 0xFF:
         raise ProtocolError(f"device rejected command 0x{command:02x}")
-    length = min(data[5], len(data) - 6)
+    if data[1] != 0 or data[5] > len(data) - 6:
+        return None
+    if command == V2_CMD_READ_FEATURES and (data[5] != 1 or data[3] not in (0, 1)):
+        return None
+    length = data[5]
     return bytes(data[6:6 + length])
 
 
@@ -906,7 +917,9 @@ class V2Transport(CompxTransport):
                     break
                 payload = decode_v2_reply(raw, command)
                 if payload is not None:
-                    return payload
+                    header = raw[1:] if raw.startswith(bytes([V2_REPORT_ID])) else raw
+                    if header[3] == target:
+                        return payload
             last = ProtocolError(
                 f"the mouse did not answer v2 command 0x{command:02x} "
                 "(asleep, out of range, or another app owns it)"
@@ -947,13 +960,12 @@ class V2Transport(CompxTransport):
 
     def read_identity(self) -> tuple[int, int]:
         payload = self._command(V2_CMD_READ_IDENTITY, 8, 6)
-        if len(payload) < 3:
-            raise ProtocolError("short v2 identity reply")
-        cid = payload[1]
-        # The firmware returns a u32 LE here, but only the low byte is used
-        # by the model table.
-        mid = payload[2]
-        return cid, mid
+        if len(payload) != 6 or payload[0] != 0:
+            raise ProtocolError("invalid v2 identity reply")
+        return payload[1], int.from_bytes(payload[2:6], "little")
+
+    def read_features(self) -> dict[str, bool]:
+        return feature_bits(self._command(V2_CMD_READ_FEATURES, 3, 1)[0])
 
     def read_version(self) -> str:
         payload = self._command(V2_CMD_READ_FIRMWARE, 5, 3)

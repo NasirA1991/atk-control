@@ -22,6 +22,7 @@ supported hardware and quick installation. These guides go into detail.
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | Development setup, tests, linting and pull requests |
 | [Releasing](RELEASING.md) | Changelog style, version bump, tagging and release-notes workflow |
+| [Hardware capabilities](CAPABILITIES.md) | Feature access, firmware checks and catalog generation |
 | [Web driver comparison](audit/hub.md) | Feature gates, protocol findings and offline tools |
 | [Identity inventory](audit/catalog.md) | Look up HUB models by protocol, CID/MID or USB ID |
 | [Technical review](audit/technical-review.md) | Reproductions, hardware checks and recommendations |

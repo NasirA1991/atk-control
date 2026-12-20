@@ -12,7 +12,7 @@ If the numbers also match multiple entries, save a support report and check **Co
 
 **Verified** means an owner tested the variant. **Experimental** allows changes with limited testing. **Read-only** blocks changes.
 
-The list covers models ATK Control maps. The [ATK HUB inventory](audit/catalog.md) lists additional vendor identities that have not yet been mapped.
+The list covers 231 named identities. **Read-only (HUB identity)** means the app can match a reported identity and display catalog information on a supported connection. These 175 variants have no approved settings profile. The remaining 23 generic “Mouse” entries in the [vendor inventory](audit/catalog.md) have no reliable model name. [How feature access works](CAPABILITIES.md)
 
 ## Verified
 
@@ -73,6 +73,6 @@ Missing a model or found a broken setting? Send a [device support report](DEVICE
 
 ## Experimental readings
 
-On Compx A9 Ultimate 1,3, A9 Ultra Max 2.0 Tri-Mode 1,37 and F1 V3 Ultimate+ 1,62, **Device** can show the wheel guard interval. It represents the scroll wheel anti-mistouch setting. The F1 variant can also show DPI toggle. These fields are read-only and still need owner confirmation. A missing row means no usable reading.
+Open **Device** to see available experimental readings. Wheel guard is the delay used to prevent unintended scrolling. Some Compx mice also expose DPI toggle and left or right fast trigger. Off is a valid reading. A missing row means the app could not establish a value.
 
-Compare [driver feature flags](audit/hub.md) and the [full identity inventory](audit/catalog.md) when investigating a variant. Only the support tables above describe app support.
+For locally profiled Bitmouse devices, `atkctl caps --probe` can query advertised features. It does not change settings. Normal startup skips this request. See the [feature rules and hardware checks](CAPABILITIES.md#read-only-research) and [vendor inventory](audit/catalog.md).

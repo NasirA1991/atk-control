@@ -44,6 +44,9 @@ buttons (`0x05`), profile (`0x0a`), angle snap (`0x0b`), ripple (`0x0c`),
 Motion Sync (`0x0d`), lighting (`0x14`), sleep (`0x15`), debounce (`0x16`) and
 sensor mode (`0x1f`). ATK Control does not expose V2 sensor rotation or stage count changes.
 HUB has a candidate rotation memory read on some variants.
+Identity replies contain operation zero, one CID byte and four little-endian MID bytes.
+The optional `atkctl caps --probe` sends `0xb1` with parameter length 3 and command length 1.
+The [capability rules](CAPABILITIES.md) describe the checked reply and configuration gates.
 See [Bitmouse feature discovery](audit/hub.md#bitmouse). Unknown identities are discovered but never written.
 
 This was reimplemented from the public `atk-hub-linux` and `atk-tool` protocol
@@ -115,7 +118,7 @@ Two details from that work are worth repeating:
 | `0x002c` | DPI stage colours (four bytes per colour, in groups of two) |
 | `0x004c` | DPI indicator LED effect, brightness, speed |
 | `0x00a9` | debounce, Motion Sync, sleep, straight-line, ripple |
-| `0x00b5` | sensor performance mode |
+| `0x00b5` | sensor sleep enable, sleep delay and performance mode, each a checked pair. See the [MAD R+ capture](CAPABILITIES.md#read-only-research) |
 | `0x00bd` | sensor rotation angle and enable switch (may be unprogrammed) |
 | `0x0060`–`0x0074` | button assignment records (four bytes each; read/write) |
 

@@ -20,7 +20,7 @@ from .controller import (
     controller_for,
 )
 from .protocol import DeviceInfo, DeviceNotFound, PermissionDenied, ProtocolError, discover
-from .state import Button, MouseState
+from .state import Button, MouseState, read_only_reason
 
 StateCallback = Callable[[MouseState, set[str]], None]
 LinkCallback = Callable[[bool, str | None], None]
@@ -445,19 +445,7 @@ class DeviceWorker:
                 had_pending = bool(self._pending)
                 self._pending.clear()
             if had_pending:
-                if getattr(controller.state, "telemetry_only", False):
-                    self._toast(
-                        "Battery-only support for this protocol; settings are not available yet."
-                    )
-                elif getattr(controller.state, "experimental", False):
-                    self._toast(
-                        "Read-only catalog entry: identity and telemetry only until "
-                        "a hardware report adds this model."
-                    )
-                else:
-                    self._toast(
-                        "This model is not in the supported database yet; settings are read-only."
-                    )
+                self._toast(read_only_reason(controller.state) or "Device is read-only")
                 # A direct caller can change a bound control before the worker
                 # rejects the write. Re-emit so the window shows the real state.
                 self._emit_state(controller.state, set())

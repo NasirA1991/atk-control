@@ -56,7 +56,11 @@ fields plus:
 - `supported_polling_rates` — rates the app offers;
 - `dpi_min`, `dpi_max` — sensor range.
 
-The experimental fields `wheel_guard_ms` and `dpi_toggle_enabled` are
+`feature_access` maps each control to `writable`, `read-only` or `unavailable`.
+`feature_reasons` explains restrictions. `vendor_flags` lists explicit HUB metadata.
+Catalog-only devices return `null` for unverified DPI and polling ranges.
+
+The experimental fields `wheel_guard_ms`, `fast_trigger` (left and right) and `dpi_toggle_enabled` are
 `null` when unavailable. Zero and `false` mean off. See [eligible models](HARDWARE.md#experimental-readings).
 
 RF identifiers are partially redacted in JSON output.
@@ -81,11 +85,16 @@ atkctl scan --all
 `scan` is read-only and is the first command to try when the app cannot find
 the mouse.
 
-### `atkctl caps`
+### `atkctl caps [--probe]`
 
-Prints the selected model's capabilities: sensor, DPI range and step, polling
-rates, receiver link ceiling, and whether angle, DPI lighting, per-stage
-colours and performance modes are exposed.
+Shows model, ranges, link ceiling and per-feature access with reasons. Use
+`atkctl status --json` for the normal machine-readable snapshot.
+
+Add `--probe` on a locally profiled Bitmouse V2 device to request its feature
+byte. A positive bit means advertised support. It does not grant write access
+or confirm that a feature is on. The command can also show DPI toggle state
+when the configuration confirms it. Other protocols and catalog-only devices
+skip the query and return an error. See [discovery details](CAPABILITIES.md).
 
 ### `atkctl battery [--json]`
 
@@ -188,8 +197,7 @@ writable by ATK Control, so `sensor-mode` accepts only 0–2.
 maps those names to the values the firmware exposes; 0.7 mm is available only
 on supported PAW3950/PAW3950DM sensors. Numeric values within the exposed
 range snap to the nearest available choice; values outside it and non-finite
-values are rejected. `angle` is available only where the
-model exposes rotation; `--off` disables it.
+values are rejected. An unmapped current level locks lift-off changes so it can be preserved. `angle` requires a readable rotation row and any applicable firmware minimum. `--off` disables it.
 
 `add-stage` and `remove-stage` add or remove the last DPI stage on v1 models.
 They are not supported on the experimental A9 Pro Max 2.0 `0xFF05` protocol,
