@@ -381,14 +381,17 @@ class Controller:
             speed_index = 1
         return mode, brightness, speed_index
 
-    def _read_profile(self) -> int | None:
-        try:
-            profile = self.transport.read_profile()
-        except ProtocolError:
-            return None
+    def _read_profile_strict(self) -> int | None:
+        profile = self.transport.read_profile()
         if profile is None:
             return None
         return profile + 1
+
+    def _read_profile(self) -> int | None:
+        try:
+            return self._read_profile_strict()
+        except ProtocolError:
+            return None
 
     def _read_buttons(self, include_bottom: bool = True) -> list[Button]:
         """Return all button slots without collapsing unreadable records.
@@ -614,8 +617,6 @@ class Controller:
             state.voltage_mv = voltage if isinstance(voltage, int) else None
         except ProtocolError:
             pass
-        if self.model and self._read_profile() != state.profile:
-            return self.read_full()
         system = self._read_optional(ADDR_SYSTEM, 10)
         if system is not None:
             polling, count, active = self._decode_system(system)
@@ -634,6 +635,8 @@ class Controller:
         if receiver_info is not None:
             state.receiver_online = bool(receiver_info["online"])
             state.rf_id = receiver_info["rf_id"]
+        if self.model and self._read_profile() != state.profile:
+            return self.read_full()
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
@@ -766,6 +769,7 @@ class Controller:
         group = bytearray(self.transport.read_eeprom(group_address, 8))
         self._require(len(group) == 8, "Incomplete stage colour group")
         group[(index % 2) * 4:(index % 2) * 4 + 4] = packed
+        _check_target(self)
         self.transport.write_eeprom(group_address, bytes(group))
         time.sleep(0.03)
         confirmed_raw = self.transport.read_eeprom(group_address, 8)
@@ -792,6 +796,7 @@ class Controller:
         block = bytearray(self.transport.read_eeprom(ADDR_ADVANCED, 10))
         self._require(len(block) == 10, "Incomplete advanced settings row")
         block[offset:offset + 2] = pack_pair(value)
+        _check_target(self)
         self.transport.write_eeprom(ADDR_ADVANCED, bytes(block))
         time.sleep(0.04)
         confirmed = self.transport.read_eeprom(ADDR_ADVANCED, 10)
@@ -855,6 +860,7 @@ class Controller:
         row = bytearray(self.transport.read_eeprom(ADDR_SENSOR_MODE, 6))
         self._require(self._decode_sensor_mode(bytes(row)) is not None, "Invalid sensor mode row")
         row[4:6] = pack_pair(mode)
+        _check_target(self)
         self.transport.write_eeprom(ADDR_SENSOR_MODE, bytes(row))
         time.sleep(0.04)
         confirmed = self._read_sensor_mode()
@@ -891,6 +897,7 @@ class Controller:
         key_class, value1, value2, label = BUTTON_ACTIONS[action]
         address = button_address(index)
         packed = pack_button_record(key_class, value1, value2)
+        _check_target(self)
         self.transport.write_eeprom(address, packed)
         time.sleep(0.04)
         confirmed = self.transport.read_eeprom(address, 4)
@@ -984,6 +991,7 @@ class Controller:
             group = bytearray(self.transport.read_eeprom(group_address, 8))
             self._require(len(group) == 8, "Incomplete stage colour group")
 
+        _check_target(self)
         self.transport.write_eeprom(address, packed)
         time.sleep(0.03)
         confirmed = unpack_dpi_stage(self.transport.read_eeprom(address, 4), family)
@@ -1061,6 +1069,7 @@ class Controller:
         block[2:4] = pack_pair(0 if mode == 0 else (0x10, 0x80, 0xFF)[brightness])
         block[4:6] = pack_pair((1, 3, 5)[speed])
         block[6:8] = pack_pair(0 if mode == 0 else 1)
+        _check_target(self)
         self.transport.write_eeprom(ADDR_DPI_LIGHT, bytes(block))
         time.sleep(0.04)
         confirmed_mode, confirmed_brightness, confirmed_speed = self._read_lighting()
@@ -1115,14 +1124,17 @@ class Controller:
             switched = True
             time.sleep(0.18)
             _check_target(self, check_profile=False)
-            if self._read_profile() != other:
+            temporary = self._read_profile_strict()
+            if temporary is None:
+                raise ProtocolError("The mouse did not report the temporary profile while saving")
+            if temporary != other:
                 raise StaleSession("Could not verify the temporary profile while saving")
             self.transport.set_profile(current - 1)
-            switched = False
             time.sleep(0.22)
             confirmed = self._read_profile()
             self._require(confirmed == current,
                           "The mouse did not return to its profile after saving")
+            switched = False
         except StaleSession:
             # Another bank or mouse may now be selected. A blind restoration
             # could change settings on the wrong target.
@@ -1520,8 +1532,16 @@ class V2Controller:
                 or state.telemetry_only or not state.feature_access
                 or state.receiver_online is False or state.vendor_id not in protocol.SUPPORTED_VIDS):
             raise ProtocolError("Feature discovery requires a known, online Bitmouse device")
+        _check_target(self)
         try:
-            state.advertised = self.transport.read_features()
+            try:
+                state.advertised = self.transport.read_features()
+            except ProtocolError:
+                # A failed discovery request must not leave an old permission
+                # snapshot behind if the target changed while it was in flight.
+                _check_target(self)
+                raise
+            _check_target(self)
             if state.advertised.get("DPI toggle"):
                 self._apply_config(state, self._confirmed_config())
         finally:
@@ -1535,16 +1555,6 @@ class V2Controller:
         self._apply_battery(state)
         if self.model is None:
             return state
-        try:
-            config = self.transport.read_config()
-        except ProtocolError:
-            config = b""
-        profile = self._config_profile(config)
-        if profile is not None and profile != state.profile:
-            # Every cached record belongs to the old bank, even if the
-            # active stage index happens to be identical.
-            return self.read_full()
-        self._apply_config(state, config)
         # The stage button on the mouse changes the active index without
         # touching the config block, so read the one byte and reload only when
         # it moved.
@@ -1561,6 +1571,17 @@ class V2Controller:
                 state.receiver_online = self.transport.read_online()
             except ProtocolError:
                 pass
+        try:
+            config = self.transport.read_config()
+        except ProtocolError:
+            config = b""
+        profile = self._config_profile(config)
+        if profile is not None and profile != state.profile:
+            # Every cached record belongs to the old bank, even if the
+            # active stage index happens to be identical.  Reading the
+            # config last also catches a switch during the stage read.
+            return self.read_full()
+        self._apply_config(state, config)
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
@@ -1771,6 +1792,7 @@ class V2Controller:
             raise ProtocolError("Button record is unreadable")
         if not force and removes_last_left_click(self.state.buttons, index, action):
             raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
+        _check_target(self)
         self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
         self._read_buttons(self.state)
         actual = self.state.buttons[index].action_id if index < len(self.state.buttons) else ""

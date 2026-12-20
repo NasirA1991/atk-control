@@ -25,11 +25,15 @@ The 56 local profiles include seven verified, 23 experimental and 26 read-only v
 
 - Before editing, both controllers check the active profile. Through a receiver they also check the paired identity. Full reads compare profile numbers before and after collecting settings. A profile change during a live poll triggers a full refresh even if the active DPI index is unchanged.
 - A stale target cancels pending edits. Review the newly displayed profile before trying again. A device can change between individual HID transactions, so these checks cannot make a multi-command edit atomic.
+- Methods that read a row before writing it revalidate the target immediately before the write. A discovery probe revalidates before and after its feature read and after a failed read. A temporary-profile read failure during a save restores the original bank when the same target can still be verified.
 - The same DPI limits apply to typed values, a copied Compx stage and Bitmouse activation or colour packets. If a linked-axis mouse already holds unequal values, set the stage to a supported equal pair before copying or resending it.
 - Bitmouse reset needs a complete, restorable mapping and a fresh read after the reset. The `buttons_reset` decision is separate from `buttons`. A failed verification means the actual setting is uncertain. Refresh before retrying.
 - Rate, sensor mode, lighting and switch confirmations reject unknown codes. Compx polling also requires a valid checksum. No new write commands or model permissions are introduced.
+- These guards add HID traffic: target revalidation can add identity and profile reads, and reset performs them around each write. That trade-off is deliberate for safety; consolidate duplicate nested checks and measure latency on each link before the release candidate.
 
-The [safety regression tests](../tests/test_hardware_safety.py) use simulated transports. Run them with `python3 -m unittest discover -s tests -p test_hardware_safety.py`. They cover profile changes, left-click protection, DPI records, malformed replies, queued edits and partial resets.
+The [safety regression tests](../tests/test_hardware_safety.py) and the [independent review cases](../tests/test_hardware_safety_review.py) use simulated transports. Run them with `python3 -m unittest discover -s tests -p 'test_hardware_safety*.py'`. They cover profile changes, left-click protection, DPI records, malformed replies, queued edits, partial resets, target changes during reads and save rollback.
+
+The [hardware-safety follow-up review](audit/hardware-safety-review-0.10.md) records the independent reproductions, the remaining release blockers and the measured HID-query cost of these guards.
 
 ## Read-only research
 
