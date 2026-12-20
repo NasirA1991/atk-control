@@ -1,0 +1,69 @@
+# Is my mouse supported?
+
+**[Search the device list](devices.csv)** · [Installation](INSTALLATION.md) · [Request support](DEVICE_REPORTS.md)
+
+On GitHub, type part of your model name in the filter above the table. Try `MAD R`, `R1` or `X1`. The list includes every variant in the app's model tables. You can also filter by sensor or support level.
+
+| Support | What you can do |
+| --- | --- |
+| **Verified** | Change available settings. An owner tested this variant on the links documented below. Individual features can still have gaps. |
+| **Experimental** | Change available settings. Hardware testing is incomplete, so record your starting values first. |
+| **Read-only** | Inspect the information the device provides. Settings are locked. |
+
+## Identify your variant
+
+Check **Device → Hardware** for the sensor and the **CID / MID** pair. These are two numbers the mouse reports. A receiver can work with several mice, so its USB ID alone cannot identify yours.
+
+For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
+
+## Verified
+
+| Mouse | Tested connection | Details |
+| --- | --- | --- |
+| ATK MAD R+ | MAD 8K dongle | ID 2,54. The rotation control depends on the firmware's angle reading. |
+| ATK A9 Ultimate | USB cable and 8K receiver | ID 1,3. The tested cable reported 4,000 Hz. |
+| ATK A9 Ultra Max 2.0 Tri-Mode | 8K NANO receiver | ID 1,37. No DPI lighting or 0 ms debounce. Cable operation remains unverified. |
+| ATK A9 Plus 3.0 | USB cable and 1K receiver | ID 2,34. No rotation, lighting or performance mode. |
+| VXE R1 Pro | 1K and 4K receivers | ID 2,8 on `0xFF02`. Other R1 Pro variants are experimental. |
+| VXE R1 NK (NearLink) | USB cable and 1K receiver | ID 2,67. Lighting and stage colours are available. The other R1 NK below differs. |
+| VXE R1 SE+ (HyperCore 26K) | USB cable and 1K receiver | ID 2,22. The lowest available debounce is 1 ms. |
+
+## Experimental
+
+The [full list](devices.csv) includes the MAD R family, other R1 variants, X1 Pro Max and additional A9 models. Watch for these differences.
+
+| Variant | What to expect |
+| --- | --- |
+| Dragonfly A9 Pro Max 2.0 | USB and 8K receiver. The sensor varies by ID. Stage count is fixed and rotation is unavailable. |
+| R1 NK, ID 2,8 on `0xFF05` | USB and 1K receiver. No lighting, rotation or performance mode. |
+| R1 SE+, IDs 2,31 and 2,32 | 1K receiver. Polling and DPI were tested on 2,31. The 2,32 entry is based on a report. |
+| F1 V3 Ultimate+ | 8K receiver. PAW3955 DPI support awaits owner verification of changes. |
+| A9 NB Ultra | 8K receiver. No performance mode. |
+
+## Read-only
+
+The VXE Dragonfly R2 and other recognised variants can provide limited information. An unknown device may provide only battery data or a list of interfaces. [Send a device report](DEVICE_REPORTS.md) to help identify it.
+
+## Features
+
+| Page | What to look for |
+| --- | --- |
+| **Overview** | Battery, charging, active DPI, polling rate and profile |
+| **DPI** | A stage is a saved sensitivity. Set X and Y together or separately, select the active stage and adjust stage colours where available. |
+| **Performance** | Polling rate, debounce, sleep timer, Motion Sync, ripple control, straight-line correction, rotation and lift-off distance |
+| **Buttons** | Standard clicks, back and forward, DPI actions and disabled buttons. Some mice have a sixth button underneath. |
+| **Lighting** | Turn the DPI indicator off or choose steady or breathing effects. |
+| **Device** | Select the active cable or receiver, inspect firmware, switch among up to four profiles or save a support report. |
+| **Preferences** | Choose a tray style, startup behaviour, refresh intervals and low-battery alerts. |
+
+The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz, a 4K at 4,000 Hz and an 8K at 8,000 Hz. The mouse may impose a lower limit. Use [`atkctl caps`](CLI.md#read-only-commands) to check this connection.
+
+## Limitations
+
+- Use USB or the paired receiver for configuration. Bluetooth configuration is unavailable.
+- Sensor modes include Basic, Competitive and Competitive MAX where supported. Competitive MAX 13K is display-only.
+- A lift-off reading such as **level 6 (unmapped)** has no confirmed distance. Leave it unchanged if you need to restore that exact level.
+- Changing a custom button assignment or restoring defaults can erase a shortcut or macro. ATK Control cannot recreate it.
+- Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control also lacks configuration import/export, receiver pairing and factory reset.
+
+[Model evidence and USB IDs](PROTOCOL.md#hardware-evidence) · [How support levels are assigned](TESTING.md#promotion-criteria) · [Back to all guides](README.md)

@@ -1,58 +1,22 @@
-# Installing ATK Control
+# Install ATK Control on Linux
 
-ATK Control runs on Linux with GTK4 and libadwaita. The AUR package is the
-recommended option on Arch-based distributions; Flatpak and AppImage are
-self-contained alternatives that still need host access to the mouse.
+[Guided installer](#one-line-installer) · [Arch](#arch-linux-and-derivatives-aur) · [Flatpak](#flatpak) · [AppImage](#appimage) · [Source](#from-source) · [Remove](#update-or-remove)
 
-> **Do not run ATK Control as root.** The application needs read/write access
-> to the mouse's hidraw node, not superuser privileges. Install the udev rule
-> described below instead.
+Choose **one** method. For most users, start with the guided installer. If you already use an AUR helper, install the Arch package directly.
 
-## Choose an installation method
+| Method | How you launch it | Device permissions |
+| --- | --- | --- |
+| Guided installer | Depends on the selected package | Installer handles the rule |
+| Arch package | Application menu or `atk-control` | Included |
+| Manual Flatpak bundle | Application menu or `flatpak run io.github.atkcontrol.AtkControl` | Install the rule on the host |
+| AppImage | Run the downloaded file | Install the rule on the host |
+| Source | Application menu or `atk-control` | Included for system installs |
 
-| Method | Best for | Dependency handling | udev rule |
-| --- | --- | --- | --- |
-| One-line installer (`get.sh`) | Any distribution; picks AUR, Flatpak or tarball | Verified download; dependency check | Depends on the chosen method |
-| AUR (`atk-control`) | Arch Linux, CachyOS, EndeavourOS, Manjaro | Installed by the package | Included |
-| Flatpak | Distribution-independent desktop install | Bundled app; GNOME runtime required | Manual, on the host |
-| AppImage | Trying the app without installing packages | Uses host GTK/Python libraries | Manual, on the host |
-| Source | Development or unsupported distributions | Host libraries | Manual or via `install.sh` |
-
-Download examples use `X.Y.Z` for the release you downloaded. Check the
-[release page](https://github.com/NasirA1991/atk-control/releases/latest) for
-the current version.
-
-The AUR and source installs put `atk-control` and `atkctl` on your `PATH`.
-Flatpak and AppImage launch the app from their bundle; the Flatpak CLI is
-available as `flatpak run --command=atkctl io.github.atkcontrol.AtkControl`.
-The AppImage CLI is available as `./atk-control-X.Y.Z-x86_64.AppImage atkctl status`
-(and as `usr/bin/atkctl` after extracting it). The CLI does not require GTK, but
-every method requires the same hidraw permissions.
-
-## Requirements
-
-- Linux with a graphical session for the app (the CLI can run headless).
-- Python 3.10 or newer for source and AppImage installs.
-- PyGObject, GTK4, libadwaita, pycairo and dbus-python for source and AppImage
-  installs.
-- A supported ATK/VXE mouse, its receiver or USB cable.
-- Read/write access to `/dev/hidraw*` through the udev rule.
-
-A StatusNotifierItem host is optional. KDE Plasma provides one; GNOME needs an
-extension such as AppIndicator. The app works without a tray using
-`atk-control --no-tray`.
+Run the app as your **normal desktop user**. Administrator access is needed for system files and device permissions. [Check compatibility](HARDWARE.md) before you install.
 
 ## One-line installer
 
-`get.sh` is served from `main` and downloads a release. It picks the AUR on
-Arch-based systems, Flatpak where it is installed, and the release tarball
-otherwise:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh | bash
-```
-
-Read it first if you prefer:
+The installer chooses the AUR on Arch-based systems, Flatpak if available elsewhere, or the source tarball. Download the script first so you can inspect it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh -o get.sh
@@ -60,242 +24,167 @@ less get.sh
 bash get.sh
 ```
 
-It refuses to run as root, verifies every download against `SHA256SUMS` and
-confirms the plan before changing anything. Options: `--user`, `--method
-aur|flatpak|tarball`, `--version X.Y.Z`, `--yes`, `--dry-run` and `--uninstall`.
-On a non-Arch system without Flatpak, pass `--method tarball`. Read the script
-before running it, and never pipe it from `curl` into `sudo`.
+Press `q` to leave the viewer. Check the installation plan before confirming. The script runs as your user and requests privileges where needed. It checks downloaded release assets against the release's `SHA256SUMS`.
+
+<details>
+<summary>One-line command and installer options</summary>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NasirA1991/atk-control/main/get.sh | bash
+```
+
+| Option | Purpose |
+| --- | --- |
+| `--dry-run` | Preview the selection without installing |
+| `--method aur`, `--method flatpak` or `--method tarball` | Choose the package format |
+| `--user --method tarball` | Install under `~/.local`. The host rule still requires administrator access. |
+| `--version X.Y.Z` | Choose a release for tarball or Flatpak. The AUR installs by package name. |
+| `--yes` | Accept the plan without prompting |
+| `--uninstall` | Remove the recorded installation |
+
+</details>
 
 ## Arch Linux and derivatives (AUR)
-
-Install the stable package:
 
 ```bash
 paru -S atk-control
 ```
 
-or with another AUR helper:
+If you use yay, run `yay -S atk-control`. The package includes dependencies, desktop files and a udev rule. Reconnect the receiver or cable after installation.
+
+Use [atk-control-git](https://aur.archlinux.org/packages/atk-control-git) for development builds. To build the local `PKGBUILD` from a checkout, use `makepkg -si`.
+
+## Manual downloads
+
+Download your package and `SHA256SUMS` from the **same** [GitHub release](https://github.com/NasirA1991/atk-control/releases/latest). In the examples, replace `X.Y.Z` with the downloaded version. From the download directory, check the file before running it.
 
 ```bash
-yay -S atk-control
+sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-For the latest development commit, install `atk-control-git` instead. The
-package installs the desktop entry, icons, Python modules and the udev rule.
-Reconnect the mouse or receiver once after installation so the new rule
-applies.
-
-If you build the checkout locally, `makepkg -si` in the repository uses the
-local `PKGBUILD`. The published AUR package builds from the release tarball.
+Look for the exact package filename followed by `OK`. The check detects a mismatch with the published file. It relies on the same release source for the checksums.
 
 ## Flatpak
 
-Download the `.flatpak` bundle from the
-[latest release](https://github.com/NasirA1991/atk-control/releases/latest),
-then install it for your user:
+Use the `.flatpak` asset on x86-64 Linux. The bundle uses the GNOME 50 runtime. If Flatpak cannot resolve it, see [runtime troubleshooting](TROUBLESHOOTING.md#the-flatpak-cannot-find-its-runtime).
 
 ```bash
 flatpak install --user ./atk-control-X.Y.Z-x86_64.flatpak
 flatpak run io.github.atkcontrol.AtkControl
 ```
 
-The Flatpak CLI is available inside the sandbox:
+A manually installed bundle needs [host device permissions](#hid-permissions). To run a CLI command inside the sandbox, quit the app and use:
 
 ```bash
 flatpak run --command=atkctl io.github.atkcontrol.AtkControl status
 ```
 
-The bundle does not contain the GNOME runtime. If Flatpak cannot fetch it
-automatically, install it first:
-
-```bash
-flatpak install flathub org.gnome.Platform//50
-```
-
-The Flatpak exposes `/dev/hidraw*` through `--device=all`. It does **not**
-install a host udev rule. From a checkout, run:
-
-```bash
-sudo ./install.sh --udev-only
-```
-
-Then reconnect the mouse or receiver. If access is still blocked, the app shows
-copyable commands, a **Copy** button, and a **Save rule file** button; Flatpak
-cannot run the host rule installer itself. The tray requires a StatusNotifier
-host on the host desktop; see
-[Troubleshooting](TROUBLESHOOTING.md#the-tray-icon-is-missing).
-
-To update:
-
-```bash
-flatpak update io.github.atkcontrol.AtkControl
-```
-
-To remove the app (user preferences remain in `~/.config/atk-control/`):
-
-```bash
-flatpak uninstall --user io.github.atkcontrol.AtkControl
-```
-
 ## AppImage
 
-Download the AppImage and its `SHA256SUMS` from the release page, verify it,
-then make it executable:
+This x86-64 build uses your system's Python and GTK libraries. Install the [host dependencies](#requirements) and [device rule](#hid-permissions), then run:
 
 ```bash
-sha256sum --check SHA256SUMS
 chmod +x atk-control-X.Y.Z-x86_64.AppImage
 ./atk-control-X.Y.Z-x86_64.AppImage
 ```
 
-The AppImage contains the application but **not** GTK, PyGObject or the other
-Python bindings. Install the host packages first. On Arch:
+The same file includes the CLI. After quitting the app, run `./atk-control-X.Y.Z-x86_64.AppImage atkctl status`.
+
+## Requirements
+
+For source and AppImage installs, use Python 3.10 or newer with PyGObject, GTK4, libadwaita, pycairo and dbus-python. The graphical app needs a desktop session. The CLI can run without GTK.
+
+**Arch**
 
 ```bash
-sudo pacman -S python-gobject gtk4 libadwaita python-cairo python-dbus
+sudo pacman -S --needed python python-gobject gtk4 libadwaita python-cairo python-dbus
 ```
 
-On Debian/Ubuntu the package names are typically `python3-gi`,
-`gir1.2-gtk-4.0`, `gir1.2-adw-1`, `python3-cairo` and `python3-dbus`. Package
-names vary by distribution; install the equivalents for your system.
-
-The AppImage also needs the [udev rule](#hid-permissions). From a checkout,
-run `sudo ./install.sh --udev-only` once. If access is blocked, the app's
-**Fix permissions** button installs the rule after one administrator prompt.
-
-To check the app without a tray host:
+**Debian or Ubuntu** (package names may vary by release)
 
 ```bash
-./atk-control-X.Y.Z-x86_64.AppImage --no-tray
+sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-cairo python3-dbus
 ```
-
-There is nothing to uninstall; delete the AppImage when finished.
 
 ## From source
 
-Clone the repository and run the installer:
+For a development checkout, install the dependencies above and clone the project.
 
 ```bash
 git clone https://github.com/NasirA1991/atk-control.git
 cd atk-control
-sudo ./install.sh
 ```
 
-This installs under `/usr`, including the udev rule. For a per-user install
-without sudo:
+For a stable version, use the [source tarball](#from-the-source-tarball). From either source directory, choose a single install scope.
 
-```bash
-./install.sh --user
-```
+| Scope | Command | Location |
+| --- | --- | --- |
+| System | `sudo ./install.sh` | `/usr`, including the udev rule |
+| Current user | `./install.sh --user` | `~/.local`, plus a separate [host rule](#hid-permissions) |
 
-A per-user install writes to `~/.local` and does **not** install the udev
-rule. Run this once, then reconnect the mouse:
+If the command is missing after a user install, check that `~/.local/bin` is on your `PATH`. Use the supplied installer for desktop files, icons and udev integration. Pip installation is unsupported.
 
-```bash
-sudo ./install.sh --udev-only
-```
+<details>
+<summary>Packaging and ownership checks</summary>
 
-Add `~/.local/bin` to `PATH` if the commands are not found.
+The installer checks dependencies before copying files. Package builds can stage with `DESTDIR` or explicitly skip the dependency check with `--skip-deps`. System installs and removals check pacman, dpkg or rpm ownership of `$PREFIX/share/atk-control` and `$PREFIX/bin/atk-control`. Use the owning package manager when a package is found. The `--force` override bypasses this protection. The guard excludes staging, user installs and rule-only operations.
 
-The installer checks for Python, GTK4, libadwaita, pycairo and dbus-python
-before copying files. Packagers can pass `DESTDIR`; `--skip-deps` bypasses the
-check. `--udev-only` installs just the host rule in `/etc/udev/rules.d/`.
-`DESTDIR` is available for package staging. The installer does not use pip;
-`uninstall.sh` removes `/usr` or `~/.local` installs.
-
-System installs and uninstalls first check whether pacman, dpkg or rpm owns
-`$PREFIX/share/atk-control` or `$PREFIX/bin/atk-control`. If so, use your
-package manager; `--force` overrides the guard for a deliberate manual
-install. `DESTDIR`, `--user` and `--udev-only` are not guarded.
-
-To remove a source install:
-
-```bash
-sudo ./uninstall.sh
-```
-
-or, for a per-user install:
-
-```bash
-./uninstall.sh --user
-```
-
-If a host rule remains from `--udev-only`, remove it with:
-
-```bash
-sudo ./uninstall.sh --udev-only
-```
-
-`pip install .` is not supported. The Python metadata exists for development
-tooling; pip would not install the desktop files, icons or udev rule.
+</details>
 
 ## From the source tarball
 
-Extract the release tarball and run the same installer:
+Use the release asset named `atk-control-X.Y.Z.tar.gz`. After [checking the download](#manual-downloads), extract it and enter its directory.
 
 ```bash
 tar -xzf atk-control-X.Y.Z.tar.gz
 cd atk-control-X.Y.Z
-sudo ./install.sh
 ```
 
-Use `./install.sh --user` for a per-user install, then install the host rule
-with `sudo ./install.sh --udev-only` as described under
-[HID permissions](#hid-permissions).
+Choose a [source install scope](#from-source), or use this directory just to install the device rule below.
 
 ## HID permissions
 
-The udev rule grants the active local user access to the vendor HID
-interfaces used by ATK/VXE devices. AUR and system `install.sh` installs put it
-at:
+Linux uses a udev rule to let the signed-in user communicate with the mouse. Even reading settings requires access to send queries. AUR and system installs include `/usr/lib/udev/rules.d/71-atk-control.rules`. Try reconnecting first.
 
-```text
-/usr/lib/udev/rules.d/71-atk-control.rules
-```
-
-For Flatpak, AppImage or a per-user source install, install the host rule from
-a checkout:
+- **Native app or AppImage** — choose **Fix permissions** and approve the system prompt if offered.
+- **Flatpak** — use the copyable instructions or **Save rule file** in the app. The rule must be installed on the host.
+- **From a source directory** — install only the rule with the following command.
 
 ```bash
 sudo ./install.sh --udev-only
 ```
 
-This writes `/etc/udev/rules.d/71-atk-control.rules` and reloads udev. Then
-unplug and reconnect the mouse or receiver. The app also offers a native **Fix
-permissions** button (one `pkexec` prompt) and copyable manual commands in
-Flatpak. The rule uses `uaccess` and
-`MODE="0660"` and matches the ATK/VXE vendor IDs `373b` and `3554`; it is
-intentionally vendor-wide because receivers expose several interfaces. See
-[SECURITY.md](../SECURITY.md) for the permission scope and its trade-offs.
-
-Do not `chmod 777` the device or run the app with `sudo`. If permissions still
-fail, check `ls -l /dev/hidraw*` and the troubleshooting guide.
-
-## Runtime behaviour
-
-With the window hidden, the tray polls battery every 30 seconds, full state
-every 5 minutes and receiver liveness at the same cadence. If the mouse is
-offline, reconnect attempts back off to at most one every 60 seconds; opening
-the window retries immediately. The main window is created only when opened.
-On the development system, idle CPU was roughly 0.07–0.13%; actual usage
-depends on the desktop, receiver and tray visibility.
+This writes `/etc/udev/rules.d/71-atk-control.rules` and reloads udev. **Unplug and reconnect** the receiver or mouse. The rule covers multiple vendor interfaces. Review the [permission scope](../SECURITY.md#device-permission-scope) on shared computers.
 
 ## Verify the installation
+
+Launch ATK Control, wake the mouse and check **Device**. To check a native install from a terminal, quit the tray instance first.
 
 ```bash
 atkctl --version
 atkctl scan
-atk-control
+atkctl status
 ```
 
-`atkctl scan` should list a supported receiver or mouse. If it does not,
-`atkctl scan --all` shows candidate ATK/VXE HID interfaces and why they were
-not accepted. See [Troubleshooting](TROUBLESHOOTING.md) or generate a
-[device support report](DEVICE_REPORTS.md).
+If only the receiver appears, see [detection help](TROUBLESHOOTING.md#the-mouse-is-not-detected). If the mouse answers, continue to [first use](../README.md#getting-started).
 
-## Related documentation
+## Runtime behaviour
 
-- [README](../README.md) — overview and quick start
-- [CLI reference](CLI.md)
-- [Troubleshooting](TROUBLESHOOTING.md)
-- [Device support reports](DEVICE_REPORTS.md)
+Use `atk-control --tray` to start hidden or `atk-control --no-tray` to run without a tray icon. Preferences control startup, notifications and refresh timing. The hidden app checks less frequently to reduce background work. Opening the window retries a disconnected device.
+
+## Update or remove
+
+Quit ATK Control, including its tray instance, before replacing files.
+
+| Installed with | Update | Remove |
+| --- | --- | --- |
+| Guided installer | Review and rerun the installer for the same method | `bash get.sh --uninstall` |
+| AUR | Update with your AUR helper | Remove the installed package using your package manager |
+| Flatpak | Install the new release bundle or use `flatpak update --user io.github.atkcontrol.AtkControl` if a remote provides updates | `flatpak uninstall --user io.github.atkcontrol.AtkControl` |
+| AppImage | Verify and replace the executable | Delete the executable |
+| System source install | Run `sudo ./install.sh` from the new source | `sudo ./uninstall.sh` |
+| User source install | Run `./install.sh --user` from the new source | `./uninstall.sh --user` |
+
+If you separately installed the host rule and no other ATK Control installation needs it, run `sudo ./uninstall.sh --udev-only` from the source directory. Removing the application does not reset onboard profiles.
+
+[All guides](README.md) · [Troubleshooting](TROUBLESHOOTING.md)

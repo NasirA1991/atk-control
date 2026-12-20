@@ -1,0 +1,57 @@
+Mouse,Support,Sensor,CID/MID,Protocol
+ATK A9,Read-only,PAW3395SE,"2, 99",0xFF02
+ATK A9 NB Ultra,Experimental,PAW3950Ultra,"2, 115",0xFF02
+ATK A9 Plus 3.0,Verified,PAW3950Ultra,"2, 34",0xFF05
+ATK A9 Plus NearLink,Experimental,PAW3395,"2, 83",0xFF02
+ATK A9 Pro Max,Read-only,PAW3395Ultra,"2, 85",0xFF02
+ATK A9 Ultimate,Verified,PAW3950Ultra,"1, 3",0xFF02
+ATK A9 Ultra,Read-only,PAW3950Ultra,"2, 87",0xFF02
+ATK A9 Ultra Max 2.0 Tri-Mode,Verified,PAW3950Ultra,"1, 37",0xFF02
+ATK Dragonfly A9 Pro Max 2.0,Experimental,PAW3395Ultra,"2, 1",0xFF05
+ATK Dragonfly A9 Pro Max 2.0,Experimental,PAW3950Ultra,"2, 14",0xFF05
+ATK Dragonfly A9 Pro Max 2.0,Experimental,PAW3950DM,"2, 27",0xFF05
+ATK F1 Extreme,Read-only,PAW3950Ultra,"2, 50",0xFF02
+ATK F1 Pro,Read-only,PAW3950,"2, 36",0xFF02
+ATK F1 Pro Max,Read-only,PAW3950,"2, 37",0xFF02
+ATK F1 Ultimate,Read-only,PAW3950Ultra,"2, 42",0xFF02
+ATK F1 Ultra,Read-only,PAW3950Ultra,"2, 45",0xFF02
+ATK F1 V3 Ultimate+,Experimental,PAW3955,"1, 62",0xFF02
+ATK MAD R,Experimental,PAW3395,"2, 49",0xFF02
+ATK MAD R,Experimental,PAW3950Ultra,"2, 133",0xFF02
+ATK MAD R MAJOR,Experimental,PAW3950,"2, 47",0xFF02
+ATK MAD R MAJOR+,Experimental,PAW3950,"2, 55",0xFF02
+ATK MAD R+,Verified,PAW3395,"2, 54",0xFF02
+ATK U2 Mini,Read-only,PAW3950,"2, 64",0xFF02
+ATK U2 Pro Max,Read-only,PAW3395Ultra,"2, 100",0xFF02
+ATK U2 Ultimate,Read-only,PAW3950Ultra,"2, 65",0xFF02
+ATK U2 Ultra,Read-only,PAW3950,"2, 66",0xFF02
+ATK X1 Pro,Read-only,PAW3950,"2, 38",0xFF02
+ATK X1 Pro Max,Experimental,PAW3950,"2, 39",0xFF02
+ATK X1 Ultimate,Read-only,PAW3950Ultra,"2, 46",0xFF02
+ATK X1 Ultra,Read-only,PAW3950Ultra,"2, 43",0xFF02
+ATK Z1 Pro,Read-only,PAW3950,"2, 40",0xFF02
+ATK Z1 Pro Max,Read-only,PAW3950,"2, 41",0xFF02
+ATK Z1 Ultra,Read-only,PAW3950Ultra,"2, 53",0xFF02
+VXE Dragonfly R2,Read-only,Unknown sensor,"2, 19",0xFF05
+VXE R1,Experimental,PAW3395,"2, 11",0xFF02
+VXE R1,Experimental,PAW3395,"2, 12",0xFF02
+VXE R1,Experimental,PAW3950Ultra,"2, 127",0xFF02
+VXE R1 NK,Verified,PAW3395SE,"2, 67",0xFF02
+VXE R1 NK,Experimental,PAW3395SE,"2, 8",0xFF05
+VXE R1 Pro,Experimental,PAW3395,"2, 7",0xFF02
+VXE R1 Pro,Verified,PAW3395,"2, 8",0xFF02
+VXE R1 Pro,Experimental,PAW3950Ultra,"2, 125",0xFF02
+VXE R1 Pro Max,Experimental,PAW3395,"2, 27",0xFF02
+VXE R1 Pro Max,Experimental,PAW3395,"2, 28",0xFF02
+VXE R1 Pro Max,Experimental,PAW3950Ultra,"2, 126",0xFF02
+VXE R1 SE,Read-only,PAW3395SE,"2, 29",0xFF02
+VXE R1 SE+,Experimental,PAW3395SE,"2, 31",0xFF02
+VXE R1 SE+,Experimental,PAW3395SE,"2, 32",0xFF02
+VXE R1 SE+ (HyperCore 26K),Verified,CORE26K,"2, 22",0xFF05
+VXE R1 Ultra,Experimental,PAW3395,"2, 114",0xFF02
+VXE R1S+,Read-only,PAW3311,"2, 63",0xFF02
+VXE V3,Read-only,PAW3311,"2, 72",0xFF02
+VXE V3 Pro,Read-only,PAW3395SE,"2, 73",0xFF02
+VXE X3,Read-only,PAW3315,"2, 121",0xFF02
+VXE X3 Pro,Read-only,PAW3395SE,"2, 122",0xFF02
+VXE X3 Turbo,Read-only,PAW3395SE,"2, 123",0xFF02

@@ -1,35 +1,30 @@
-# ATK Control documentation
+# ATK Control guides
 
-The [project README](../README.md) is the place to start for an overview,
-supported hardware and quick installation. These guides go into detail.
+[Project overview and screenshots](../README.md) · [Find your mouse](devices.csv) · [Download a release](https://github.com/NasirA1991/atk-control/releases/latest)
 
-## For users
+## Set up your mouse
 
-| Guide | What it covers |
+| I want to… | Open |
 | --- | --- |
-| [Installation](INSTALLATION.md) | AUR, Flatpak, AppImage, source installs, dependencies and udev |
-| [CLI reference](CLI.md) | Every command, JSON output, exit codes and scripting |
-| [Troubleshooting](TROUBLESHOOTING.md) | Detection, permissions, tray, persistence and packaging problems |
-| [Device support reports](DEVICE_REPORTS.md) | What to send, what is redacted and how to request support |
-| [Testing a mouse](TESTING.md) | Read-only verification, reversible write checks and the WSL2 caveat |
+| Check my exact mouse or receiver | [Compatibility and model differences](HARDWARE.md) |
+| Choose a package or update an existing install | [Installation](INSTALLATION.md) |
+| Get started with DPI, profiles or the tray | [First steps](../README.md#getting-started) and [screen gallery](../README.md#screenshots) |
+| See what I can adjust | [Features and limits](HARDWARE.md#features) |
+| Use a keybinding or status bar | [Command line and scripts](CLI.md) |
 
-## For contributors
+## Solve a problem
 
-| Guide | What it covers |
+- [My mouse is missing](TROUBLESHOOTING.md#the-mouse-is-not-detected) · [Permission denied](TROUBLESHOOTING.md#permission-denied) · [Device busy](TROUBLESHOOTING.md#another-process-owns-the-mouse)
+- [Settings are locked](TROUBLESHOOTING.md#writes-are-rejected) · [Changes disappear](TROUBLESHOOTING.md#settings-do-not-persist) · [No tray icon](TROUBLESHOOTING.md#the-tray-icon-is-missing)
+- [Request support for a mouse](DEVICE_REPORTS.md) · [Report a bug](TROUBLESHOOTING.md#reporting-a-bug) · [Report a vulnerability privately](../SECURITY.md)
+
+## Work on ATK Control
+
+| Guide | Use it for |
 | --- | --- |
-| [Contributing](../CONTRIBUTING.md) | Development setup, tests, linting and pull requests |
-| [Releasing](RELEASING.md) | Changelog style, version bump, tagging and release-notes workflow |
-| [Protocol notes](PROTOCOL.md) | v1 and v2 hardware protocol, registers and evidence |
-| [Security policy](../SECURITY.md) | Permission scope, local-only design and reporting vulnerabilities |
-| [Changelog](../CHANGELOG.md) | Release history and notable fixes |
-
-## Conventions
-
-- Installation commands assume the release matching the files in this
-  repository. Use the assets from the [latest release](https://github.com/NasirA1991/atk-control/releases/latest).
-- Commands that write settings require the mouse's hidraw permissions; see
-  [Installation](INSTALLATION.md#hid-permissions).
-- Raw register data is opt-in and should only be shared when a maintainer asks
-  for it.
-- The application never needs root. See the
-  [security section](../README.md#security-and-permissions).
+| [Contributing](../CONTRIBUTING.md) | Run from source, test a change and prepare a pull request |
+| [Hardware testing](TESTING.md) | Collect evidence and verify a model without losing existing settings |
+| [Protocol reference](PROTOCOL.md) | Identify transports, decode registers and review owner observations |
+| [Security](../SECURITY.md) | Understand device access and report privacy |
+| [Release checklist](RELEASING.md) | Prepare a version, publish packages and verify the result |
+| [Changelog](../CHANGELOG.md) | Check which release introduced a change |
