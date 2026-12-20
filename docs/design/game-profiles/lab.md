@@ -107,3 +107,32 @@ game histories or raw device identifiers. Verify clean exits, crashes,
 nested launchers, non-game negatives, logout, resume and accessibility.
 A support claim needs a real launch **and** exit test. Simulated bus events
 are not evidence of title compatibility.
+
+## Follow-up study without launch options
+
+The earlier lease tests prove a communication route. Requiring an extra
+prefix for each title is too cumbersome. Keep the experiment out of production.
+
+The [offline Steam analyzer](steam_study.py) reads only supplied input and
+prints aggregate counts. The local snapshot yielded 39 transitions into
+nonempty groups and 38 back to empty. Of 45 running-list removals, 7 still
+had tracked processes under a tentative match using the direct ID or the
+upper 32 bits for large shortcut IDs. These are observations, not a measured
+error rate. Testing two synthetic child processes confirmed event-driven
+pidfd notification on exit. No game identity or live launch was verified.
+
+The [icon experiment](icons.py) decoded three of five fixed examples from
+the native Steam cache. No artwork, personal inventory or log lines are
+committed. Other launchers were inspected through upstream code and synthetic
+path tests only. The five Steam lookups are bounded in this demo. Production
+must move even those reads off the GTK thread.
+
+From the design directory, run the following additional tests:
+
+```bash
+python3 test_icons.py
+python3 test_steam.py
+```
+
+The updated GTK capture sequence exercises the manual form with a fictional
+title, verifies its in-memory link and captures the profile summary.

@@ -1,99 +1,112 @@
-# Game profiles for ATK Control
+# Game profiles without launch options
 
-Design study for 0.10.0 (`6389c71`) · December 2026 · No changes to the shipping client
+Design study · ATK Control 0.10.0 · December 2026
 
-**One gaming preset per mouse. One selected trigger. A manual switch that always
-remains accessible.** Start with existing onboard profiles. Give users who already
-have working game integrations a way to reuse them. Keep detection off by default.
+**Name a profile once, configure it in the usual mouse pages, then link as many
+games as you like.** Leave launcher settings alone. Manual control is available
+in the window and tray even when no detector works.
 
-[Detection and distribution matrix](detection.md) · [Backend handoff for DeepSeek](implementation.md) · [Experiments and reproduction](lab.md) · [Try the prototype](#try-the-prototype)
+[Launcher and icon guide](library.md) · [Session detection](detection.md) · [Implementation handoff](implementation.md) · [Experiments](lab.md)
 
-## What the user does
+## The workflow
 
-1. Open **Preferences → Game profiles**. Choose an existing gaming profile. Show
-   the current profile alongside the destination. Never cycle banks to populate a preview.
-2. Pick how to start. For selected native games, add a launcher prefix. If games
-   already request GameMode, choose that signal once. A compatible
-   game-performance wrapper is another optional route. No integration required
-   for manual sessions.
-3. Test one launch and exit with writes disabled. Show whether the signal really
-   arrived. Enable automatic switching explicitly for this mouse only.
-4. Play. Alt+Tab, a second game using the same trigger and a launcher splash
-   screen should not cause repeated writes. On final exit, check that the same
-   mouse still has the setting the app applied before returning to the original.
-   A manual edit takes priority.
+Give **Game Profiles** its own sidebar entry between Device and Preferences.
+Use a single **Beta** badge while launch detection and restoration are being
+validated. Keep the page available for managing links when a mouse is offline.
+Disable switching and explain why at the point of use.
 
-## Interface
+1. In Device, name a supported onboard slot, for example **Competitive**. If
+   editing requires a switch, ask first. Make the active name and slot visible
+   throughout Buttons, DPI, Performance and Lighting. Those pages remain the
+   only settings editor. Local names never imply support for writing a mouse label.
+2. In **Game Profiles**, pick that profile. Review what will change.
+   Where possible show the last verified snapshot and its age. Never switch
+   through banks just to populate summaries.
+3. Open **Linked games**, select several titles and save. Keep automatic
+   switching off until a real launch and exit can be matched safely. Neither
+   saving a link nor testing detection changes hardware.
+4. Launch games normally. For an unproven match, offer **Use Competitive**
+   once. Manual mode includes an explicit **End gaming** action. If automatic
+   control is enabled and confirmed, return to the actual starting profile
+   after the final game exits. Manual edits always win.
 
-Use one Preferences row with a summary such as **Manual · Profile 2** and
-a back-navigable subpage. Leave sensor tuning on Performance. Add one dynamic
-tray item, **Start gaming** or **End gaming**, and the same action in the
-window for desktops without tray support. Keep the existing battery icon.
+![Game profiles with desktop and gaming summaries](desktop.png)
 
-![Desktop and gaming profiles side by side in the GTK prototype](desktop.png)
+### What belongs to a profile?
 
-The first run uses Manual. The screenshot illustrates a configured user.
-Only show the current device's permitted targets. Switching profiles can
-also change DPI, buttons or lighting. If there is no tested action, explain
-why and keep simulation available. No automatic max polling rate.
+The summary shows two values for quick comparison. The target is the entire
+onboard configuration supported by this mouse, firmware and connection.
 
-### Pick a method
+![Profile review showing example sensor, button and lighting values](settings.png)
 
-![GTK dialog for manual, selected games, GameMode or a supported performance wrapper](methods.png)
-
-The prototype shows all methods for review. In production show Manual first,
-then only plausible methods, with **More options** for setup and unavailable
-reasons. Do not imply that an installed executable or a false portal property
-means detection works. A user on any distribution can use any proven route.
-Do not require the user to pick a distro, compositor or Proton version.
-
-| Method | Setup after selection |
+| Category | Candidate settings to verify per slot |
 |---|---|
-| Manual | Keep the window or tray running. No discovery. |
-| Selected games | Choose Steam, Lutris, Heroic or Other. Show one copyable prefix for the installed helper and a **Test launch** action. Preserve existing arguments. |
-| GameMode | Show the live portal state and an expandable launcher guide. Explain that non-games can also request it. |
-| game-performance | Require matching holds and an explicit shared-computer warning. Keep advanced until session attribution is solved. |
+| DPI | Stage values, X/Y where supported, active stage, count and colours |
+| Performance | Report rate, sensor mode, lift-off distance, debounce |
+| Tracking | Motion Sync, ripple control, straight-line correction, rotation |
+| Controls | Supported button assignments, preserving a working left click |
+| Power and lighting | Sleep timeout and supported lighting settings |
 
-### During a session
+The [write map](../../../atk_control/capabilities.py) identifies configurable
+features. [Protocol evidence](../../PROTOCOL.md) does not establish independent
+storage of every field on every bank. Show **Per profile**, **Shared across
+profiles** or **Unverified**. For unknown scope, retain existing manual controls
+but never promise switching that field. Hide unavailable features. Exclude
+pairing, resets, device identity, firmware, battery, tray preferences and app
+autostart. There is no bulk settings replay in the proposed first version.
 
-![Gaming rate active in a dry run with 1000 Hz restoration target](playing.png)
+### Same page, different mouse
 
-This illustrates the **later, rate-only** action. Use the desktop rate
-observed at entry rather than forcing a second permanent setting. A player
-could use 1,000 Hz for ordinary work and 4,000 Hz only during play. Potential
-savings depend on time below the previous always-on rate. No battery-life
-or latency benefit has been measured.
+The [preview](profile_view.py) passes simulated devices through the existing
+capability resolver. Compare the MAD R + above with an A9 Plus 3.0 on a 1K
+receiver below. The A9 example drops sensor and lighting rows and shows
+1,000 Hz. The example values illustrate layout only. They do not establish
+which settings have independent storage.
 
-Keep the simulation separate from the real **Test launch** inspector.
-Use a single status line progressing from *Waiting for launch* to
-*Detected · close the game* to *Exit detected*. No HID on that path.
-If detection fails, show *No signal received. Try manual mode or change
-your launcher setup.* Never silently enable a different trigger.
+![A9 Plus 3.0 with fewer settings and a 1K receiver](a9.png)
 
-When live, replace test controls with **End early** and a short status.
-On ambiguous restoration, show **Check your mouse** with original and
-current values. Do not claim success from an unverified request. Include
-text for every state, announce changes to assistive technology, support
-keyboard navigation, and test small screens, light/dark themes and scaling.
+## Find games quickly
 
-## Try the prototype
+![Searchable game list with launcher subtitles, icon fallbacks and manual addition](methods.png)
 
-From the repository root with the normal GTK development dependencies:
+Search by game or launcher. Show linked titles first and keep each launcher
+visible, especially when two stores have the same title. Changing a link
+shows which game will move before saving. Use real local artwork when
+available and stable coloured initials otherwise. Never use an icon as identity.
+
+![Manual game entry with optional file picker](manual.png)
+
+**Add game manually** works with just a name. Optionally choose a shortcut,
+executable or ROM for context. Never execute a selected file. A missing or
+ambiguous source keeps the mapping manual. In production include change icon,
+rename, unlink and remove actions. Remove only ATK metadata, never game files.
+
+## Session behavior
+
+![Simulated gameplay with the previous profile retained](playing.png)
+
+Offer a default gaming profile for existing global signals such as GameMode.
+Only apply a title exception when the detector identifies the exact linked
+game. Unknown or competing titles must not silently pick a profile. Alt+Tab
+does not end a session. On lost device identity or uncertain restore, display
+**Check your mouse**. Do not retry settings writes automatically.
+
+## Try the GTK preview
+
+From this branch's repository root:
 
 ```bash
-python3 docs/design/game-profiles/preview.py
+python3 docs/design/game-profiles/preview.py --local-icons
+python3 docs/design/game-profiles/preview.py --a9
 ```
 
-Click **Selected games** to change the source. Choose a profile or rate
-and try **Start test → End test**. The simulated MAD R+ and launcher help
-live only in this design tool. It reuses the app window, temporary gallery
-preferences and DemoWorker. It neither monitors games nor controls hardware.
-The surrounding navigation is decorative. Add `--capture` to regenerate
-the screenshots on a graphical desktop.
+Try the game count button, search, change links, add a manual title, review
+settings and start/end a simulated session. The only optional local artwork
+lookup is for five fixed Steam AppIDs. Without that flag the prototype uses
+initials. Published captures (`--capture`) always use initials. Sample titles,
+values and launcher assignments are illustrative. File selection only suggests
+a name. Changes are in memory and disappear on exit. The surrounding navigation
+is decorative. No HID, actual launch monitoring or launcher edits occur.
 
-## Release boundary
-
-This branch is a research handoff. It includes runnable, separate signal
-probes and tests. It does not install a launcher helper or export an API.
-The only physical host tested here was CachyOS with KDE Wayland. The
-cross-distribution matrix is a validation plan, not a certification list.
+This is an implementation proposal with separate research probes, not a shipped
+feature. Cross-platform compatibility still needs real launches and hardware tests.
