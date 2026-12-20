@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from atk_control import controller, devices, protocol
 from atk_control.protocol import DeviceInfo, PermissionDenied, pack_pair, pack_rgb
@@ -223,6 +224,16 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNone(state.dpi_toggle_enabled)
         self.ctl._read_system_extras(state, b"")
         self.assertIsNone(state.wheel_guard_ms)
+        self.assertFalse(self.fake.writes)
+
+    def test_read_live_clears_extras_when_the_system_read_fails(self) -> None:
+        self.ctl._identify = lambda: (1, 62, "3.00")
+        self.fake.mem[6:10] = pack_pair(3) + pack_pair(0x81)
+        self.ctl.read_full()
+        with patch.object(self.ctl, "_read_optional", return_value=None):
+            state = self.ctl.read_live()
+        self.assertIsNone(state.wheel_guard_ms)
+        self.assertIsNone(state.dpi_toggle_enabled)
         self.assertFalse(self.fake.writes)
 
     def test_rotation_requires_model_and_valid_row(self) -> None:

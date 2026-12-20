@@ -112,3 +112,24 @@ class MouseState:
         if self.via_receiver:
             return self.receiver_name or "Wireless receiver"
         return "2.4 GHz wireless"
+
+
+def read_only_reason(state: MouseState) -> str | None:
+    """Shared user-facing reason for a locked or telemetry-only device.
+
+    The GTK notice, CLI status support line and CLI write rejection use this
+    wording.
+    """
+    if not state.read_only and not state.telemetry_only:
+        return None
+    if state.telemetry_only:
+        return "Battery-only support; settings are not available yet."
+    if state.support == "recognised" or state.experimental:
+        return (
+            "This model is recognized, but its settings are not verified yet; "
+            "settings are read-only."
+        )
+    return (
+        "This model is not in the supported model database yet; settings are "
+        "read-only."
+    )

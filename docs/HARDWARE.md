@@ -1,6 +1,6 @@
 # Supported hardware
 
-**[Search the full device list](devices.csv)** · [Features](#features) · [Limitations](#limitations)
+**[Search the supported-device list](devices.csv)** · [Features](#features) · [Limitations](#limitations)
 
 On GitHub, type part of the model name in the search box above the table. Try `MAD R`, `R1` or `X1`. You can also search by sensor or support level.
 
@@ -11,6 +11,8 @@ If a name appears more than once, open **Device → Hardware** and compare the s
 If the numbers also match multiple entries, save a support report and check **Configuration protocol** in the local file. You can do this without sharing the report. A shared receiver alone cannot identify the paired mouse.
 
 **Verified** means an owner tested the variant. **Experimental** allows changes with limited testing. **Read-only** blocks changes.
+
+The list covers models ATK Control maps. The [ATK HUB inventory](audit/catalog.md) lists additional vendor identities that have not yet been mapped.
 
 ## Verified
 

@@ -35,7 +35,7 @@ ATK Control runs locally and saves settings on your mouse. No account, telemetry
 
 ## Supported hardware
 
-**[Search all mouse variants](docs/devices.csv)** · [Check cables and receivers](docs/HARDWARE.md) · [Request support](#device-reports)
+**[Search supported variants](docs/devices.csv)** · [Check cables and receivers](docs/HARDWARE.md) · [Request support](#device-reports)
 
 Type part of your model name, such as `R1` or `A9`, in the search box above the device list. Several mice share a name, so check the exact variant before changing settings.
 
@@ -45,6 +45,8 @@ Type part of your model name, such as `R1` or `A9`, in the search box above the 
 | **VXE** | R1 Pro (1K and 4K receivers, ID `2, 8`) · R1 NK (NearLink, ID `2, 67`) · R1 SE+ (HyperCore 26K) |
 
 **Verified** means an owner tested that variant. **Experimental** lets you change settings with limited hardware testing. **Read-only** lets you inspect available information without changing the mouse.
+
+The compatibility list covers variants ATK Control can identify. The [ATK HUB inventory](docs/audit/catalog.md) lists additional vendor entries that are not yet mapped.
 
 ## Install
 

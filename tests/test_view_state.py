@@ -20,6 +20,11 @@ class ViewStateTests(unittest.TestCase):
             state_signature(MouseState(support="verified")),
         )
 
+    def test_experimental_readback_changes_trigger_redraw(self) -> None:
+        first = MouseState(wheel_guard_ms=None, dpi_toggle_enabled=None)
+        second = MouseState(wheel_guard_ms=0, dpi_toggle_enabled=False)
+        self.assertNotEqual(state_signature(first), state_signature(second))
+
     def test_volatile_telemetry_does_not_trigger_redraw(self) -> None:
         first = MouseState(battery=80, receiver_online=True, rf_id="AA BB CC")
         second = MouseState(battery=80, receiver_online=False, rf_id="DD EE FF", voltage_mv=3999)

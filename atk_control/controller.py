@@ -636,6 +636,8 @@ class Controller:
                     state.dpi, state.dpi_y = stages[active]
                 except ProtocolError:
                     pass
+        else:
+            self._read_system_extras(state, b"")
         receiver_info = self._read_receiver()
         if receiver_info is not None:
             state.receiver_online = bool(receiver_info["online"])

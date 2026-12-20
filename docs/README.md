@@ -7,7 +7,7 @@ supported hardware and quick installation. These guides go into detail.
 
 | Guide | What it covers |
 | --- | --- |
-| [Search devices](devices.csv) | Find your exact mouse and its support level |
+| [Search devices](devices.csv) | Find a supported mouse and its support level |
 | [Hardware and features](HARDWARE.md) | Model variants, supported links, features and limitations |
 | [Screenshots](SCREENSHOTS.md) | Window, controls and tray gallery |
 | [Installation](INSTALLATION.md) | AUR, Flatpak, AppImage, source installs, dependencies and udev |
@@ -25,6 +25,7 @@ supported hardware and quick installation. These guides go into detail.
 | [Web driver comparison](audit/hub.md) | Feature gates, protocol findings and offline tools |
 | [Identity inventory](audit/catalog.md) | Look up HUB models by protocol, CID/MID or USB ID |
 | [Technical review](audit/technical-review.md) | Reproductions, hardware checks and recommendations |
+| [HUB follow-up review](audit/hub-followup-review.md) | Readback verification, capability conflicts and release readiness |
 | [Protocol notes](PROTOCOL.md) | v1 and v2 hardware protocol, registers and evidence |
 | [Security policy](../SECURITY.md) | Permission scope, local-only design and reporting vulnerabilities |
 | [Changelog](../CHANGELOG.md) | Release history and notable fixes |

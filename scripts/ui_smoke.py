@@ -102,7 +102,16 @@ def check(window: MainWindow) -> None:
     assert not window.profile_card.get_visible()
     assert not any(row.get_visible() for row, _ in window.feature_rows.values())
     assert "Battery-only support" in window.notice_label.get_text()
+    assert "settings are not available yet" in window.notice_label.get_text()
     assert "0xFF05" not in window.notice_label.get_text()
+    recognised = replace(state, support="recognised", experimental=True,
+                         read_only=True, telemetry_only=False, protocol="v1")
+    window.on_state(recognised, set(), None)
+    assert "recognized, but its settings are not verified yet" in window.notice_label.get_text()
+    unknown = replace(state, support="unknown", experimental=False,
+                      read_only=True, telemetry_only=False, protocol="v1")
+    window.on_state(unknown, set(), None)
+    assert "not in the supported model database" in window.notice_label.get_text()
     window.on_state(state, set(), None)
 
     low_battery = window.low_battery_notifications.get_active()

@@ -10,9 +10,9 @@ Reviewed 2026-12-20 against ATK Control 0.9.22 and [ATK HUB Web](https://hub.atk
 | Bitmouse | 87 | 7 | 80 |
 | Total | 254 | 56 | 198 |
 
-An identity is the driver family plus CID and MID. The totals include variants and shared product names. Local coverage includes recognised devices with writes blocked. The catalog compares two static filter tables. It excludes receiver-only entries, runtime overrides and other driver families.
+An identity is the driver family plus CID and MID. The totals include variants and shared product names. Local coverage includes recognised devices with writes blocked. The catalog compares two static filter tables. It includes only rows with a CID/MID, so receiver, recovery and boot filters are omitted; runtime overrides and other driver families are also outside the comparison. Local display names can differ from HUB's labels; the table shows both.
 
-**Use the descriptor first.** For example, 2,8 identifies an R1 Pro on Compx and an R1 NK on Bitmouse. Even within Compx, 3554:f58c covers multiple models. HUB's Compx filters use FF04. ATK Control uses the FF02 report-8 collection for the corresponding V1 protocol. A matching USB ID or usage page alone cannot establish the packet format. Keep the unknown-device write guard.
+**Use the descriptor first.** For example, 2,8 identifies an R1 Pro on Compx and an R1 NK on Bitmouse. Even within Compx, 3554:f58c covers multiple models. The inventory's Compx rows use FF04. ATK Control uses the FF02 report-8 collection for the corresponding V1 protocol. A matching USB ID or usage page alone cannot establish the packet format. Keep the unknown-device write guard.
 
 ## What the driver checks
 
@@ -54,6 +54,8 @@ Decode a synthetic reply offline with `python3 scripts/decode_hub_features.py "0
 - **Wheel guard** uses a separate firmware table. A9 Pro Max 2.0 2,1 and 2,27 and A9 Plus 3.0 2,34 have a 1.0.0 gate. Variant 2,14 is absent from that list. Command 0x22 returns an operation byte, status and little-endian 16-bit time. Verify units before reusing the V1 display.
 - **Rotation** has a candidate two-byte memory read at 0x0a84 for enable and angle. R1 NK 2,8 and R1 SE+ 2,22 explicitly disable SensorAngle and XyDpi. Establish signed encoding and model support before enabling controls.
 - **Dynamic sensitivity and offset** have minimum versions of 3.0.5 on ZERO+ 1,8 and 8,1, and 1.0.0 on A9 Mini 1,16. Other variants depend on the sensor or the offset V2 bit. These are candidates for discovery.
+
+ATK Control follows the `noZeroKeyDebounce` flag for the A9 Pro Max 2.0 identities 2,1, 2,14 and 2,27 and for VXE R1 NK 2,8, so those debounce lists omit 0 ms. The other explicit exclusions above remain to be reconciled with owner evidence before existing controls change.
 
 ## Additional driver families
 

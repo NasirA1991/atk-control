@@ -30,7 +30,7 @@ from .controller import (  # noqa: E402
 )
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
-from .state import MouseState  # noqa: E402
+from .state import MouseState, read_only_reason  # noqa: E402
 from .view_state import state_signature  # noqa: E402
 from .worker import RequestGuard  # noqa: E402
 
@@ -245,6 +245,9 @@ window {
     font-weight: 800;
     letter-spacing: 1px;
     background-color: alpha(currentColor, 0.09);
+}
+.hero-badge.offline {
+    color: alpha(currentColor, 0.5);
 }
 .stage-row {
     border-radius: 12px;
@@ -2260,10 +2263,11 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._last_state_signature = signature
         telemetry = bool(state.telemetry_only)
+        reason = read_only_reason(state)
         if telemetry:
-            notice = "Battery-only support. Open Device to request support for settings."
+            notice = f"{reason} Open Device to request support for settings."
         elif state.read_only:
-            notice = "Read-only access. Open Device to save a report and request support."
+            notice = f"{reason} Open Device to save a report and request support."
         elif state.support == "experimental" or (state.protocol == "v2" and state.support != "verified"):
             notice = "Experimental support. Record your settings before making changes."
         elif state.protocol == "v2" and state.support == "verified":

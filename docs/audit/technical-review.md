@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-20 at ee555493cc0639fc1e7e479e612aad4bf14317fa on local main. Line references use this revision. On 2026-12-20 GitHub confirmed push access and the published review branch at `530e945`. The follow-up used a clean archive of that commit, excluding in-progress local edits. Only the changelog and audit files differed from the original review revision.
 
-**Fix write ordering first.** The queue can apply an edit to the previous profile. Protect the target of each edit before tuning throughput. Next protect diagnostic exports and make failures visible. The original review is preserved here; the implemented fixes and test coverage are recorded in [resolution.md](resolution.md).
+**Fix write ordering first.** The queue can apply an edit to the previous profile. Protect the target of each edit before tuning throughput. Next protect diagnostic exports and make failures visible. The original review is preserved here; the implemented fixes and test coverage are recorded in [resolution.md](resolution.md), and the later HUB/device-list follow-up is reviewed independently in [hub-followup-review.md](hub-followup-review.md).
 
 ## Evidence and limits
 

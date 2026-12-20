@@ -77,7 +77,7 @@ included in the UI smoke runs.
 
 ## Verification
 
-- Full unit suite (329 tests), Ruff, mypy, documentation and version checks.
+- Full unit suite (342 tests), Ruff, mypy, documentation and version checks.
 - The updated offline probes in `docs/audit/probes.py`.
 - GTK smoke run on Broadway, Wayland and X11.
 - Installer tests, including the AUR version mismatch and the verification
@@ -86,3 +86,6 @@ included in the UI smoke runs.
   recorded in `technical-review.md` remains the only hardware pass; profile
   switching, other-bank persistence, reconnection and cold-start persistence
   still need an authorized hardware check before promoting this branch.
+
+The later HUB readback, capability-detection and device-list work is reviewed
+independently in [hub-followup-review.md](hub-followup-review.md).

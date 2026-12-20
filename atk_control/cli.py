@@ -21,7 +21,7 @@ from .protocol import (
     discover,
     discover_all,
 )
-from .state import MouseState
+from .state import MouseState, read_only_reason
 
 logger = logging.getLogger(__name__)
 
@@ -204,18 +204,18 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
     if not support and state.experimental:
         # Older state snapshots carry only the boolean.
         support = "recognised"
-    if support == "recognised":
+    if state.read_only or state.telemetry_only:
+        print(f"Support    : {read_only_reason(state)}")
+    elif support == "recognised":
         print("Support    : recognised / read-only (no hardware report yet)")
     elif support == "experimental":
         print("Support    : experimental (writable, not verified control-by-control)")
     elif support == "verified":
         print("Support    : verified (tested on this model, evidence recorded)")
-    elif state.read_only:
-        print("Support    : unknown model / read-only")
     if not state.dpi_writable and not state.read_only:
         print("DPI writes : disabled until the sensor is identified")
     if state.telemetry_only:
-        print("Settings   : read-only (unverified 0xff05 device)")
+        print("Settings   : unavailable (battery-only support on this 0xff05 device)")
         return 0
     print(f"DPI        : {state.dpi} x {state.dpi_y}  (stage {state.active_stage + 1}/{state.stage_count})")
     print(f"Polling    : {state.polling_rate} Hz")
@@ -496,23 +496,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if controller.state.read_only and args.command not in read_only_commands:
             state = controller.state
+            reason = read_only_reason(state)
+            if reason is None:
+                reason = "This model is read-only."
             if state.telemetry_only:
-                reason = "Battery-only support; settings are not available yet."
                 action = "Run `atkctl report` and open a device support issue."
             elif state.support == "recognised" or state.experimental:
-                reason = (
-                    "This model is recognized, but its settings are not verified "
-                    "yet; settings are read-only."
-                )
                 action = (
                     "Run `atkctl report` and open a device support issue if you "
                     "can help test it."
                 )
             else:
-                reason = (
-                    "This model is not in the supported model database yet; "
-                    "settings are read-only."
-                )
                 action = "Run `atkctl report` and open a device support issue."
             print(
                 f"atkctl: {reason} {action}",

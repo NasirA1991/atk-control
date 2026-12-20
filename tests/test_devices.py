@@ -208,6 +208,13 @@ class ModelTests(unittest.TestCase):
         # CID/MID 2,8 is still the wired v1 R1 Pro in the older table.
         self.assertEqual(devices.MODEL_BY_CIDMID[(2, 8)].name, "VXE R1 Pro")
 
+    def test_hub_no_zero_debounce_gate_is_applied_to_v2_identities(self) -> None:
+        for cid, mid in ((2, 1), (2, 8), (2, 14), (2, 27)):
+            with self.subTest(cid=cid, mid=mid):
+                model = devices.V2_MODEL_BY_CIDMID[(cid, mid)]
+                caps = devices.capabilities_for(model=model, receiver=None)
+                self.assertEqual(caps.debounce_options, [1, 2, 4, 8, 15, 20])
+
     def test_vxe_r1_nk_v1_identity(self) -> None:
         model = devices.model_for(
             2, 67, 0x373B, 0x10C9, "ATK NearLink Dongle"

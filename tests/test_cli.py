@@ -258,6 +258,38 @@ class ReadOnlyHelpTests(unittest.TestCase):
         self.assertIn("recognized, but its settings are not verified", err)
         self.assertIn("open a device support issue", err)
 
+    def test_status_reports_battery_only_support(self) -> None:
+        ctl = _OpenController(state=MouseState(
+            model_name="X", protocol="v2", read_only=True,
+            telemetry_only=True, support="unknown",
+        ))
+        out = io.StringIO()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["status"]), 0)
+        self.assertIn("Battery-only support", out.getvalue())
+        self.assertIn("Settings   : unavailable", out.getvalue())
+
+    def test_status_shows_experimental_readbacks(self) -> None:
+        ctl = _OpenController(state=MouseState(
+            model_name="ATK F1 V3 Ultimate+", cid=1, mid=62,
+            wheel_guard_ms=30, dpi_toggle_enabled=False,
+        ))
+        out = io.StringIO()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["status"]), 0)
+        self.assertIn("Wheel guard: 30 ms (experimental readback)", out.getvalue())
+        self.assertIn("DPI toggle : off (experimental readback)", out.getvalue())
+
+        out = io.StringIO()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["status", "--json"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["wheel_guard_ms"], 30)
+        self.assertIs(payload["dpi_toggle_enabled"], False)
+
     def test_unknown_models_get_the_missing_model_reason(self) -> None:
         code, err = self._run(
             MouseState(model_name="Unknown", read_only=True,
@@ -466,7 +498,7 @@ class CliTests(unittest.TestCase):
         with patch("atk_control.cli._open", return_value=ctl):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(cli.main(["status"]), 0)
-        self.assertIn("recognised / read-only", out.getvalue())
+        self.assertIn("recognized, but its settings are not verified yet", out.getvalue())
 
 
 if __name__ == "__main__":

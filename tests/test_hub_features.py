@@ -14,6 +14,10 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual([key for key, value in flags.items() if value], [name])
             self.assertEqual(flags, decode_features(b"\x08" + reply + bytes(56)))
 
+    def test_error_status_is_rejected(self):
+        with self.assertRaises(ValueError):
+            decode_features(bytes.fromhex("08 72 ff 03 01 b1 01 82"))
+
     def test_invalid_is_distinct_from_all_false(self):
         reply = bytes.fromhex("08 72 00 03 00 b1 01 00")
         self.assertFalse(any(decode_features(reply).values()))

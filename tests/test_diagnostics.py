@@ -47,6 +47,14 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn("A4 19 7C", text)
         self.assertIn("A4 ••••••", text)
 
+    def test_report_includes_experimental_readbacks(self) -> None:
+        state = self._state()
+        state.wheel_guard_ms = 30
+        state.dpi_toggle_enabled = True
+        text = diagnostics.report_text(state)
+        self.assertIn("Wheel guard (experimental, ms): 30", text)
+        self.assertIn("DPI toggle (experimental): yes", text)
+
     def test_write_report(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "report.md"
