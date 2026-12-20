@@ -4,6 +4,11 @@
 # Requires flatpak and flatpak-builder with the GNOME 50 runtime/SDK installed.
 set -euo pipefail
 
+# appstreamcli loads libvips from the host. libvips uses VIPSHOME as its
+# module prefix; an inherited value from an unrelated build environment can
+# hide the host's JPEG-XL module and make the Flatpak finish step fail.
+unset VIPSHOME
+
 version="${1:?usage: build.sh <version> [output-dir]}"
 version="${version#v}"
 out="${2:-dist}"

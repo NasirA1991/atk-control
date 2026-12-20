@@ -279,6 +279,7 @@ def check(window: MainWindow) -> None:
 
 def check_game_profiles(application: Adw.Application) -> None:
     """Exercise local names, links, previews and the session controller."""
+    flatpak = bool(os.environ.get("FLATPAK_ID"))
     worker = DemoWorker(lambda *_: None, lambda *_: None)
     service = GameProfileService(GameProfileStore.load())
     service.observe(worker.state, worker.device_info, generation=worker.generation)
@@ -304,7 +305,8 @@ def check_game_profiles(application: Adw.Application) -> None:
         ]
     )
     assert service.set_game_links(3, ["steam:smoke:730"])
-    assert service.set_detection_enabled(True, consent=True)
+    if not flatpak:
+        assert service.set_detection_enabled(True, consent=True)
     assert service.capture_snapshot(
         replace(worker.state, profile=1, dpi=800, polling_rate=1000)
     )
@@ -356,27 +358,35 @@ def check_game_profiles(application: Adw.Application) -> None:
         observers.append(observer)
         return observer
 
-    controller = TitleDetectionController(
-        rule_provider=lambda: TitleDetectionRule(
-            enabled=service.detection_enabled(),
-            enrollment_id=service.active_id,
-            links=tuple(
-                TitleLink(provider, provider_id, title, slot)
-                for provider, provider_id, title, slot in service.detection_links()
+    controller = None
+    if not flatpak:
+        controller = TitleDetectionController(
+            rule_provider=lambda: TitleDetectionRule(
+                enabled=service.detection_enabled(),
+                enrollment_id=service.active_id,
+                links=tuple(
+                    TitleLink(provider, provider_id, title, slot)
+                    for provider, provider_id, title, slot in service.detection_links()
+                ),
             ),
-        ),
-        on_change=window.on_game_detection_changed,
-        observer_factories=(observer_factory,),
-    )
-    window.game_detection = controller
-    controller.set_link(True)
-    controller.refresh_rule()
-    assert observers and observers[0].running
+            on_change=window.on_game_detection_changed,
+            observer_factories=(observer_factory,),
+        )
+        window.game_detection = controller
+        controller.set_link(True)
+        controller.refresh_rule()
+        assert observers and observers[0].running
     try:
         page = window.game_profiles_page
-        observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset()))
-        assert not page.detection_card.get_visible()
-        observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
+        if flatpak:
+            assert not page.detection_switch.get_active()
+            assert not page.detection_switch.get_sensitive()
+            assert "unavailable inside Flatpak" in page.detection_subtitle.get_text()
+            assert not page.detection_card.get_visible()
+        else:
+            observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset()))
+            assert not page.detection_card.get_visible()
+            observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
         assert "Amber Summit" in page.linked_subtitle.get_text()
@@ -386,21 +396,22 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.start_button.get_visible()
         assert page.start_button.get_sensitive()
         assert not page.end_button.get_visible()
-        assert page.detection_switch.get_active()
-        assert page.detection_switch.get_sensitive()
-        assert "Watching Steam's activity log" in page.detection_subtitle.get_text()
-        assert page.detection_card.get_visible()
-        assert page.detected_title.get_text() == "Counter-Strike 2 is running"
-        assert page.detected_action.get_label() == "Use Adventure"
-        assert page._detected_target == 3
+        if not flatpak:
+            assert page.detection_switch.get_active()
+            assert page.detection_switch.get_sensitive()
+            assert "Watching Steam's activity log" in page.detection_subtitle.get_text()
+            assert page.detection_card.get_visible()
+            assert page.detected_title.get_text() == "Counter-Strike 2 is running"
+            assert page.detected_action.get_label() == "Use Adventure"
+            assert page._detected_target == 3
 
-        page._detected_action_clicked()
-        assert manager.view.phase == "active"
-        assert manager.view.target == 3
-        window.on_state(worker.state, set(), caps=worker.capabilities)
-        window.on_game_session_changed(manager.view)
-        assert manager.end_session()
-        window.on_state(worker.state, set(), caps=worker.capabilities)
+            page._detected_action_clicked()
+            assert manager.view.phase == "active"
+            assert manager.view.target == 3
+            window.on_state(worker.state, set(), caps=worker.capabilities)
+            window.on_game_session_changed(manager.view)
+            assert manager.end_session()
+            window.on_state(worker.state, set(), caps=worker.capabilities)
 
         assert manager.manual_start()
         window.on_state(worker.state, set(), caps=worker.capabilities)
@@ -438,7 +449,8 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert manager.dismiss_recovery()
         window.on_game_session_changed(manager.view)
         assert not page.recovery_card.get_visible()
-        controller.close()
+        if controller is not None:
+            controller.close()
     finally:
         manager.close()
         window.destroy()

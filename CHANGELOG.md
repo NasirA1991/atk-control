@@ -33,6 +33,12 @@
   placeholder or incomplete identifiers remain weak. GameMode source
   callbacks are ignored after an observer stop/start.
 
+### Packaging
+
+- The Flatpak build now clears an inherited `VIPSHOME` so AppStream's host
+  libvips modules are found. The full AppStream build, bundle and packaged UI
+  smoke have been verified.
+
 ## 0.10.0 — 2026-12-20
 
 ATK Control 0.10.0 expands hardware recognition and makes the limits of that
