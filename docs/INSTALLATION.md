@@ -189,6 +189,6 @@ Quit ATK Control, including its tray instance, before replacing files.
 | System source install | Run `sudo ./install.sh` from the new source | `sudo ./uninstall.sh` |
 | User source install | Run `./install.sh --user` from the new source | `./uninstall.sh --user` |
 
-If you separately installed the host rule and no other ATK Control installation needs it, run `sudo ./uninstall.sh --udev-only` from the source directory. Removing the application does not reset onboard profiles.
+Removing a per-user tarball or Flatpak with `get.sh --uninstall` leaves the shared host rule and its [device permissions](../SECURITY.md#device-permission-scope) in place. If no other installation needs the rule, run `sudo ./uninstall.sh --udev-only` from the source directory. Removing the application does not reset onboard profiles.
 
 [All guides](README.md) · [Troubleshooting](TROUBLESHOOTING.md)

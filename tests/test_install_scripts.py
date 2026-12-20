@@ -37,6 +37,24 @@ class UserInstallTests(unittest.TestCase):
             )
             self.assertTrue(launcher.is_file())
 
+    def test_launchers_preserve_literal_home_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "user $cash & 100%"
+            home.mkdir()
+            env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"))
+            for name in ("DESTDIR", "PYTHONPATH"):
+                env.pop(name, None)
+            subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--user", "--skip-deps"],
+                env=env, capture_output=True, check=True,
+            )
+            for name, arg in (("atkctl", "version"), ("atk-control", "--version")):
+                with self.subTest(name=name):
+                    subprocess.run(
+                        [str(home / ".local/bin" / name), arg], cwd=temp,
+                        env=env, capture_output=True, check=True,
+                    )
+
     def test_staged_system_install_contains_runtime_modules_and_integration_files(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp) / "home"
@@ -349,6 +367,26 @@ class GetShReleaseTests(unittest.TestCase):
             self.assertIn("method  : tarball", result.stdout)
             self.assertNotIn("older than the installer requires", result.stderr)
 
+    def test_flatpak_uninstall_preserves_shared_rule_without_sudo(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            state = base / "state/atk-control/get-sh.state"
+            state.parent.mkdir(parents=True)
+            state.write_text("METHOD=flatpak\nVERSION=0.9.22\nSCOPE=user\n", encoding="utf-8")
+            for name, body in (("flatpak", 'echo "$*"'), ("sudo", "exit 1")):
+                tool = base / name
+                tool.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+                tool.chmod(0o755)
+            env = dict(os.environ, HOME=temp, XDG_STATE_HOME=str(base / "state"),
+                       PATH=temp + os.pathsep + os.environ["PATH"])
+            result = subprocess.run(
+                ["bash", str(ROOT / "get.sh"), "--uninstall", "--yes"],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("uninstall --user -y io.github.atkcontrol.AtkControl", result.stdout)
+            self.assertIn("--udev-only", result.stderr)
+            self.assertFalse(state.exists())
+
     def test_flatpak_plan_reports_the_user_scope(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             bin_dir = Path(temp) / "bin"
@@ -521,10 +559,8 @@ class GetShReleaseTests(unittest.TestCase):
             self.assertEqual(uninstall.returncode, 0, uninstall.stderr)
             self.assertFalse((base / "home" / ".local" / "bin" / "atkctl").exists())
             self.assertFalse(state.exists())
-            self.assertIn(
-                "rm -f /etc/udev/rules.d/71-atk-control.rules",
-                sudo_log.read_text(encoding="utf-8"),
-            )
+            self.assertEqual(sudo_log.read_text(encoding="utf-8"), sudo_calls)
+            self.assertIn("--udev-only", uninstall.stderr)
 
 
 if __name__ == "__main__":

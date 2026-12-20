@@ -216,13 +216,20 @@ rm -rf "$DATA_ROOT/data"
 cp -r "$ROOT/data" "$DATA_ROOT/data"
 chmod -R u=rwX,go=rX "$DATA_ROOT"
 
+# Quote literal paths for the generated /bin/sh scripts. Only the inherited
+# PYTHONPATH expansion should be evaluated when a launcher runs.
+quote_for_launcher() {
+    printf '%s' "$1" | sed 's/["`$\\]/\\&/g'
+}
+launcher_path="$(quote_for_launcher "$RUNTIME_LAUNCHER")"
+data_path="$(quote_for_launcher "$INSTALL_DATA_ROOT")"
 cat > "$BIN_DIR/atk-control" <<EOF
 #!/bin/sh
-ATK_CONTROL_LAUNCHER="$RUNTIME_LAUNCHER" PYTHONPATH="$INSTALL_DATA_ROOT\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
+ATK_CONTROL_LAUNCHER="$launcher_path" PYTHONPATH="$data_path\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
 EOF
 cat > "$BIN_DIR/atkctl" <<EOF
 #!/bin/sh
-PYTHONPATH="$INSTALL_DATA_ROOT\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control.cli "\$@"
+PYTHONPATH="$data_path\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control.cli "\$@"
 EOF
 chmod 755 "$BIN_DIR/atk-control" "$BIN_DIR/atkctl"
 
@@ -250,6 +257,7 @@ escaped = executable.replace("\\", "\\\\").replace("%", "%%")
 for special in ('"', "`", "$"):
     escaped = escaped.replace(special, "\\" + special)
 
+escaped = escaped.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
 content = desktop_file.read_text(encoding="utf-8")
 if content.count("Exec=atk-control\n") != 1:
     raise SystemExit("install.sh: desktop entry has no unique launcher command")

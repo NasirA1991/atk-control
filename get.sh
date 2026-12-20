@@ -374,20 +374,8 @@ install_host_udev() {
     fi
 }
 
-remove_host_udev() {
-    local src="$1"
-    need_sudo
-    if "$src/uninstall.sh" --help 2>/dev/null | grep -q -- '--udev-only'; then
-        log "removing the host udev rule"
-        sudo "$src/uninstall.sh" --udev-only
-        return 0
-    fi
-    log "removing the host udev rule"
-    sudo rm -f /etc/udev/rules.d/71-atk-control.rules
-    if have udevadm; then
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --subsystem-match=hidraw
-    fi
+host_rule_notice() {
+    log "Shared host udev rule left in place. If no installation needs it, run sudo ./uninstall.sh --udev-only from the source directory."
 }
 
 install_flatpak() {
@@ -482,17 +470,14 @@ EOF
         if [ "$scope" = "user" ]; then
             log "removing the per-user install"
             "$src/uninstall.sh" --user
-            remove_host_udev "$src"
+            host_rule_notice
         else
             need_sudo
             sudo "$src/uninstall.sh"
         fi
     elif [ "$METHOD" = "flatpak" ]; then
         flatpak uninstall --user -y "$APP_ID"
-        need_sudo
-        sudo rm -f /etc/udev/rules.d/71-atk-control.rules
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --subsystem-match=hidraw
+        host_rule_notice
     elif [ "$METHOD" = "aur" ]; then
         need_sudo
         sudo pacman -Rns "$AUR_PACKAGE"
