@@ -29,6 +29,7 @@ Use one bullet per change, state the model's support level and link detailed evi
 
 - Run the [contributor checks](../CONTRIBUTING.md#code-changes), including GTK smoke tests for interface changes.
 - Run `python3 scripts/device_list.py --check` and review the generated device list.
+- Build the Flatpak bundle with `./packaging/flatpak/build.sh X.Y.Z dist`, or trigger the [Flatpak validation workflow](../.github/workflows/flatpak.yml) by dispatching it or adding the `flatpak` label to a pull request. On hosts whose AppStream 1.2 media worker uses a libvips build without JPEG-XL, the CI job is the reliable validation path.
 - Review model changes against [promotion criteria](TESTING.md#promotion-criteria) and check the [device list](devices.csv).
 - Review the rendered release notes, including the installation and full changelog links.
 - Commit the release changes and confirm the intended commit and passing CI before tagging.

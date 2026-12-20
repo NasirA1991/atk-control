@@ -401,8 +401,13 @@ run_source_install() {
     local src="$1"
     shift
     local output="" status=0
+    local -a installer=("$src/install.sh" "$@")
+    if [ "$USER_INSTALL" -eq 0 ]; then
+        need_sudo
+        installer=(sudo "${installer[@]}")
+    fi
     set +e
-    output="$("$src/install.sh" "$@" 2>&1)"
+    output="$("${installer[@]}" 2>&1)"
     status=$?
     set -e
     if [ "$status" -ne 0 ]; then
@@ -420,7 +425,7 @@ run_source_install() {
                     *) log "install the dependencies for your distribution, then rerun get.sh"; return 1 ;;
                 esac
                 set +e
-                output="$("$src/install.sh" "$@" 2>&1)"
+                output="$("${installer[@]}" 2>&1)"
                 status=$?
                 set -e
                 printf '%s\n' "$output" >&2

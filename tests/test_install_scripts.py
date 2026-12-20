@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -99,6 +100,27 @@ class UserInstallTests(unittest.TestCase):
             self.assertFalse(
                 any(path.name == "__pycache__" for path in installed.rglob("__pycache__"))
             )
+
+    def test_flatpak_runtime_version_matches_the_installer_and_workflows(self) -> None:
+        manifest = (
+            ROOT / "packaging/flatpak/io.github.atkcontrol.AtkControl.yml"
+        ).read_text(encoding="utf-8")
+        match = re.search(r"^runtime-version:\s*'([^']+)'", manifest, re.MULTILINE)
+        self.assertIsNotNone(match)
+        runtime = match.group(1)
+        for path in (
+            "get.sh",
+            ".github/workflows/release.yml",
+            ".github/workflows/flatpak.yml",
+        ):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            self.assertIn(f"org.gnome.Platform//{runtime}", text, path)
+        for path in (
+            ".github/workflows/release.yml",
+            ".github/workflows/flatpak.yml",
+        ):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            self.assertIn(f"org.gnome.Sdk//{runtime}", text, path)
 
     def test_staged_custom_prefix_desktop_uses_the_runtime_launcher(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -345,6 +367,48 @@ class GetShAurVersionTests(unittest.TestCase):
 class GetShReleaseTests(unittest.TestCase):
     """get.sh must install the latest published release, not a future one."""
 
+    def test_system_tarball_runs_the_source_installer_with_sudo(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            release = self._make_legacy_release(base, "0.9.22")
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            sudo_log = base / "sudo.log"
+            sudo = bin_dir / "sudo"
+            sudo.write_text(
+                "#!/bin/sh\n"
+                'printf "sudo %s\\n" "$*" >> "$SUDO_LOG"\n'
+                "ATK_TEST_ROOT=1 exec \"$@\"\n",
+                encoding="utf-8",
+            )
+            sudo.chmod(0o755)
+
+            env = os.environ.copy()
+            env["HOME"] = str(base / "home")
+            env["XDG_STATE_HOME"] = str(base / "state")
+            env["GET_SH_BASE_URL"] = release.as_uri()
+            env["SUDO_LOG"] = str(sudo_log)
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+
+            result = subprocess.run(
+                [
+                    "/bin/bash", str(ROOT / "get.sh"),
+                    "--version", "0.9.22", "--method", "tarball", "--yes",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Installed system-wide", result.stdout)
+            self.assertIn("sudo ", sudo_log.read_text(encoding="utf-8"))
+            self.assertIn("install.sh", sudo_log.read_text(encoding="utf-8"))
+            state = base / "state/atk-control/get-sh.state"
+            self.assertIn("METHOD=tarball", state.read_text(encoding="utf-8"))
+            self.assertIn("SCOPE=system", state.read_text(encoding="utf-8"))
+
     def test_older_published_release_is_planned(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             env = os.environ.copy()
@@ -468,6 +532,10 @@ class GetShReleaseTests(unittest.TestCase):
             '    chmod 755 "$HOME/.local/bin/atkctl"\n'
             '    echo "Installed per-user"\n'
             "    exit 0\n"
+            "fi\n"
+            'if [ "${ATK_TEST_ROOT:-}" != "1" ]; then\n'
+            '    echo "install.sh: a system install needs root" >&2\n'
+            "    exit 1\n"
             "fi\n"
             'echo "Installed system-wide"\n',
             encoding="utf-8",
