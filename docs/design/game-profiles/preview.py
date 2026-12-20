@@ -7,6 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 
 # Reuse the gallery's isolated config and native GTK capture path.
+from aliases import labels  # noqa: E402
 from generate_screenshots import (  # noqa: E402
     Adw,
     DemoWorker,
@@ -15,7 +16,7 @@ from generate_screenshots import (  # noqa: E402
     MainWindow,
     _capture_window,
 )
-from gi.repository import Gdk  # noqa: E402
+from gi.repository import Gdk, Pango  # noqa: E402
 from icons import steam_candidate, steam_pixbuf  # noqa: E402
 from profile_view import preview_rows, sample  # noqa: E402
 
@@ -71,6 +72,7 @@ class Preview(MainWindow):
         pass
 
     # Saved values and titles are fictional fixtures, not a real device read.
+    desktop_name = "Everyday"
     names = ("Competitive", "Adventure", "Creative")
     titles = (
         "Counter-Strike 2",
@@ -107,6 +109,80 @@ class Preview(MainWindow):
         self.stack.add_named(self._build_games(), "games")
         self._select_page("games", remember=False)
 
+    def show_names(self):
+        # Isolate the study from maintenance and hardware actions.
+        self.stack.remove(self.stack.get_child_by_name("device"))
+        page, root = self._page("Device", "")
+        self.stack.add_named(page, "device")
+        card, body = self._card("Onboard profiles")
+        root.append(card)
+        self.entries = []
+        for slot, name in enumerate([self.desktop_name, *self.names], 1):
+            entry = Gtk.Entry(text=name, placeholder_text=f"Profile {slot}", width_chars=24)
+            self._setting_row(
+                f"Profile {slot}", "Active" if slot == self.demo_state.profile else "", entry, body
+            )
+            self.entries.append(entry)
+            entry.connect("changed", self.validate_names)
+        self.save_names = Gtk.Button(label="Save names")
+        self.save_names.add_css_class("suggested-action")
+        self.save_names.connect("clicked", self.apply_names)
+        self.note = self._label("", "row-sub", wrap=True)
+        self.note.set_hexpand(True)
+        line = Gtk.Box(spacing=10)
+        line.append(self.note)
+        line.append(self.save_names)
+        body.append(line)
+        card, body = self._card("Tray menu preview")
+        root.append(card)
+        self.tray_labels = []
+        for slot in range(1, 5):
+            row = Gtk.Box(spacing=12)
+            row.append(
+                Gtk.Image.new_from_icon_name(
+                    "object-select-symbolic" if slot == self.demo_state.profile else None
+                )
+            )
+            item = self._label("", "row-title")
+            row.append(item)
+            body.append(row)
+            self.tray_labels.append(item)
+        for label in (self.left[1], self.right[1], self.sidebar_link):
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_max_width_chars(16)
+        self.receiver_text = self.sidebar_link.get_text().splitlines()[0]
+        self.apply_names()
+
+    def validate_names(self, *_):
+        try:
+            values = labels(entry.get_text() for entry in self.entries)
+        except ValueError as error:
+            self.note.set_text(str(error))
+            self.save_names.set_sensitive(False)
+            return
+        self.note.set_text("Names stay in ATK Control. Clear a name to reset it.")
+        self.save_names.set_sensitive(values != [self.desktop_name, *self.names])
+
+    def apply_names(self, *_):
+        values = labels(entry.get_text() for entry in self.entries)
+        self.desktop_name, *self.names = values
+        for slot, (entry, item, value) in enumerate(zip(self.entries, self.tray_labels, values), 1):
+            entry.set_text(value)
+            item.set_text(f"{slot}  ·  {value}")
+        active = self.demo_state.profile
+        self.sidebar_link.set_text(f"{self.receiver_text}\n{active} · {values[active - 1]}")
+        self.metric_values["profile"].set_text(values[active - 1])
+        self.left[1].set_text(self.desktop_name)
+        index = self.target.get_selected()
+        self.target.handler_block(self.selection_handler)
+        try:
+            self.target.set_model(Gtk.StringList.new(self.names))
+            self.target.set_selected(index)
+        finally:
+            self.target.handler_unblock(self.selection_handler)
+        self.validate_names()
+        self.refresh()
+
     def _build_games(self):
         self.local = {}
         # Only five explicit examples, never a scan. Published captures use initials.
@@ -142,7 +218,7 @@ class Preview(MainWindow):
             strip.append(cell)
         hero.append(strip)
         root.append(hero)
-        self.left[1].set_text("Everyday")
+        self.left[1].set_text(self.desktop_name)
         card, body = self._card()
         self.target = Gtk.DropDown.new_from_strings(list(self.names))
         self._setting_row("Use profile", "", self.target, body)
@@ -173,7 +249,7 @@ class Preview(MainWindow):
         footer.append(self.status)
         footer.append(self.action)
         root.append(footer)
-        self.target.connect("notify::selected", self.refresh)
+        self.selection_handler = self.target.connect("notify::selected", self.refresh)
         self.refresh()
         return page
 
@@ -388,6 +464,8 @@ class Preview(MainWindow):
         self.left[0].set_text("Return to" if self.running else "Desktop")
         self.right[0].set_text("Preview" if self.running else "In game")
         self.right[1].set_text(self.names[index])
+        for label in (self.left[1], self.right[1], self.sidebar_link):
+            label.set_tooltip_text(label.get_text())
         state = self.demo_state
         values = preview_rows(state, self.demo_caps, index)
         current = {"dpi": f"{state.dpi:,} DPI", "polling": f"{state.polling_rate:,} Hz"}
@@ -437,8 +515,13 @@ def main():
         window.on_link(True, None)
         window.show_profiles()
         window.on_state(window.demo_state, set(), window.demo_caps)
-        # Only the proposed page is interactive.
-        for button in window.nav_buttons.values():
+        window.show_names()
+        window.nav_buttons["games"].connect(
+            "clicked", lambda _: window._select_page("games", remember=False)
+        )
+        for key, button in window.nav_buttons.items():
+            if key in ("games", "device"):
+                continue
             button.set_can_target(False)
             button.set_focusable(False)
         window.present()
@@ -449,7 +532,7 @@ def main():
             shots = iter(
                 ["a9"]
                 if "--a9" in sys.argv
-                else ["desktop", "playing", "methods", "manual", "settings"]
+                else ["desktop", "playing", "methods", "manual", "settings", "device"]
             )
 
             def save():
@@ -458,6 +541,17 @@ def main():
                     _capture_window(
                         window, HERE / f"{name}.png", (window.get_width(), window.get_height())
                     )
+                    if name == "settings":
+                        window.dialog.close()
+                        window._select_page("device", remember=False)
+                        return True
+                    if name == "device":
+                        previous = list(window.assignments)
+                        window.entries[1].set_text("Arena")
+                        window.save_names.emit("clicked")
+                        assert window.right[1].get_text() == "Arena"
+                        assert window.tray_labels[1].get_text() == "2  ·  Arena"
+                        assert window.assignments == previous
                     if name == "desktop":
                         window.toggle()
                         return True

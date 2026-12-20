@@ -32,7 +32,7 @@ Prefer a preconfigured **onboard profile** for the first pilot. One verified
 switch on entry, one on exit, no bulk settings copy. A switch can change DPI,
 button bindings, sensor mode and other settings. Show this before opt-in.
 Do not visit every profile in the background to learn its contents. Show an
-unread bank by number only. Confirm the target's actual settings after the
+unread bank by name and number only. Confirm the target's actual settings after the
 switch. First verify that polling actually differs between banks on the
 pilot mouse. A shared rate would defeat the battery use case.
 
@@ -60,6 +60,30 @@ portal restart as loss of confidence. Do not count an initial true at startup
 as a fresh start. Ask to join or wait for the next rising edge. Never infer
 that GameMode is installed merely from a false property. The [observer](observe.py)
 is a terminal probe, not a GTK implementation.
+
+## Named slots first
+
+Make this independently usable with automatic detection disabled. Extend
+Device → Onboard profiles while retaining the existing guarded switch action.
+Keep rename separate so editing any slot never activates it. Save names
+atomically in local user configuration keyed by enrollment and slot number.
+No config migration should be required to retain Profile N defaults.
+Ambiguous device identity must never inherit another mouse’s names or links.
+Offer explicit enrollment when the app cannot distinguish two identical mice.
+
+Use one formatter for Device, Overview, sidebar, Game Profiles, confirmation
+dialogs, tray and human-readable CLI output. Keep numeric CLI selectors,
+machine output, D-Bus item IDs and worker commands stable. Invalidate the
+tray menu cache after a rename even when telemetry has not changed. Avoid
+leaking personal names into exported diagnostics. Display labels as plain text
+and handle menu mnemonic escaping. Ellipsize long labels with accessible
+full names. Validate normalized values, collisions and reset behavior as
+demonstrated in [the study](aliases.py). Validate loaded configuration too.
+
+Test restart, cancel, save failure, malformed config, two identical mice,
+firmware changes, missing profiles, Unicode, switching and renaming during a
+session. Assert zero HID requests for alias edits and unchanged linked slot
+IDs. The [mock tray](device.png) is a visual reference only.
 
 ## Profile and title contract
 

@@ -6,7 +6,7 @@ Design study · ATK Control 0.10.0 · December 2026
 games as you like.** Leave launcher settings alone. Manual control is available
 in the window and tray even when no detector works.
 
-[Launcher and icon guide](library.md) · [Session detection](detection.md) · [Implementation handoff](implementation.md) · [Experiments](lab.md)
+[Launcher and icon guide](library.md) · [Session detection](detection.md) · [DeepSeek brief](handoff.md) · [Implementation plan](implementation.md) · [Experiments](lab.md)
 
 ## The workflow
 
@@ -31,6 +31,16 @@ Disable switching and explain why at the point of use.
    after the final game exits. Manual edits always win.
 
 ![Game profiles with desktop and gaming summaries](desktop.png)
+
+### Name profiles even without game detection
+
+![Device page with local names and a mock tray menu](device.png)
+
+Open **Device → Onboard profiles**, change any name and select **Save names**.
+Clear a field to restore its default. Renaming **Competitive** to **Arena**
+keeps the same games linked to slot 2. No switch or mouse write is needed.
+The preview shows the tray menu inline for comparison. Production should
+use the existing tray submenu and retain the Device page’s switch controls.
 
 ### What belongs to a profile?
 
@@ -105,8 +115,8 @@ settings and start/end a simulated session. The only optional local artwork
 lookup is for five fixed Steam AppIDs. Without that flag the prototype uses
 initials. Published captures (`--capture`) always use initials. Sample titles,
 values and launcher assignments are illustrative. File selection only suggests
-a name. Changes are in memory and disappear on exit. The surrounding navigation
-is decorative. No HID, actual launch monitoring or launcher edits occur.
+a name. Changes are in memory and disappear on exit. Only Device and Game Profiles are interactive. Names and tray
+labels are simulated for one mouse at a time. No HID, actual launch monitoring or launcher edits occur.
 
 This is an implementation proposal with separate research probes, not a shipped
 feature. Cross-platform compatibility still needs real launches and hardware tests.
