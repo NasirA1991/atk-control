@@ -305,6 +305,8 @@ class AtkApplication(Adw.Application):
                 view_changed = service.observe(
                     state, self._worker_device_info(), generation=generation
                 )
+                if service.active_id is not None:
+                    service.capture_snapshot(state)
             except Exception:
                 logger.exception("could not resolve the current local profile identity")
         # Keep the tray menu cache honest before its ordinary state update.

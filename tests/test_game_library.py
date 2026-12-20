@@ -1,0 +1,314 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from atk_control.game_library import (
+    LibraryScan,
+    parse_vdf,
+    scan_desktop_directories,
+    scan_installed_games,
+    scan_retroarch_directories,
+    scan_steam_roots,
+)
+
+
+def write_desktop(
+    directory: Path,
+    name: str,
+    *,
+    title: str,
+    exec_value: str = "heroic --launch game",
+    icon: str = "game-icon",
+    categories: str = "Game;",
+    hidden: bool = False,
+    no_display: bool = False,
+) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        f"Name={title}",
+        f"Categories={categories}",
+        f"Exec={exec_value}",
+        f"Icon={icon}",
+    ]
+    if hidden:
+        lines.append("Hidden=true")
+    if no_display:
+        lines.append("NoDisplay=true")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+class VdfTests(unittest.TestCase):
+    def test_nested_values_escapes_and_comments(self) -> None:
+        document = parse_vdf(
+            '"root"\n{\n'
+            '  // comment\n'
+            '  "path" "C:\\\\Games\\\\Steam"\n'
+            '  "nested" { "name" "A \\"quoted\\" game" "flag" "4" }\n'
+            '}\n'
+        )
+        self.assertEqual(document["root"]["path"], "C:\\Games\\Steam")
+        self.assertEqual(
+            document["root"]["nested"]["name"],
+            'A "quoted" game',
+        )
+        self.assertEqual(document["root"]["nested"]["flag"], "4")
+
+    def test_malformed_vdf_is_rejected(self) -> None:
+        for text in ('"root" { "value"', '"root" }', '"root" "value" }'):
+            with self.assertRaises(ValueError):
+                parse_vdf(text)
+
+
+class SteamLibraryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.primary = self.root / "steam"
+        self.secondary = self.root / "games"
+        self.primary_steamapps = self.primary / "steamapps"
+        self.secondary_steamapps = self.secondary / "steamapps"
+        self.primary_steamapps.mkdir(parents=True)
+        self.secondary_steamapps.mkdir(parents=True)
+        (self.primary_steamapps / "libraryfolders.vdf").write_text(
+            '"libraryfolders"\n{\n'
+            f'  "0" {{ "path" "{self.primary}" }}\n'
+            f'  "1" {{ "path" "{self.secondary}" }}\n'
+            '}\n',
+            encoding="utf-8",
+        )
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def manifest(self, root: Path, app_id: str, name: str, flags: str = "4") -> None:
+        (root / "steamapps" / f"appmanifest_{app_id}.acf").write_text(
+            '"AppState"\n{\n'
+            f'  "appid" "{app_id}"\n'
+            f'  "name" "{name}"\n'
+            f'  "StateFlags" "{flags}"\n'
+            '}\n',
+            encoding="utf-8",
+        )
+
+    def test_libraryfolders_include_secondary_library_and_skip_tools_and_incomplete(self) -> None:
+        self.manifest(self.primary, "100", "Game One")
+        self.manifest(self.primary, "228980", "Steamworks Common Redistributables")
+        self.manifest(self.primary, "2180100", "Proton Hotfix")
+        self.manifest(self.primary, "101", "Incomplete Game", flags="2")
+        self.manifest(self.secondary, "200", "Game Two")
+        self.manifest(self.secondary, "100", "Game One")
+        cache = self.primary / "appcache" / "librarycache" / "100"
+        cache.mkdir(parents=True)
+        icon = cache / ("a" * 40 + ".jpg")
+        icon.write_bytes(b"jpeg")
+        # Ambiguous cache directory: no icon should be selected.
+        other_cache = self.primary / "appcache" / "librarycache" / "200"
+        other_cache.mkdir(parents=True)
+        (other_cache / ("c" * 40 + ".jpg")).write_bytes(b"jpeg")
+        (other_cache / ("d" * 40 + ".jpg")).write_bytes(b"second")
+
+        games, warnings = scan_steam_roots([self.primary])
+        self.assertEqual(warnings, [])
+        titles = sorted(GameCandidate.title for GameCandidate in games)
+        self.assertEqual(titles, ["Game One", "Game One", "Game Two"])
+        self.assertTrue(all(GameCandidate.provider == "steam" for GameCandidate in games))
+        self.assertTrue(all(GameCandidate.source == "Steam" for GameCandidate in games))
+        self.assertEqual(
+            {GameCandidate.provider_id for GameCandidate in games},
+            {"100", "200"},
+        )
+        self.assertEqual(len({GameCandidate.id for GameCandidate in games}), 3)
+        self.assertTrue(all(game.icon is None for game in games if game.provider_id == "200"))
+        # Both Game One library copies inherit the unambiguous primary icon.
+        primary_copies = [game for game in games if game.provider_id == "100"]
+        self.assertTrue(all(game.icon and game.icon["kind"] == "file" for game in primary_copies))
+
+    def test_libraryfolders_ordering_does_not_depend_on_title(self) -> None:
+        self.manifest(self.primary, "100", "Zeta")
+        self.manifest(self.secondary, "200", "Alpha")
+        games, _warnings = scan_steam_roots([self.primary])
+        self.assertEqual({game.provider_id for game in games}, {"100", "200"})
+
+    def test_malformed_libraryfolders_warns_without_crashing(self) -> None:
+        (self.primary_steamapps / "libraryfolders.vdf").write_text(
+            '"libraryfolders" {', encoding="utf-8"
+        )
+        games, warnings = scan_steam_roots([self.primary])
+        self.assertEqual(games, [])
+        self.assertIn("Some Steam library metadata could not be read.", warnings)
+
+
+class DesktopLibraryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.first = self.root / "user" / "applications"
+        self.second = self.root / "system" / "applications"
+        self.first.mkdir(parents=True)
+        self.second.mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def test_game_shortcuts_are_filtered_and_sources_identified(self) -> None:
+        write_desktop(
+            self.first, "amber.desktop", title="Amber Summit",
+            exec_value="heroic --launch amber", icon="amber-icon",
+        )
+        write_desktop(
+            self.first, "desert.desktop", title="Desert Rally",
+            exec_value="retroarch --fullscreen", icon="desert-icon",
+        )
+        write_desktop(
+            self.first, "faugus.desktop", title="Façade",
+            exec_value="faugus-launcher -G face", icon="face",
+        )
+        write_desktop(
+            self.first, "unknown.desktop", title="Unknown Game",
+            exec_value="/opt/games/run", icon="unknown",
+        )
+        # Steam shortcuts are covered by appmanifest inventory; skip them.
+        write_desktop(
+            self.first, "steam-game.desktop", title="Steam Game",
+            exec_value="steam steam://rungameid/123", icon="steam_icon_123",
+        )
+        write_desktop(
+            self.first, "steam.desktop", title="Steam", exec_value="steam",
+            icon="steam",
+        )
+        write_desktop(
+            self.first, "com.heroicgameslauncher.hgl.desktop", title="Heroic Games Launcher",
+            exec_value="heroic", categories="Game;",
+            icon="com.heroicgameslauncher.hgl",
+        )
+        write_desktop(
+            self.first, "net.lutris.Lutris.desktop", title="Lutris",
+            exec_value="lutris", icon="net.lutris.Lutris",
+        )
+        write_desktop(
+            self.first, "retroarch.desktop", title="RetroArch",
+            exec_value="retroarch", categories="Game;Emulator;",
+        )
+        write_desktop(
+            self.first, "utility.desktop", title="Utility",
+            exec_value="utility", categories="Utility;",
+        )
+        write_desktop(self.first, "hidden.desktop", title="Hidden", hidden=True)
+        write_desktop(self.first, "no-display.desktop", title="Hidden Too", no_display=True)
+        write_desktop(self.first, "nocategory.desktop", title="No Category", categories="")
+        # Lower-priority directory contains the same ID and a different title.
+        write_desktop(self.second, "amber.desktop", title="Amber From System")
+
+        games, warnings = scan_desktop_directories([self.first, self.second])
+        self.assertEqual(warnings, [])
+        by_id = {game.provider_id: game for game in games}
+        self.assertEqual(
+            set(by_id),
+            {"amber.desktop", "desert.desktop", "faugus.desktop", "unknown.desktop"},
+        )
+        self.assertEqual(by_id["amber.desktop"].title, "Amber Summit")
+        self.assertEqual(by_id["amber.desktop"].source, "Heroic")
+        self.assertEqual(by_id["desert.desktop"].source, "RetroArch")
+        self.assertEqual(by_id["faugus.desktop"].source, "Faugus")
+        self.assertEqual(by_id["unknown.desktop"].source, "Desktop shortcut")
+        self.assertTrue(all(game.provider == "desktop" for game in games))
+        self.assertTrue(
+            all(game.id == f"desktop:{game.provider_id}" for game in games)
+        )
+
+    def test_absolute_icon_must_be_a_bounded_regular_file(self) -> None:
+        icon = self.root / "icon.png"
+        icon.write_bytes(b"icon")
+        write_desktop(
+            self.first, "absolute.desktop", title="Absolute",
+            exec_value="/opt/game/run", icon=str(icon),
+        )
+        games, _warnings = scan_desktop_directories([self.first])
+        self.assertEqual(len(games), 1)
+        self.assertEqual(games[0].icon, {"kind": "file", "value": str(icon)})
+
+        link = self.root / "icon-link.png"
+        link.symlink_to(icon)
+        write_desktop(
+            self.first, "linked.desktop", title="Linked",
+            exec_value="/opt/game/run", icon=str(link),
+        )
+        games, _warnings = scan_desktop_directories([self.first])
+        linked = next(game for game in games if game.provider_id == "linked.desktop")
+        self.assertIsNone(linked.icon)
+
+    def test_theme_icon_and_control_title_handling(self) -> None:
+        write_desktop(self.first, "theme.desktop", title="Theme", icon="theme_game")
+        write_desktop(self.first, "bad.desktop", title="Bad\nTitle")
+        games, _warnings = scan_desktop_directories([self.first])
+        self.assertEqual([game.title for game in games], ["Theme"])
+        self.assertEqual(games[0].icon, {"kind": "theme", "value": "theme_game"})
+
+
+class RetroArchTests(unittest.TestCase):
+    def test_playlists_yield_stable_local_games(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            root.joinpath("Amber.lpl").write_text(
+                json.dumps([
+                    {"path": "/roms/amber.gba", "label": "Amber Quest"},
+                    {"path": "https://example.invalid/stream", "label": "Streamed"},
+                ]),
+                encoding="utf-8",
+            )
+            root.joinpath("Broken.lpl").write_text("{not json", encoding="utf-8")
+            games, warnings = scan_retroarch_directories([root])
+        self.assertEqual([game.title for game in games], ["Amber Quest"])
+        self.assertEqual(games[0].provider, "retroarch")
+        self.assertEqual(games[0].source, "RetroArch")
+        self.assertTrue(games[0].id.startswith("retroarch:"))
+        self.assertTrue(warnings)
+
+
+class CombinedScanTests(unittest.TestCase):
+    def test_flatpak_returns_a_clear_unavailable_result(self) -> None:
+        scan = scan_installed_games(now=123.0, flatpak=True)
+        self.assertEqual(scan.games, ())
+        self.assertFalse(scan.available)
+        self.assertEqual(scan.scanned_at, 123.0)
+        self.assertIn("Flatpak", scan.warnings[0])
+
+    def test_empty_environment_returns_no_games(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "atk_control.game_library._steam_roots_for", return_value=[]
+        ), patch(
+            "atk_control.game_library._desktop_application_dirs", return_value=[]
+        ), patch(
+            "atk_control.game_library._retroarch_directories", return_value=[]
+        ):
+            scan = scan_installed_games(now=456.0, home=folder, flatpak=False)
+        self.assertTrue(scan.available)
+        self.assertEqual(scan.games, ())
+        self.assertEqual(scan.scanned_at, 456.0)
+        self.assertEqual(scan.warnings, ())
+
+    def test_flatpak_environment_is_detected(self) -> None:
+        with patch.dict(os.environ, {"FLATPAK_ID": "io.github.atkcontrol.AtkControl"}):
+            scan = scan_installed_games(now=1.0)
+        self.assertFalse(scan.available)
+        self.assertEqual(scan.games, ())
+
+
+class LibraryScanTypeTests(unittest.TestCase):
+    def test_type_shape(self) -> None:
+        scan = LibraryScan((), 1.0)
+        self.assertTrue(scan.available)
+        self.assertEqual(scan.warnings, ())
+
+
+if __name__ == "__main__":
+    unittest.main()

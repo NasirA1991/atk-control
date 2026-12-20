@@ -22,9 +22,10 @@ import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from . import config
+from .game_preview import snapshot_from_state, validate_snapshot
 from .protocol import DeviceInfo
 from .state import MouseState
 
@@ -33,6 +34,7 @@ STORE_VERSION = 1
 STORE_FILENAME = "game-profiles.json"
 MAX_STORE_BYTES = 8 * 1024 * 1024
 MAX_ENROLLMENTS = 512
+MAX_GAMES = 20_000
 NAME_CHAR_LIMIT = 24
 DEFAULT_AUTOMATION_SOURCE = "gamemode"
 AUTOMATION_SOURCES = ("gamemode",)
@@ -40,6 +42,9 @@ _DIGEST_LENGTH = 64
 _SALT_LENGTH = 32
 _LOAD_ERROR = "Could not read local profile data. It was left unchanged."
 _NEWER_ERROR = "Local profile data is from a newer ATK Control version."
+_UNSET = object()
+
+GAME_PROVIDERS = frozenset({"steam", "desktop", "retroarch", "manual"})
 
 
 class _StoreVersionTooNew(ValueError):
@@ -264,6 +269,37 @@ class ProfileView:
     error: str | None
 
 
+@dataclass(frozen=True)
+class GameCandidate:
+    """One game returned by an on-demand library scan."""
+
+    id: str
+    title: str
+    source: str
+    provider: str
+    provider_id: str
+    context: str = ""
+    icon: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class GameRecord:
+    """A locally stored game-library entry."""
+
+    id: str
+    title: str
+    source: str
+    provider: str
+    provider_id: str
+    context: str
+    icon: dict[str, str] | None
+    title_custom: bool
+    icon_custom: bool
+    manual: bool
+    context_path: str
+    added: float
+
+
 def enrollment_label(summary: EnrollmentSummary) -> str:
     """A short human label for an enrollment picker.
 
@@ -300,6 +336,92 @@ def _finite_number(value: object) -> bool:
         and math.isfinite(float(value))
         and float(value) >= 0.0
     )
+
+
+def _game_text(value: object, limit: int, *, required: bool) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Game library data is invalid.")
+    text = unicodedata.normalize("NFC", value.strip())
+    if required and not text:
+        raise ValueError("Game library data is invalid.")
+    if len(text) > limit:
+        raise ValueError("Game library data is invalid.")
+    if any(unicodedata.category(char) in {"Cc", "Cs", "Cf"} for char in text):
+        raise ValueError("Game library data is invalid.")
+    return text
+
+
+def _valid_game_id(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and 0 < len(value.encode("utf-8")) <= 200
+        and value == value.strip()
+        and not any(char in "\r\n\t\x00" for char in value)
+    )
+
+
+def _validate_icon(raw: object) -> dict[str, str] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("Game icon is invalid.")
+    kind = raw.get("kind")
+    value = raw.get("value")
+    if kind == "theme":
+        if (
+            not isinstance(value, str)
+            or not value
+            or len(value) > 160
+            or not value.isprintable()
+            or any(char in "/\\" for char in value)
+        ):
+            raise ValueError("Game icon is invalid.")
+    elif kind == "file":
+        if (
+            not isinstance(value, str)
+            or not value.startswith("/")
+            or len(value) > 4096
+            or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value)
+        ):
+            raise ValueError("Game icon is invalid.")
+    else:
+        raise ValueError("Game icon is invalid.")
+    return {"kind": str(kind), "value": str(value)}
+
+
+def _validate_game_record(game_id: str, raw: object) -> dict[str, Any]:
+    if not _valid_game_id(game_id) or not isinstance(raw, dict):
+        raise ValueError("Game library data is invalid.")
+    title = _game_text(raw.get("title"), 200, required=True)
+    source = _game_text(raw.get("source"), 60, required=True)
+    provider = _game_text(raw.get("provider"), 32, required=True)
+    if provider not in GAME_PROVIDERS:
+        raise ValueError("Game library provider is invalid.")
+    provider_id = _game_text(raw.get("provider_id"), 200, required=True)
+    context = _game_text(raw.get("context", ""), 200, required=False)
+    icon = _validate_icon(raw.get("icon"))
+    title_custom = raw.get("title_custom", False)
+    icon_custom = raw.get("icon_custom", False)
+    manual = raw.get("manual", False)
+    if not all(isinstance(flag, bool) for flag in (title_custom, icon_custom, manual)):
+        raise ValueError("Game library flags are invalid.")
+    context_path = _game_text(raw.get("context_path", ""), 4096, required=False)
+    added = raw.get("added")
+    if not _finite_number(added):
+        raise ValueError("Game library timestamp is invalid.")
+    return {
+        "title": title,
+        "source": source,
+        "provider": provider,
+        "provider_id": provider_id,
+        "context": context,
+        "icon": icon,
+        "title_custom": title_custom,
+        "icon_custom": icon_custom,
+        "manual": manual,
+        "context_path": context_path,
+        "added": float(added),
+    }
 
 
 def _empty_document() -> dict[str, Any]:
@@ -359,6 +481,16 @@ def _validate_enrollment(raw: object) -> dict[str, Any]:
     snapshots = raw.get("snapshots", {})
     if not isinstance(snapshots, dict):
         raise ValueError("Profile snapshots are invalid.")
+    validated_snapshots: dict[str, dict[str, Any]] = {}
+    for slot_key, snapshot_raw in snapshots.items():
+        if slot_key not in {"1", "2", "3", "4"}:
+            raise ValueError("Profile snapshots are invalid.")
+        try:
+            validated_snapshots[slot_key] = validate_snapshot(
+                snapshot_raw, slot=int(slot_key)
+            )
+        except ValueError as exc:
+            raise ValueError("Profile snapshots are invalid.") from exc
     links_raw = raw.get("links", {})
     if not isinstance(links_raw, dict):
         raise ValueError("Game links are invalid.")
@@ -375,7 +507,7 @@ def _validate_enrollment(raw: object) -> dict[str, Any]:
         "strong": strong,
         "weak": weak,
         "names": names,
-        "snapshots": copy.deepcopy(snapshots),
+        "snapshots": validated_snapshots,
         "links": links,
         "automation": automation,
     }
@@ -386,13 +518,13 @@ def _validate_game_map(raw: object) -> dict[str, dict[str, Any]]:
         return {}
     if not isinstance(raw, dict):
         raise ValueError("Game library is invalid.")
+    if len(raw) > MAX_GAMES:
+        raise ValueError("Game library is too large.")
     games: dict[str, dict[str, Any]] = {}
     for game_id, record in raw.items():
-        if not isinstance(game_id, str) or not game_id or len(game_id) > 200:
+        if not _valid_game_id(game_id):
             raise ValueError("Game library is invalid.")
-        if not isinstance(record, dict):
-            raise ValueError("Game library is invalid.")
-        games[game_id] = copy.deepcopy(record)
+        games[game_id] = _validate_game_record(game_id, record)
     return games
 
 
@@ -426,6 +558,9 @@ def _validate_document(raw: object) -> dict[str, Any]:
             raise ValueError("Enrollment data is invalid.")
         enrollments[enrollment_id] = _validate_enrollment(record)
     games = _validate_game_map(raw.get("games"))
+    for enrollment in enrollments.values():
+        if any(game_id not in games for game_id in enrollment["links"]):
+            raise ValueError("Game links are invalid.")
     scanned = raw.get("library_scanned")
     if scanned is not None and not _finite_number(scanned):
         raise ValueError("Library timestamp is invalid.")
@@ -686,10 +821,248 @@ class GameProfileStore:
         candidate["enrollments"][enrollment_id]["names"] = names
         return self._commit(candidate)
 
-    # -- future-facing data accessors used by the Game Profiles page --------
-    def game(self, game_id: str) -> dict[str, Any] | None:
+    # -- game library ------------------------------------------------------
+    @staticmethod
+    def _game_record(game_id: str, record: Mapping[str, Any]) -> GameRecord:
+        icon = record.get("icon")
+        return GameRecord(
+            id=game_id,
+            title=record["title"],
+            source=record["source"],
+            provider=record["provider"],
+            provider_id=record["provider_id"],
+            context=record["context"],
+            icon=None if icon is None else dict(icon),
+            title_custom=bool(record["title_custom"]),
+            icon_custom=bool(record["icon_custom"]),
+            manual=bool(record["manual"]),
+            context_path=record["context_path"],
+            added=float(record["added"]),
+        )
+
+    def game_records(self) -> tuple[GameRecord, ...]:
+        records = [
+            self._game_record(game_id, record)
+            for game_id, record in self._data["games"].items()
+        ]
+        records.sort(key=lambda item: (item.title.casefold(), item.id))
+        return tuple(records)
+
+    def game_count(self) -> int:
+        return len(self._data["games"])
+
+    def game(self, game_id: str) -> GameRecord | None:
         record = self._data["games"].get(game_id)
-        return None if record is None else copy.deepcopy(record)
+        return None if record is None else self._game_record(game_id, record)
+
+    def merge_scan(
+        self,
+        candidates: Sequence[GameCandidate],
+        *,
+        scanned_at: float | None = None,
+    ) -> bool:
+        """Merge an on-demand scan without touching manual entries or overrides."""
+        if not self.writable:
+            return False
+        now = float(time.time() if scanned_at is None else scanned_at)
+        candidate = copy.deepcopy(self._data)
+        for item in candidates:
+            try:
+                game_id = _game_text(item.id, 200, required=True)
+                if not _valid_game_id(game_id):
+                    raise ValueError("Game ID is invalid.")
+                raw = {
+                    "title": item.title,
+                    "source": item.source,
+                    "provider": item.provider,
+                    "provider_id": item.provider_id,
+                    "context": item.context,
+                    "icon": item.icon,
+                    "title_custom": False,
+                    "icon_custom": False,
+                    "manual": False,
+                    "context_path": "",
+                    "added": now,
+                }
+                normalized = _validate_game_record(game_id, raw)
+            except (AttributeError, TypeError, ValueError):
+                self.error = "The scanned game library contains invalid data."
+                return False
+            existing = candidate["games"].get(game_id)
+            if existing is None:
+                candidate["games"][game_id] = normalized
+                continue
+            if existing.get("manual"):
+                continue
+            if not existing["title_custom"]:
+                existing["title"] = normalized["title"]
+            if not existing["icon_custom"]:
+                existing["icon"] = normalized["icon"]
+            existing["source"] = normalized["source"]
+            existing["provider"] = normalized["provider"]
+            existing["provider_id"] = normalized["provider_id"]
+            existing["context"] = normalized["context"]
+        candidate["library_scanned"] = now
+        if len(candidate["games"]) > MAX_GAMES:
+            self.error = "Too many games for the local profile file."
+            return False
+        return self._commit(candidate)
+
+    def add_manual_game(
+        self,
+        title: str,
+        *,
+        context_path: str = "",
+        icon: dict[str, str] | None = None,
+        now: float | None = None,
+    ) -> str | None:
+        if not self.writable:
+            return None
+        if len(self._data["games"]) >= MAX_GAMES:
+            self.error = "Too many games for the local profile file."
+            return None
+        try:
+            title_text = _game_text(title, 200, required=True)
+            context_text = _game_text(context_path, 4096, required=False)
+            icon_value = _validate_icon(icon)
+        except ValueError as exc:
+            self.error = str(exc)
+            return None
+        game_id = "manual:" + uuid.uuid4().hex
+        while game_id in self._data["games"]:
+            game_id = "manual:" + uuid.uuid4().hex
+        record = {
+            "title": title_text,
+            "source": "Manual",
+            "provider": "manual",
+            "provider_id": game_id.split(":", 1)[1],
+            "context": "",
+            "icon": icon_value,
+            "title_custom": True,
+            "icon_custom": icon_value is not None,
+            "manual": True,
+            "context_path": context_text,
+            "added": float(time.time() if now is None else now),
+        }
+        candidate = copy.deepcopy(self._data)
+        candidate["games"][game_id] = _validate_game_record(game_id, record)
+        if not self._commit(candidate):
+            return None
+        return game_id
+
+    def edit_game(
+        self,
+        game_id: str,
+        *,
+        title: str | None = None,
+        icon: object = _UNSET,
+        context_path: str | None = None,
+    ) -> bool:
+        if not self.writable:
+            return False
+        if game_id not in self._data["games"]:
+            self.error = "That game is no longer in the local library."
+            return False
+        candidate = copy.deepcopy(self._data)
+        record = candidate["games"][game_id]
+        try:
+            if title is not None:
+                record["title"] = _game_text(title, 200, required=True)
+                record["title_custom"] = True
+            if icon is not _UNSET:
+                record["icon"] = _validate_icon(icon)
+                record["icon_custom"] = True
+            if context_path is not None:
+                record["context_path"] = _game_text(
+                    context_path, 4096, required=False
+                )
+        except ValueError as exc:
+            self.error = str(exc)
+            return False
+        if record == self._data["games"][game_id]:
+            self.error = None
+            return True
+        return self._commit(candidate)
+
+    def remove_game(self, game_id: str) -> bool:
+        if not self.writable:
+            return False
+        if game_id not in self._data["games"]:
+            self.error = "That game is no longer in the local library."
+            return False
+        candidate = copy.deepcopy(self._data)
+        del candidate["games"][game_id]
+        for enrollment in candidate["enrollments"].values():
+            enrollment["links"].pop(game_id, None)
+        return self._commit(candidate)
+
+    def set_game_links(
+        self,
+        enrollment_id: str,
+        slot: int,
+        game_ids: Sequence[str],
+    ) -> bool:
+        if not self.writable:
+            return False
+        if enrollment_id not in self._data["enrollments"] or not _valid_slot(slot):
+            self.error = "That local mouse or profile is not available."
+            return False
+        desired = set(game_ids)
+        if any(
+            not isinstance(game_id, str) or game_id not in self._data["games"]
+            for game_id in desired
+        ):
+            self.error = "A linked game is no longer in the local library."
+            return False
+        candidate = copy.deepcopy(self._data)
+        links = candidate["enrollments"][enrollment_id]["links"]
+        for game_id in list(links):
+            if links[game_id] == slot and game_id not in desired:
+                del links[game_id]
+        for game_id in desired:
+            links[game_id] = slot
+        if links == self._data["enrollments"][enrollment_id]["links"]:
+            self.error = None
+            return True
+        return self._commit(candidate)
+
+    def set_automation(
+        self,
+        enrollment_id: str,
+        *,
+        enabled: object = _UNSET,
+        source: object = _UNSET,
+        target: object = _UNSET,
+    ) -> bool:
+        if not self.writable:
+            return False
+        if enrollment_id not in self._data["enrollments"]:
+            self.error = "That local mouse is not available."
+            return False
+        candidate = copy.deepcopy(self._data)
+        automation = candidate["enrollments"][enrollment_id]["automation"]
+        try:
+            if enabled is not _UNSET:
+                if not isinstance(enabled, bool):
+                    raise ValueError("Automation enabled state is invalid.")
+                automation["enabled"] = enabled
+            if source is not _UNSET:
+                if source not in AUTOMATION_SOURCES:
+                    raise ValueError("Automation source is invalid.")
+                automation["source"] = source
+            if target is not _UNSET:
+                if target is not None and not _valid_slot(target):
+                    raise ValueError("Automation target is invalid.")
+                automation["target"] = target
+        except ValueError as exc:
+            self.error = str(exc)
+            return False
+        if automation == self._data["enrollments"][enrollment_id]["automation"]:
+            self.error = None
+            return True
+        return self._commit(candidate)
+
+    # -- game-profile compatibility accessors ------------------------------
 
     def library_timestamp(self) -> float | None:
         value = self._data.get("library_scanned")
@@ -717,6 +1090,41 @@ class GameProfileStore:
             return None
         snapshot = record["snapshots"].get(str(slot))
         return None if snapshot is None else copy.deepcopy(snapshot)
+
+    def capture_snapshot(
+        self,
+        enrollment_id: str,
+        state: MouseState,
+        *,
+        now: float | None = None,
+    ) -> bool:
+        if not self.writable or enrollment_id not in self._data["enrollments"]:
+            return False
+        if state.profile not in (1, 2, 3, 4) or state.telemetry_only:
+            return False
+        try:
+            snapshot = validate_snapshot(
+                snapshot_from_state(state, now), slot=int(state.profile)
+            )
+        except ValueError:
+            self.error = "The current profile settings could not be saved for preview."
+            return False
+        current = self._data["enrollments"][enrollment_id]["snapshots"].get(
+            str(state.profile)
+        )
+        if current is not None:
+            current_without_time = {
+                key: value for key, value in current.items() if key != "captured_at"
+            }
+            new_without_time = {
+                key: value for key, value in snapshot.items() if key != "captured_at"
+            }
+            if current_without_time == new_without_time:
+                self.error = None
+                return True
+        candidate = copy.deepcopy(self._data)
+        candidate["enrollments"][enrollment_id]["snapshots"][str(state.profile)] = snapshot
+        return self._commit(candidate)
 
 
 class GameProfileService:
@@ -910,6 +1318,88 @@ class GameProfileService:
         self._resolve()
         self._publish(notify=True)
         return saved
+
+    # -- game library and profile links ------------------------------------
+    def games(self) -> tuple[GameRecord, ...]:
+        return self.store.game_records()
+
+    def game(self, game_id: str) -> GameRecord | None:
+        return self.store.game(game_id)
+
+    def game_count(self) -> int:
+        return self.store.game_count()
+
+    def links(self) -> dict[str, int]:
+        return self.store.links(self._active)
+
+    def target_slot(self) -> int | None:
+        return self.store.automation(self._active).get("target")
+
+    def set_target_slot(self, slot: int) -> bool:
+        if self._active is None or not self.store.writable:
+            return False
+        saved = self.store.set_automation(self._active, target=slot)
+        self._publish(notify=True)
+        return saved
+
+    def merge_scan(
+        self,
+        candidates: Sequence[GameCandidate],
+        *,
+        scanned_at: float | None = None,
+    ) -> bool:
+        saved = self.store.merge_scan(candidates, scanned_at=scanned_at)
+        self._publish(notify=True)
+        return saved
+
+    def add_manual_game(
+        self,
+        title: str,
+        *,
+        context_path: str = "",
+        icon: dict[str, str] | None = None,
+    ) -> str | None:
+        game_id = self.store.add_manual_game(
+            title, context_path=context_path, icon=icon
+        )
+        self._publish(notify=True)
+        return game_id
+
+    def edit_game(
+        self,
+        game_id: str,
+        *,
+        title: str | None = None,
+        icon: object = _UNSET,
+        context_path: str | None = None,
+    ) -> bool:
+        saved = self.store.edit_game(
+            game_id, title=title, icon=icon, context_path=context_path
+        )
+        self._publish(notify=True)
+        return saved
+
+    def remove_game(self, game_id: str) -> bool:
+        saved = self.store.remove_game(game_id)
+        self._publish(notify=True)
+        return saved
+
+    def set_game_links(self, slot: int, game_ids: Sequence[str]) -> bool:
+        if self._active is None:
+            return False
+        saved = self.store.set_game_links(self._active, slot, game_ids)
+        self._publish(notify=True)
+        return saved
+
+    def snapshot(self, slot: int) -> dict[str, Any] | None:
+        return self.store.snapshot(self._active, slot)
+
+    def capture_snapshot(
+        self, state: MouseState, *, now: float | None = None
+    ) -> bool:
+        if self._active is None:
+            return False
+        return self.store.capture_snapshot(self._active, state, now=now)
 
 
 def names_for_device(

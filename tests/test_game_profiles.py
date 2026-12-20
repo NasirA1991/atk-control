@@ -10,6 +10,7 @@ from unittest import mock
 
 from atk_control.game_profiles import (
     DeviceIdentity,
+    GameCandidate,
     GameProfileService,
     GameProfileStore,
     ProfileView,
@@ -390,6 +391,120 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(selected.label.startswith("Everyday · saved "))
         self.assertEqual(selected.names[1], "Competitive")
 
+    def test_scan_merge_preserves_user_overrides_and_never_touches_manuals(self) -> None:
+        store = GameProfileStore.load(self.path)
+        first = GameCandidate(
+            id="steam:ctx:100",
+            title="Game One",
+            source="Steam",
+            provider="steam",
+            provider_id="100",
+            context="ctx",
+        )
+        self.assertTrue(store.merge_scan([first], scanned_at=100.0))
+        self.assertTrue(store.edit_game("steam:ctx:100", title="My Name"))
+        self.assertTrue(store.edit_game("steam:ctx:100", icon={"kind": "theme", "value": "custom"}))
+        replacement = GameCandidate(
+            id="steam:ctx:100",
+            title="Game One Updated",
+            source="Steam",
+            provider="steam",
+            provider_id="100",
+            context="ctx",
+        )
+        self.assertTrue(store.merge_scan([replacement], scanned_at=200.0))
+        game = store.game("steam:ctx:100")
+        assert game is not None
+        self.assertEqual(game.title, "My Name")
+        self.assertEqual(game.icon, {"kind": "theme", "value": "custom"})
+        self.assertEqual(game.added, 100.0)  # rescans preserve the original added time
+
+        manual_id = store.add_manual_game("Manual Game", context_path="/tmp/game")
+        assert manual_id is not None
+        self.assertTrue(store.merge_scan([first], scanned_at=300.0))
+        manual = store.game(manual_id)
+        assert manual is not None
+        self.assertTrue(manual.manual)
+        self.assertEqual(manual.title, "Manual Game")
+        self.assertEqual(manual.context_path, "/tmp/game")
+
+    def test_game_links_move_remove_and_validate(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = state_identity()
+        enrollment = store.create_enrollment(identity)
+        assert enrollment is not None
+        ids = []
+        for title in ("One", "Two", "Three"):
+            game_id = store.add_manual_game(title)
+            assert game_id is not None
+            ids.append(game_id)
+        self.assertTrue(store.set_game_links(enrollment, 2, [ids[0], ids[1]]))
+        self.assertTrue(store.set_game_links(enrollment, 3, [ids[1]]))
+        self.assertEqual(store.links(enrollment), {ids[0]: 2, ids[1]: 3})
+        self.assertTrue(store.set_game_links(enrollment, 2, [ids[2]]))
+        self.assertEqual(store.links(enrollment), {ids[1]: 3, ids[2]: 2})
+        self.assertTrue(store.remove_game(ids[1]))
+        self.assertEqual(store.links(enrollment), {ids[2]: 2})
+        self.assertFalse(store.set_game_links(enrollment, 2, ["missing-game"]))
+        self.assertTrue(store.writable)
+
+    def test_invalid_links_disable_loading(self) -> None:
+        store = GameProfileStore.load(self.path)
+        enrollment = store.create_enrollment(state_identity())
+        assert enrollment is not None
+        game_id = store.add_manual_game("One")
+        assert game_id is not None
+        self.assertTrue(store.set_game_links(enrollment, 2, [game_id]))
+        document = json.loads(self.path.read_text(encoding="utf-8"))
+        document["games"] = {}
+        self.path.write_text(json.dumps(document), encoding="utf-8")
+        broken = GameProfileStore.load(self.path)
+        self.assertFalse(broken.writable)
+        self.assertIn("Could not read", broken.error or "")
+
+    def test_automation_target_persists(self) -> None:
+        store = GameProfileStore.load(self.path)
+        enrollment = store.create_enrollment(state_identity())
+        assert enrollment is not None
+        self.assertTrue(store.set_automation(enrollment, target=3))
+        self.assertEqual(store.automation(enrollment)["target"], 3)
+        self.assertFalse(store.automation(enrollment)["enabled"])
+        reloaded = GameProfileStore.load(self.path)
+        self.assertEqual(reloaded.automation(enrollment)["target"], 3)
+        self.assertFalse(reloaded.set_automation(enrollment, target=5))
+
+    def test_snapshot_capture_is_local_and_validated(self) -> None:
+        store = GameProfileStore.load(self.path)
+        enrollment = store.create_enrollment(state_identity())
+        assert enrollment is not None
+        state = state_for()
+        self.assertTrue(store.capture_snapshot(enrollment, state, now=100.0))
+        first = store.snapshot(enrollment, 2)
+        assert first is not None
+        self.assertEqual(first["captured_at"], 100.0)
+        self.assertEqual(first["profile"], 2)
+        self.assertNotIn("battery", first["values"])
+        # Re-observing identical values does not rewrite the age.
+        self.assertTrue(store.capture_snapshot(enrollment, state, now=200.0))
+        self.assertEqual(store.snapshot(enrollment, 2)["captured_at"], 100.0)
+        state.dpi = 1600
+        self.assertTrue(store.capture_snapshot(enrollment, state, now=300.0))
+        self.assertEqual(store.snapshot(enrollment, 2)["captured_at"], 300.0)
+        reloaded = GameProfileStore.load(self.path)
+        self.assertEqual(reloaded.snapshot(enrollment, 2)["values"]["dpi"], 1600)
+
+    def test_snapshot_is_not_captured_for_telemetry_or_missing_profile(self) -> None:
+        store = GameProfileStore.load(self.path)
+        enrollment = store.create_enrollment(state_identity())
+        assert enrollment is not None
+        state = state_for()
+        state.telemetry_only = True
+        self.assertFalse(store.capture_snapshot(enrollment, state))
+        state = state_for()
+        state.profile = None
+        self.assertFalse(store.capture_snapshot(enrollment, state))
+        self.assertIsNone(store.snapshot(enrollment, 2))
+
 
 def state_identity() -> DeviceIdentity:
     return DeviceIdentity(
@@ -521,6 +636,42 @@ class ServiceTests(unittest.TestCase):
             names_for_device(store, state_for(), info),
             default_profile_names(),
         )
+
+    def test_service_manages_library_links_target_and_snapshot(self) -> None:
+        service = self.service()
+        callbacks: list[bool] = []
+        service.on_change = lambda: callbacks.append(True)
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertIsNotNone(service.active_id)
+        self.assertTrue(
+            service.merge_scan(
+                [
+                    GameCandidate(
+                        id="steam:ctx:100",
+                        title="Game One",
+                        source="Steam",
+                        provider="steam",
+                        provider_id="100",
+                        context="ctx",
+                    )
+                ],
+                scanned_at=50.0,
+            )
+        )
+        manual = service.add_manual_game("Manual", context_path="/tmp/game")
+        assert manual is not None
+        self.assertEqual({game.id for game in service.games()}, {"steam:ctx:100", manual})
+        self.assertTrue(service.set_target_slot(3))
+        self.assertEqual(service.target_slot(), 3)
+        self.assertTrue(service.set_game_links(3, ["steam:ctx:100"]))
+        self.assertEqual(service.links(), {"steam:ctx:100": 3})
+        self.assertTrue(service.capture_snapshot(state_for(), now=60.0))
+        self.assertIsNotNone(service.snapshot(2))
+        self.assertTrue(callbacks)
+        self.assertTrue(service.edit_game("steam:ctx:100", title="Custom"))
+        self.assertTrue(service.remove_game(manual))
+        self.assertEqual(service.links(), {"steam:ctx:100": 3})
+        self.assertEqual(service.games()[0].title, "Custom")
 
 
 if __name__ == "__main__":

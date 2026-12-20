@@ -34,6 +34,7 @@ from .game_profiles import (  # noqa: E402
     profile_choice_label,
     profile_name,
 )
+from .game_profiles_ui import GameProfilesPage  # noqa: E402
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
 from .state import MouseState, read_only_reason  # noqa: E402
@@ -77,6 +78,32 @@ window {
     color: #ff8a62;
     box-shadow: inset 3px 0 0 #ff6b3d;
 }
+.beta-tag {
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    background-color: alpha(#ff6b3d, 0.18);
+    color: #ff9d7d;
+}
+.game-avatar {
+    border-radius: 8px;
+    color: white;
+}
+.game-avatar-label {
+    font-size: 11px;
+    font-weight: 800;
+}
+.game-avatar-label-small {
+    font-size: 9px;
+}
+.game-avatar-0 { background-color: #c47a2c; }
+.game-avatar-1 { background-color: #a94442; }
+.game-avatar-2 { background-color: #4d8f68; }
+.game-avatar-3 { background-color: #3c78a8; }
+.game-avatar-4 { background-color: #8360a8; }
+.game-avatar-5 { background-color: #b0642f; }
 .sidebar-card {
     background-color: alpha(currentColor, 0.055);
     border: 1px solid alpha(currentColor, 0.08);
@@ -755,6 +782,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_state_signature: tuple[object, ...] | None = None
         self._last_device_signature: tuple[object, ...] | None = None
         self._permission_dialog: Adw.AlertDialog | None = None
+        self.game_profiles_page: GameProfilesPage | None = None
 
         self.set_default_size(1140, 900)
         self.set_size_request(860, 620)
@@ -1117,6 +1145,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.stack.add_named(self._build_dpi(), "dpi")
         self.stack.add_named(self._build_lighting(), "lighting")
         self.stack.add_named(self._build_device(), "device")
+        self.game_profiles_page = GameProfilesPage(self)
+        self.stack.add_named(self.game_profiles_page.widget, "game_profiles")
         self.stack.add_named(self._build_preferences(), "preferences")
         self.stack.add_named(self._build_empty(), "empty")
         content.append(self.stack)
@@ -1202,6 +1232,7 @@ class MainWindow(Adw.ApplicationWindow):
             ("dpi", "DPI", "zoom-in-symbolic"),
             ("lighting", "Lighting", "display-brightness-symbolic"),
             ("device", "Device", "preferences-system-symbolic"),
+            ("game_profiles", "Game Profiles", "applications-games-symbolic"),
             ("preferences", "Preferences", "emblem-system-symbolic"),
         ):
             button = Gtk.Button()
@@ -1209,8 +1240,12 @@ class MainWindow(Adw.ApplicationWindow):
             child = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             child.append(Gtk.Image.new_from_icon_name(icon))
             child.append(self._label(title, None))
+            if key == "game_profiles":
+                child.append(self._label("Beta", "beta-tag"))
             button.set_child(child)
-            self._set_a11y_label(button, title)
+            self._set_a11y_label(
+                button, f"{title}, Beta" if key == "game_profiles" else title
+            )
             button.connect("clicked", lambda _b, page=key: self._select_page(page))
             self.nav_buttons[key] = button
             nav.append(button)
@@ -2569,6 +2604,8 @@ class MainWindow(Adw.ApplicationWindow):
             self._update_device(self._state)
         else:
             self._refresh_profile_controls()
+        if self.game_profiles_page is not None:
+            self.game_profiles_page.refresh()
 
     def _autostart_toggled(self, switch: Gtk.Switch, _param) -> None:
         if self._reverting_switch is switch:
@@ -2780,6 +2817,8 @@ class MainWindow(Adw.ApplicationWindow):
         if connected:
             self.notice.set_reveal_child(False)
             self.stack.set_sensitive(True)
+            if self.game_profiles_page is not None:
+                self.game_profiles_page.refresh()
             return
         self._state = None
         self._state_generation = None
@@ -2791,14 +2830,16 @@ class MainWindow(Adw.ApplicationWindow):
         self._refresh_profile_controls()
         self.stack.set_sensitive(True)
         current = self.stack.get_visible_child_name()
-        if current != "preferences":
+        if current not in ("preferences", "game_profiles"):
             self.stack.set_visible_child_name("empty")
         self.empty_page.set_description(error or "Waiting for an ATK/VXE mouse…")
         self.notice.set_reveal_child(False)
         for key, button in self.nav_buttons.items():
-            button.set_sensitive(key in ("overview", "preferences"))
+            button.set_sensitive(key in ("overview", "preferences", "game_profiles"))
             button.remove_css_class("active")
-        self.nav_buttons["preferences" if current == "preferences" else "overview"].add_css_class("active")
+        self.nav_buttons[
+            current if current in ("preferences", "game_profiles") else "overview"
+        ].add_css_class("active")
         self.header_model.set_text("NO MOUSE")
         self.set_title("ATK Control")
         self.header_status.set_text("OFFLINE")
@@ -2829,6 +2870,8 @@ class MainWindow(Adw.ApplicationWindow):
             self._update_metric_a11y(key)
         self.dpi_active_meta.set_text("Waiting for a mouse")
         self.dpi_active_note.set_text("")
+        if self.game_profiles_page is not None:
+            self.game_profiles_page.refresh()
 
     def on_state(self, state: MouseState, changed: set[str],
                  caps: devices.Capabilities | None = None) -> None:
@@ -2874,7 +2917,7 @@ class MainWindow(Adw.ApplicationWindow):
                 target = "overview"
             self._select_page(target, remember=False)
         if locked and self.stack.get_visible_child_name() not in (
-            "overview", "device", "preferences"
+            "overview", "device", "game_profiles", "preferences"
         ):
             self._select_page("overview", remember=False)
         self.stack.set_sensitive(True)
@@ -2895,6 +2938,8 @@ class MainWindow(Adw.ApplicationWindow):
             if state.feature_access:
                 self._apply_access(state)
             self._last_device_signature = self._device_signature()
+            if self.game_profiles_page is not None:
+                self.game_profiles_page.refresh()
         finally:
             self._loading = False
 
