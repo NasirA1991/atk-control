@@ -1,0 +1,749 @@
+{
+  "schema_version": 1,
+  "suite": "quick",
+  "generated_at": "2026-12-20T21:37:10+00:00",
+  "completed": true,
+  "environment": {
+    "machine": {
+      "os": "CachyOS",
+      "kernel": "7.3.7-2-cachyos",
+      "architecture": "x86_64",
+      "cpu_models": [
+        "AMD Ryzen 7 5800X3D 8-Core Processor"
+      ],
+      "cpu_count": 16,
+      "memory_total_kib": 32770528,
+      "cpu_governor": "powersave",
+      "session_type": "wayland",
+      "desktop": "KDE",
+      "wayland_available": true,
+      "x11_display_available": true,
+      "load_average": [
+        4.1923828125,
+        2.9912109375,
+        2.20654296875
+      ]
+    },
+    "software": {
+      "python": "3.14.10",
+      "app_version": "0.10.0",
+      "source_commit": "5abd3fd63035ff41c2adb09900fe5b63de1c07c5",
+      "source_describe": "v0.10.0-22-g5abd3fd-dirty",
+      "source_tag": null,
+      "nearest_release_tag": "v0.10.0",
+      "nearest_release_commit": "6389c713dfc1d29bd36d789f9b451223b1a1686a",
+      "gtk": "4.24.2",
+      "libadwaita": "1.10.0",
+      "flatpak": "Flatpak 1.18.6"
+    },
+    "run_at_utc": "2026-12-20T21:37:11+00:00",
+    "benchmark_conditions": {
+      "display_backend_for_startup": "X11/XWayland (new mapped window detection)",
+      "display_backend_for_idle_and_ui": "Wayland",
+      "wayland_display_present": true,
+      "x11_display_present": true,
+      "xlib_available": true,
+      "preferences": "isolated temporary XDG_CONFIG_HOME/CACHE/STATE",
+      "accessibility": "NO_AT_BRIDGE=1 and GTK_A11Y=none",
+      "os_caches_dropped": false,
+      "measured_pid_scope": "single application process; Flatpak launcher excluded",
+      "context_switches": "accumulated across /proc/<pid>/task/*/status; thread creation/exit between samples can leave a small undercount",
+      "existing_vendor_lock_holders": 0,
+      "flatpak_runtime": "current user installation"
+    }
+  },
+  "variants": {
+    "source": {
+      "kind": "source checkout",
+      "version": "0.10.0"
+    }
+  },
+  "scenarios": {
+    "startup.visible.source": {
+      "variant": "source",
+      "mode": "visible",
+      "runs": [
+        {
+          "variant": "source",
+          "kind": "source",
+          "mode": "visible",
+          "demo": true,
+          "window_map_s": 0.5693923830986023,
+          "window_title_initial": "ATK Control",
+          "state_ready_s": 0.9652868509292603,
+          "application_pid_observed": true,
+          "window_title_end": "ATK Control \u2014 MAD R +",
+          "process": {
+            "available": true,
+            "sample_count": 92,
+            "duration_s": 4.979829658987001,
+            "cpu_seconds": 0.1,
+            "cpu_percent_mean": 2.008100815648021,
+            "context_switches_delta": 444,
+            "context_switches_per_s": 89.15967621477212,
+            "rss_kib": {
+              "n": 92,
+              "median": 247288.0,
+              "min": 244064.0,
+              "max": 247288.0,
+              "p95": 247288.0
+            },
+            "pss_kib": {
+              "n": 92,
+              "median": 186123.0,
+              "min": 183029.0,
+              "max": 186123.0,
+              "p95": 186123.0
+            },
+            "uss_kib": {
+              "n": 92,
+              "median": 168552.0,
+              "min": 165464.0,
+              "max": 168552.0,
+              "p95": 168552.0
+            },
+            "hwm_kib": {
+              "n": 92,
+              "median": 247288.0,
+              "min": 244064.0,
+              "max": 247288.0,
+              "p95": 247288.0
+            },
+            "threads": {
+              "n": 92,
+              "median": 35.0,
+              "min": 35.0,
+              "max": 41.0,
+              "p95": 35.0
+            },
+            "fds": {
+              "n": 92,
+              "median": 15.0,
+              "min": 15.0,
+              "max": 15.0,
+              "p95": 15.0
+            },
+            "timer_fds": {
+              "n": 92,
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "p95": 0.0
+            },
+            "read_bytes_delta": 0,
+            "write_bytes_delta": 0,
+            "rchar_delta": 10240,
+            "wchar_delta": 34604,
+            "first_sample_after_spawn_s": 0.9706170361023396,
+            "last_sample_after_spawn_s": 5.95044669508934
+          },
+          "post_ready_s": 5.0,
+          "run": 1,
+          "temperature": "cold-proxy"
+        },
+        {
+          "variant": "source",
+          "kind": "source",
+          "mode": "visible",
+          "demo": true,
+          "window_map_s": 0.4256341860163957,
+          "window_title_initial": "ATK Control",
+          "state_ready_s": 0.4866436740849167,
+          "application_pid_observed": true,
+          "window_title_end": "ATK Control \u2014 MAD R +",
+          "process": {
+            "available": true,
+            "sample_count": 92,
+            "duration_s": 4.951162181794643,
+            "cpu_seconds": 0.04,
+            "cpu_percent_mean": 0.8078911280078738,
+            "context_switches_delta": 538,
+            "context_switches_per_s": 108.66135671705902,
+            "rss_kib": {
+              "n": 92,
+              "median": 177636.0,
+              "min": 177148.0,
+              "max": 177636.0,
+              "p95": 177636.0
+            },
+            "pss_kib": {
+              "n": 92,
+              "median": 116169.0,
+              "min": 115811.0,
+              "max": 116169.0,
+              "p95": 116169.0
+            },
+            "uss_kib": {
+              "n": 92,
+              "median": 98560.0,
+              "min": 98208.0,
+              "max": 98560.0,
+              "p95": 98560.0
+            },
+            "hwm_kib": {
+              "n": 92,
+              "median": 177636.0,
+              "min": 177148.0,
+              "max": 177636.0,
+              "p95": 177636.0
+            },
+            "threads": {
+              "n": 92,
+              "median": 33.0,
+              "min": 33.0,
+              "max": 38.0,
+              "p95": 38.0
+            },
+            "fds": {
+              "n": 92,
+              "median": 15.0,
+              "min": 15.0,
+              "max": 15.0,
+              "p95": 15.0
+            },
+            "timer_fds": {
+              "n": 92,
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "p95": 0.0
+            },
+            "read_bytes_delta": 0,
+            "write_bytes_delta": 0,
+            "rchar_delta": 37400,
+            "wchar_delta": 10884,
+            "first_sample_after_spawn_s": 0.4913134591188282,
+            "last_sample_after_spawn_s": 5.442475640913472
+          },
+          "post_ready_s": 5.0,
+          "run": 2,
+          "temperature": "warm"
+        },
+        {
+          "variant": "source",
+          "kind": "source",
+          "mode": "visible",
+          "demo": true,
+          "window_map_s": 0.4079758289735764,
+          "window_title_initial": "ATK Control",
+          "state_ready_s": 0.46908287703990936,
+          "application_pid_observed": true,
+          "window_title_end": "ATK Control \u2014 MAD R +",
+          "process": {
+            "available": true,
+            "sample_count": 92,
+            "duration_s": 4.9571331969928,
+            "cpu_seconds": 0.03,
+            "cpu_percent_mean": 0.6051884992357928,
+            "context_switches_delta": 216,
+            "context_switches_per_s": 43.57357194497708,
+            "rss_kib": {
+              "n": 92,
+              "median": 177364.0,
+              "min": 176852.0,
+              "max": 177364.0,
+              "p95": 177364.0
+            },
+            "pss_kib": {
+              "n": 92,
+              "median": 116219.0,
+              "min": 115838.0,
+              "max": 116219.0,
+              "p95": 116219.0
+            },
+            "uss_kib": {
+              "n": 92,
+              "median": 98680.0,
+              "min": 98304.0,
+              "max": 98680.0,
+              "p95": 98680.0
+            },
+            "hwm_kib": {
+              "n": 92,
+              "median": 177364.0,
+              "min": 176852.0,
+              "max": 177364.0,
+              "p95": 177364.0
+            },
+            "threads": {
+              "n": 92,
+              "median": 34.0,
+              "min": 34.0,
+              "max": 38.0,
+              "p95": 38.0
+            },
+            "fds": {
+              "n": 92,
+              "median": 15.0,
+              "min": 15.0,
+              "max": 15.0,
+              "p95": 15.0
+            },
+            "timer_fds": {
+              "n": 92,
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "p95": 0.0
+            },
+            "read_bytes_delta": 0,
+            "write_bytes_delta": 0,
+            "rchar_delta": 37400,
+            "wchar_delta": 2156,
+            "first_sample_after_spawn_s": 0.47292078100144863,
+            "last_sample_after_spawn_s": 5.430053977994248
+          },
+          "post_ready_s": 5.0,
+          "run": 3,
+          "temperature": "warm"
+        }
+      ],
+      "summary": {
+        "window_map_s": {
+          "n": 3,
+          "median": 0.4256341860163957,
+          "min": 0.4079758289735764,
+          "max": 0.5693923830986023,
+          "p95": 0.4256341860163957
+        },
+        "state_ready_s": {
+          "n": 3,
+          "median": 0.4866436740849167,
+          "min": 0.46908287703990936,
+          "max": 0.9652868509292603,
+          "p95": 0.4866436740849167
+        },
+        "tray_registered_s": {
+          "n": 0,
+          "median": null,
+          "min": null,
+          "max": null,
+          "p95": null
+        },
+        "warm_window_map_s": {
+          "n": 2,
+          "median": 0.41680500749498606,
+          "min": 0.4079758289735764,
+          "max": 0.4256341860163957,
+          "p95": 0.4079758289735764
+        },
+        "warm_state_ready_s": {
+          "n": 2,
+          "median": 0.47786327556241304,
+          "min": 0.46908287703990936,
+          "max": 0.4866436740849167,
+          "p95": 0.46908287703990936
+        },
+        "warm_tray_registered_s": {
+          "n": 0,
+          "median": null,
+          "min": null,
+          "max": null,
+          "p95": null
+        }
+      },
+      "metric_order": [
+        "window_map_s",
+        "state_ready_s"
+      ]
+    },
+    "idle.visible.wayland.source": {
+      "variant": "source",
+      "mode": "visible",
+      "backend": "wayland",
+      "tray_registered_s": 0.21538466587662697,
+      "summary": {
+        "available": true,
+        "sample_count": 60,
+        "duration_s": 59.23134402721189,
+        "cpu_seconds": 0.0,
+        "cpu_percent_mean": 0.0,
+        "context_switches_delta": 6,
+        "context_switches_per_s": 0.1012977182696293,
+        "rss_kib": {
+          "n": 60,
+          "median": 184300.0,
+          "min": 184300.0,
+          "max": 184444.0,
+          "p95": 184444.0
+        },
+        "pss_kib": {
+          "n": 60,
+          "median": 133447.0,
+          "min": 133445.0,
+          "max": 133591.0,
+          "p95": 133591.0
+        },
+        "uss_kib": {
+          "n": 60,
+          "median": 118920.0,
+          "min": 118920.0,
+          "max": 119064.0,
+          "p95": 119064.0
+        },
+        "hwm_kib": {
+          "n": 60,
+          "median": 184300.0,
+          "min": 184300.0,
+          "max": 184444.0,
+          "p95": 184444.0
+        },
+        "threads": {
+          "n": 60,
+          "median": 14.0,
+          "min": 14.0,
+          "max": 28.0,
+          "p95": 28.0
+        },
+        "fds": {
+          "n": 60,
+          "median": 25.0,
+          "min": 25.0,
+          "max": 25.0,
+          "p95": 25.0
+        },
+        "timer_fds": {
+          "n": 60,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "p95": 0.0
+        },
+        "read_bytes_delta": 0,
+        "write_bytes_delta": 0,
+        "rchar_delta": 0,
+        "wchar_delta": 96304,
+        "first_sample_after_spawn_s": 5.219515937846154,
+        "last_sample_after_spawn_s": 64.45085996505804
+      },
+      "sample_seconds": 60.0,
+      "settle_seconds": 5.0
+    },
+    "ui.quick": {
+      "variant": "source",
+      "backend": "wayland",
+      "duration_s": 20.0,
+      "cycle_interval_s": 5.0,
+      "process": {
+        "available": true,
+        "sample_count": 6,
+        "duration_s": 25.021305261878297,
+        "cpu_seconds": 2.19,
+        "cpu_percent_mean": 8.752540992881846,
+        "context_switches_delta": 7823,
+        "context_switches_per_s": 312.65355336673366,
+        "rss_kib": {
+          "n": 6,
+          "median": 173348.0,
+          "min": 1156.0,
+          "max": 173900.0,
+          "p95": 173768.0
+        },
+        "pss_kib": {
+          "n": 6,
+          "median": 122133.0,
+          "min": 296.0,
+          "max": 122685.0,
+          "p95": 122553.0
+        },
+        "uss_kib": {
+          "n": 6,
+          "median": 107396.0,
+          "min": 228.0,
+          "max": 107948.0,
+          "p95": 107816.0
+        },
+        "hwm_kib": {
+          "n": 6,
+          "median": 173348.0,
+          "min": 1156.0,
+          "max": 173900.0,
+          "p95": 173768.0
+        },
+        "threads": {
+          "n": 6,
+          "median": 18.5,
+          "min": 1.0,
+          "max": 26.0,
+          "p95": 25.0
+        },
+        "fds": {
+          "n": 6,
+          "median": 25.0,
+          "min": 3.0,
+          "max": 25.0,
+          "p95": 25.0
+        },
+        "timer_fds": {
+          "n": 6,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "p95": 0.0
+        },
+        "read_bytes_delta": 0,
+        "write_bytes_delta": 0,
+        "rchar_delta": 9658380,
+        "wchar_delta": 120847
+      },
+      "probe": {
+        "suite": "ui",
+        "duration_s": 20.0,
+        "cycle_interval_s": 5.0,
+        "settle_s": 5.0,
+        "bursts_completed": 3,
+        "page_switch_ms": {
+          "overview": {
+            "count": 10,
+            "median": 0.03654498141258955,
+            "p95": 0.045590102672576904,
+            "max": 0.09425007738173008
+          },
+          "buttons": {
+            "count": 10,
+            "median": 0.04164001438766718,
+            "p95": 0.06146007217466831,
+            "max": 0.0635501928627491
+          },
+          "performance": {
+            "count": 10,
+            "median": 0.11174555402249098,
+            "p95": 0.13992004096508026,
+            "max": 0.16569020226597786
+          },
+          "dpi": {
+            "count": 10,
+            "median": 0.12173550203442574,
+            "p95": 0.1534000039100647,
+            "max": 0.18722005188465118
+          },
+          "lighting": {
+            "count": 10,
+            "median": 0.04649499896913767,
+            "p95": 0.048419926315546036,
+            "max": 0.06049009971320629
+          },
+          "device": {
+            "count": 10,
+            "median": 0.07734494283795357,
+            "p95": 0.10461988858878613,
+            "max": 0.12864102609455585
+          },
+          "game_profiles": {
+            "count": 10,
+            "median": 0.030905124731361866,
+            "p95": 0.03239978104829788,
+            "max": 0.04048016853630543
+          },
+          "preferences": {
+            "count": 10,
+            "median": 0.08191494271159172,
+            "p95": 0.10286993347108364,
+            "max": 0.10784994810819626
+          }
+        },
+        "latency_ms": {
+          "count": 497,
+          "median": 0.02326001413166523,
+          "p95": 1.3105310499668121,
+          "max": 41.28594906069338
+        },
+        "tray_chooser": {
+          "open": {
+            "count": 3,
+            "median": 6.715236930176616,
+            "p95": 6.715236930176616,
+            "max": 10.517490096390247
+          },
+          "map": {
+            "count": 3,
+            "median": 13.028702000156045,
+            "p95": 13.028702000156045,
+            "max": 16.643396113067865
+          },
+          "close": {
+            "count": 3,
+            "median": 7.427186938002706,
+            "p95": 7.427186938002706,
+            "max": 8.465637918561697
+          },
+          "cycles": 3
+        },
+        "hide_show": {
+          "hide": {
+            "count": 6,
+            "median": 5.245210137218237,
+            "p95": 5.2585049998015165,
+            "max": 6.348025985062122
+          },
+          "show": {
+            "count": 6,
+            "median": 14.783829101361334,
+            "p95": 15.448604943230748,
+            "max": 25.195084046572447
+          },
+          "cycles": 6
+        },
+        "object_samples": [
+          {
+            "label": "start",
+            "t_s": 0.01,
+            "python_objects": 35095,
+            "gtk_widgets": 288,
+            "gtk_toplevels": 1,
+            "allocated_blocks": 143784,
+            "tray_chooser_weakrefs_alive": 0,
+            "tray_chooser_open": false,
+            "angle_timer": 0,
+            "dpi_timers": 0,
+            "color_timers": 0
+          },
+          {
+            "label": "burst-1",
+            "t_s": 5.161,
+            "python_objects": 35469,
+            "gtk_widgets": 288,
+            "gtk_toplevels": 1,
+            "allocated_blocks": 145258,
+            "tray_chooser_weakrefs_alive": 0,
+            "tray_chooser_open": false,
+            "angle_timer": 0,
+            "dpi_timers": 0,
+            "color_timers": 0
+          },
+          {
+            "label": "final",
+            "t_s": 20.299,
+            "python_objects": 35470,
+            "gtk_widgets": 288,
+            "gtk_toplevels": 1,
+            "allocated_blocks": 145441,
+            "tray_chooser_weakrefs_alive": 0,
+            "tray_chooser_open": false,
+            "angle_timer": 0,
+            "dpi_timers": 0,
+            "color_timers": 0
+          }
+        ],
+        "checks": {
+          "angle_timer_zero": true,
+          "dpi_timers_empty": true,
+          "color_timers_empty": true,
+          "tray_chooser_closed": true,
+          "tray_choosers_released": true
+        },
+        "errors": []
+      }
+    }
+  },
+  "unavailable": {
+    "startup.connected_mouse": "not measured in this run",
+    "idle.mouse_asleep": "not naturally observable without a hardware sleep wait; no synthetic device state was substituted for a physical mouse",
+    "hid.physical": "fake transport only; physical operation was avoided to protect the active device session and existing application instance"
+  },
+  "notes": [
+    "True reboot-cold startup (kernel/page cache eviction) is intentionally not measured because the run must not drop system caches.",
+    "Startup timing uses X11/XWayland so the first mapped window can be detected black-box with Xlib. Idle and UI stability use the session backend (Wayland when available).",
+    "CPU wakeups are not exposed by /proc; context-switch deltas and the deterministic worker schedule are reported instead.",
+    "Physical-device runs are refused while another ATK Control instance holds the vendor lock.",
+    "Each variant uses its own initially empty XDG_CACHE_HOME. The first run can populate the Mesa shader cache and is reported separately from warm launches.",
+    "The HID probe never opens a physical device; it measures the production Controller/discovery/worker code paths with a fake transport that records every write."
+  ],
+  "implicit_cold_proxy": "The first startup run in each series is labelled cold-proxy; OS page caches are warm and are never dropped.",
+  "updated_at": "2026-12-20T21:38:59+00:00",
+  "finished_at": "2026-12-20T21:38:59+00:00",
+  "summary": {
+    "startup": {
+      "startup.visible.source": {
+        "window_map_s": {
+          "n": 3,
+          "median": 0.4256341860163957,
+          "min": 0.4079758289735764,
+          "max": 0.5693923830986023,
+          "p95": 0.4256341860163957
+        },
+        "state_ready_s": {
+          "n": 3,
+          "median": 0.4866436740849167,
+          "min": 0.46908287703990936,
+          "max": 0.9652868509292603,
+          "p95": 0.4866436740849167
+        },
+        "tray_registered_s": {
+          "n": 0,
+          "median": null,
+          "min": null,
+          "max": null,
+          "p95": null
+        }
+      }
+    },
+    "idle": {
+      "idle.visible.wayland.source": {
+        "available": true,
+        "sample_count": 60,
+        "duration_s": 59.23134402721189,
+        "cpu_seconds": 0.0,
+        "cpu_percent_mean": 0.0,
+        "context_switches_delta": 6,
+        "context_switches_per_s": 0.1012977182696293,
+        "rss_kib": {
+          "n": 60,
+          "median": 184300.0,
+          "min": 184300.0,
+          "max": 184444.0,
+          "p95": 184444.0
+        },
+        "pss_kib": {
+          "n": 60,
+          "median": 133447.0,
+          "min": 133445.0,
+          "max": 133591.0,
+          "p95": 133591.0
+        },
+        "uss_kib": {
+          "n": 60,
+          "median": 118920.0,
+          "min": 118920.0,
+          "max": 119064.0,
+          "p95": 119064.0
+        },
+        "hwm_kib": {
+          "n": 60,
+          "median": 184300.0,
+          "min": 184300.0,
+          "max": 184444.0,
+          "p95": 184444.0
+        },
+        "threads": {
+          "n": 60,
+          "median": 14.0,
+          "min": 14.0,
+          "max": 28.0,
+          "p95": 28.0
+        },
+        "fds": {
+          "n": 60,
+          "median": 25.0,
+          "min": 25.0,
+          "max": 25.0,
+          "p95": 25.0
+        },
+        "timer_fds": {
+          "n": 60,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "p95": 0.0
+        },
+        "read_bytes_delta": 0,
+        "write_bytes_delta": 0,
+        "rchar_delta": 0,
+        "wchar_delta": 96304,
+        "first_sample_after_spawn_s": 5.219515937846154,
+        "last_sample_after_spawn_s": 64.45085996505804
+      }
+    },
+    "shutdown": {}
+  }
+}

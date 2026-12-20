@@ -712,12 +712,12 @@ class Suite:
     # -- suite ------------------------------------------------------------
     def _quick(self) -> None:
         source = self.variants[0]
-        self._measure_startup(source, "visible", QUICK_STARTUP_RUNS)
+        self._measure_startup(source, "visible", self.args.startup_runs)
         self._measure_idle(
             source,
             "visible",
             "wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11",
-            QUICK_IDLE_SECONDS,
+            self.args.idle_seconds,
         )
         self._measure_ui(
             duration=QUICK_UI_SECONDS,

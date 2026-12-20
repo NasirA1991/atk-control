@@ -1,0 +1,330 @@
+{
+  "suite": "ui",
+  "duration_s": 1800.0,
+  "cycle_interval_s": 15.0,
+  "settle_s": 5.0,
+  "bursts_completed": 120,
+  "page_switch_ms": {
+    "overview": {
+      "count": 10,
+      "median": 0.03662006929516792,
+      "p95": 0.037910183891654015,
+      "max": 0.18039089627563953
+    },
+    "buttons": {
+      "count": 10,
+      "median": 0.04546996206045151,
+      "p95": 0.06936001591384411,
+      "max": 0.11373008601367474
+    },
+    "performance": {
+      "count": 10,
+      "median": 0.11407001875340939,
+      "p95": 0.12301001697778702,
+      "max": 0.2773499581962824
+    },
+    "dpi": {
+      "count": 10,
+      "median": 0.12234493624418974,
+      "p95": 0.2513900399208069,
+      "max": 0.2940699923783541
+    },
+    "lighting": {
+      "count": 10,
+      "median": 0.04875508602708578,
+      "p95": 0.08468003943562508,
+      "max": 0.08538994006812572
+    },
+    "device": {
+      "count": 10,
+      "median": 0.07985054980963469,
+      "p95": 0.14757993631064892,
+      "max": 0.28267083689570427
+    },
+    "game_profiles": {
+      "count": 10,
+      "median": 0.03241503145545721,
+      "p95": 0.04050019197165966,
+      "max": 0.07186993025243282
+    },
+    "preferences": {
+      "count": 10,
+      "median": 0.08298002649098635,
+      "p95": 0.10324991308152676,
+      "max": 0.11893012560904026
+    }
+  },
+  "latency_ms": {
+    "count": 497,
+    "median": 0.02498994581401348,
+    "p95": 0.03269012086093426,
+    "max": 0.6056111305952072
+  },
+  "tray_chooser": {
+    "open": {
+      "count": 120,
+      "median": 7.437402033247054,
+      "p95": 8.665488101541996,
+      "max": 10.035709012299776
+    },
+    "map": {
+      "count": 120,
+      "median": 13.147612567991018,
+      "p95": 15.104254009202123,
+      "max": 17.20328605733812
+    },
+    "close": {
+      "count": 120,
+      "median": 5.614605033770204,
+      "p95": 8.22553806938231,
+      "max": 8.899929001927376
+    },
+    "cycles": 120
+  },
+  "hide_show": {
+    "hide": {
+      "count": 240,
+      "median": 5.240870057605207,
+      "p95": 6.127986125648022,
+      "max": 9.658698923885822
+    },
+    "show": {
+      "count": 240,
+      "median": 10.872915387153625,
+      "p95": 17.38365599885583,
+      "max": 25.858624139800668
+    },
+    "cycles": 240
+  },
+  "object_samples": [
+    {
+      "label": "start",
+      "t_s": 0.009,
+      "python_objects": 34527,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 142212,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-1",
+      "t_s": 5.144,
+      "python_objects": 34901,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 143673,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-9",
+      "t_s": 125.878,
+      "python_objects": 34908,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 144210,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-17",
+      "t_s": 246.676,
+      "python_objects": 34917,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 144451,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-25",
+      "t_s": 367.566,
+      "python_objects": 34926,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 144605,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-33",
+      "t_s": 488.313,
+      "python_objects": 34935,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 144736,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-41",
+      "t_s": 609.144,
+      "python_objects": 34944,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 144826,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-49",
+      "t_s": 729.896,
+      "python_objects": 34953,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 144928,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-57",
+      "t_s": 850.377,
+      "python_objects": 34962,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145035,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-65",
+      "t_s": 970.863,
+      "python_objects": 34971,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145127,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-73",
+      "t_s": 1091.362,
+      "python_objects": 34980,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145199,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-81",
+      "t_s": 1211.865,
+      "python_objects": 34989,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145277,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-89",
+      "t_s": 1332.419,
+      "python_objects": 34998,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145359,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-97",
+      "t_s": 1452.982,
+      "python_objects": 35007,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145428,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-105",
+      "t_s": 1573.57,
+      "python_objects": 35016,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145510,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "burst-113",
+      "t_s": 1694.156,
+      "python_objects": 35025,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145580,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    },
+    {
+      "label": "final",
+      "t_s": 1814.716,
+      "python_objects": 35033,
+      "gtk_widgets": 281,
+      "gtk_toplevels": 1,
+      "allocated_blocks": 145659,
+      "tray_chooser_weakrefs_alive": 0,
+      "tray_chooser_open": false,
+      "angle_timer": 0,
+      "dpi_timers": 0,
+      "color_timers": 0
+    }
+  ],
+  "checks": {
+    "angle_timer_zero": true,
+    "dpi_timers_empty": true,
+    "color_timers_empty": true,
+    "tray_chooser_closed": true,
+    "tray_choosers_released": true
+  },
+  "errors": []
+}

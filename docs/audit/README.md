@@ -8,6 +8,8 @@ gate is listed first.
 ## Integration review
 
 - [0.11.0 integration, safety checks and next steps](integration-0.11.md)
+- [0.11.0 refinement review](refinement-0.11.md) — independent review fixes,
+  opt-in Steam launch observation, performance and Flatpak limits.
 
 ## Game Profiles (Beta) checks
 

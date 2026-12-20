@@ -1,0 +1,44 @@
+Flatpak verification (isolated test installation, not the production app)
+
+Environment:
+- Host flatpak-builder 1.4.12
+- Isolated user installation: /tmp/atk-fp/home (HOME override)
+- Isolated build tree: /tmp/atk-refine-fp
+- Runtime/SDK: org.gnome.Platform / org.gnome.Sdk 50
+- Test branch: refinement, remote refine-test
+
+Build:
+- Command used --build-only with --state-dir=/tmp/atk-refine-fp/state
+  because /home and /tmp are different filesystems.
+- Both modules built. New Python modules were present in the staged tree:
+  game_detection.py, game_steam_log.py and the existing Game Profiles modules.
+- The full AppStream finish step was not used; see
+  appstream-host-reproduction.txt. The build tree was finalised with
+  flatpak build-finish using the manifest's existing finish arguments,
+  exported with flatpak build-export, and installed only in the isolated home.
+- Installed metadata and permissions:
+  [Context]
+  shared=ipc;
+  sockets=fallback-x11;wayland;
+  devices=all;
+  [Session Bus Policy]
+  org.kde.StatusNotifierWatcher=talk
+  io.github.atkcontrol.AtkControl.StatusNotifierItem.*=own
+  io.github.atkcontrol.AtkControl.StatusNotifierItem=own
+  org.freedesktop.Notifications=talk
+  This is unchanged from the branch manifest; no filesystem, system bus,
+  portal, systemd or home permission was added.
+
+Runtime checks (all with --nodevice=all):
+- Python import check: new modules loaded; FLATPAK_ID and /.flatpak-info
+  present; steam_log_candidates() returned 0; scan_installed_games()
+  reported "Installed-game scanning is unavailable inside Flatpak. Add games
+  manually."
+- atkctl --version -> atkctl 0.10.0.
+- atkctl detect-games --duration 1 -> exited 1 with the expected "no linked
+  Steam games" message because the isolated store has no library.
+- Demo app launch (8-second timeout): logged "starting ATK Control 0.10.0
+  (demo=True, tray=False)" and stayed running until the timeout check. The
+  test process was stopped afterwards and no test app remained. GPU/portal
+  warnings were environment noise; there was no Python traceback.
+- The production Flatpak installation and its branches were not modified.

@@ -191,7 +191,8 @@ imply proven per-profile storage in user docs or screenshots.
 
 The benchmark tooling from the audit branch is kept separate from this feature.
 The checked results are in
-[performance comparison](audit/game-profiles-performance.md).
+[performance comparison](audit/game-profiles-performance.md) and the
+[0.11.0 refinement review](audit/refinement-0.11.md).
 
 - [ ] Idle with the feature off: no GameMode observer subscriptions, no session
   timers, no extra threads or file descriptors beyond the documented app base.
@@ -218,4 +219,6 @@ raw HID traffic, RF identifiers, serial numbers or private game paths. For a
 failed test, stop before further writes and inspect the current profile.
 
 The automated checks for this branch are summarised in the main test suite and
-the [Game Profiles guide](GAME_PROFILES.md).
+the [Game Profiles guide](GAME_PROFILES.md). The independent review, raw
+measurements and remaining launch/hardware gaps are in the
+[0.11.0 refinement report](audit/refinement-0.11.md).

@@ -9,6 +9,17 @@ existing GUI dependencies and (for first-window timing) `python-xlib` when it
 is available. It does not require `psutil`, `matplotlib` or extra application
 dependencies.
 
+Game Profiles dialog, scan and icon lifetimes are checked separately with:
+
+```bash
+GDK_BACKEND=x11 python3 scripts/ui_lifetime_probe.py --cycles 5
+```
+
+It opens and closes the library, editor, preview and recovery dialogs under a
+temporary `XDG_CONFIG_HOME`, checks weak references after each close, runs
+repeated library scans and exercises icon-cache invalidation. It uses
+`DemoWorker` only.
+
 ## Quick run
 
 ```bash
