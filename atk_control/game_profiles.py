@@ -110,6 +110,13 @@ def profile_choice_label(
     return f"{slot}{separator}{name}"
 
 
+def effective_target_slot(stored: object, current: int | None) -> int:
+    """Resolve an unset automation target to a different starting profile."""
+    if isinstance(stored, int) and not isinstance(stored, bool) and 1 <= stored <= 4:
+        return stored
+    return 2 if current == 1 else 1
+
+
 # ---------------------------------------------------------------------------
 # Enrolled-mouse identity
 
@@ -1339,6 +1346,19 @@ class GameProfileService:
         if self._active is None or not self.store.writable:
             return False
         saved = self.store.set_automation(self._active, target=slot)
+        self._publish(notify=True)
+        return saved
+
+    def automation(self) -> dict[str, Any]:
+        return self.store.automation(self._active)
+
+    def automation_enabled(self) -> bool:
+        return bool(self.store.automation(self._active).get("enabled", False))
+
+    def set_automation_enabled(self, enabled: bool) -> bool:
+        if self._active is None or not self.store.writable:
+            return False
+        saved = self.store.set_automation(self._active, enabled=bool(enabled))
         self._publish(notify=True)
         return saved
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 try:
@@ -319,6 +320,86 @@ class LocalProfileAppTests(unittest.TestCase):
             self.assertIsNone(service.active_id)
             self.assertEqual(app.tray.names, default_profile_names())
             self.assertEqual(worker.submits, [])
+
+
+@unittest.skipIf(AtkApplication is None, "GTK/Adwaita unavailable")
+class QuitGuardTests(unittest.TestCase):
+    def _app(self, view):
+        app = AtkApplication.__new__(AtkApplication)
+        app.game_session = SimpleNamespace(view=view)
+        app._quitting = False
+        app._quit_dialog = None
+        app._quit_after_restore = False
+        app._quit_now = Mock()
+        app._show_quit_active_dialog = Mock(return_value=True)
+        app._show_quit_pending_dialog = Mock(return_value=True)
+        app._toast_from_thread = Mock()
+        return app
+
+    @staticmethod
+    def _view(**overrides):
+        values = {
+            "phase": "active",
+            "source": "gamemode",
+            "can_end": True,
+            "pending": None,
+            "recovery": None,
+            "recovery_unreadable": False,
+        }
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_an_owned_session_gets_a_return_dialog_before_quitting(self) -> None:
+        app = self._app(self._view())
+        self.assertTrue(app._request_quit())
+        app._show_quit_active_dialog.assert_called_once()
+        app._show_quit_pending_dialog.assert_not_called()
+        app._quit_now.assert_not_called()
+
+    def test_a_pending_transition_gets_the_pending_dialog(self) -> None:
+        for phase in ("starting", "ending"):
+            with self.subTest(phase=phase):
+                app = self._app(self._view(phase=phase))
+                app._request_quit()
+                app._show_quit_active_dialog.assert_not_called()
+                app._show_quit_pending_dialog.assert_called_once()
+                app._quit_now.assert_not_called()
+
+    def test_no_owned_session_quits_without_a_dialog(self) -> None:
+        app = self._app(self._view(phase="waiting", source=None, can_end=False))
+        app._request_quit()
+        app._show_quit_active_dialog.assert_not_called()
+        app._show_quit_pending_dialog.assert_not_called()
+        app._quit_now.assert_called_once()
+
+    def test_quit_after_restore_waits_for_the_return(self) -> None:
+        app = self._app(self._view(phase="ending"))
+        app._quit_after_restore = True
+        app._continue_quit_after_restore()
+        app._quit_now.assert_not_called()
+        self.assertTrue(app._quit_after_restore)
+
+    def test_quit_after_restore_quits_once_the_session_is_gone(self) -> None:
+        app = self._app(self._view(phase="waiting", source=None, can_end=False))
+        app._quit_after_restore = True
+        app._continue_quit_after_restore()
+        app._quit_now.assert_called_once()
+
+    def test_quit_after_restore_cancels_if_the_restore_is_interrupted(self) -> None:
+        app = self._app(self._view(phase="ending"))
+        app._quit_after_restore = True
+        app.game_session.view = self._view(phase="review", recovery={"session_id": "s"})
+        app._continue_quit_after_restore()
+        app._quit_now.assert_not_called()
+        self.assertFalse(app._quit_after_restore)
+        self.assertTrue(app._toast_from_thread.called)
+
+    def test_quit_after_restore_cancels_if_the_session_continues(self) -> None:
+        app = self._app(self._view(phase="active"))
+        app._quit_after_restore = True
+        app._continue_quit_after_restore()
+        app._quit_now.assert_not_called()
+        self.assertFalse(app._quit_after_restore)
 
 
 if __name__ == "__main__":

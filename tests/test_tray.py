@@ -19,6 +19,7 @@ from atk_control.tray import (
     ID_MOTION,
     ID_POLLING,
     ID_PROFILE,
+    ID_SESSION,
     ID_RIPPLE,
     ID_STRAIGHT,
     ID_STYLE,
@@ -383,6 +384,33 @@ class TrayMenuUpdateTests(unittest.TestCase):
             True,
         )
         self.assertIn("charging", tray._message)
+
+    def test_game_session_action_is_present_only_while_a_session_is_owned(self) -> None:
+        tray = self._tray()
+        view = SimpleNamespace(
+            phase="active",
+            source="gamemode",
+            baseline=2,
+            target=4,
+            can_end=True,
+            auto_enabled=True,
+        )
+        tray.on_end_session = Mock()
+        tray.set_game_session(view)
+        items = tray._items()
+        session_item = next(item for item in items if item["id"] == ID_SESSION)
+        self.assertIn("End gaming session", session_item["label"])
+        self.assertIn("Profile 2", session_item["label"])
+        self.assertTrue(session_item["enabled"])
+
+        view.can_end = False
+        tray.set_game_session(view)
+        items = tray._items()
+        session_item = next(item for item in items if item["id"] == ID_SESSION)
+        self.assertFalse(session_item["enabled"])
+
+        tray.set_game_session(None)
+        self.assertNotIn(ID_SESSION, [item["id"] for item in tray._items()])
 
     def test_style_and_appearance_changes_do_not_unlock_read_only_actions(self) -> None:
         tray = self._tray("hex")

@@ -28,6 +28,7 @@ from .game_profiles import (  # noqa: E402
     PROFILE_COUNT,
     GameRecord,
     default_profile_name,
+    effective_target_slot,
     profile_choice_label,
     profile_name,
 )
@@ -50,8 +51,10 @@ class GameProfilesPage:
         self._games_dialog: GamesDialog | None = None
         self._preview_dialog: ProfilePreviewDialog | None = None
         self._target_updating = False
+        self._auto_updating = False
         self._names_signature: tuple[str | None, tuple[str, ...]] | None = None
         self._link_signature: object | None = None
+        self._recovery_dialog: Adw.AlertDialog | None = None
         self._build()
         self.refresh()
 
@@ -70,6 +73,8 @@ class GameProfilesPage:
         self.root.append(self.notice_label)
         self._build_hero()
         self._build_controls()
+        self._build_recovery_card()
+        self._build_session_card()
         self._build_footer()
 
     def _hero_cell(self, icon_name: str, caption: str):
@@ -151,10 +156,116 @@ class GameProfilesPage:
         self.window._setting_row("Mouse settings", "", self.details_button, body)
         self.root.append(card)
 
+    def _build_recovery_card(self) -> None:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=13)
+        card.add_css_class("card")
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        title = self.window._label("Previous gaming session", "card-title")
+        title.set_hexpand(True)
+        head.append(title)
+        head.append(self.window._label("REVIEW", "status-pill warning"))
+        card.append(head)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        card.append(body)
+        self.recovery_detail = self.window._label("", "row-sub", wrap=True)
+        self.recovery_current = self.window._label("", "row-sub", wrap=True)
+        self.recovery_note = self.window._label(
+            "No automatic restore was attempted. ATK Control re-reads the "
+            "current mouse state before restoring anything.",
+            "row-sub", wrap=True,
+        )
+        body.append(self.recovery_detail)
+        body.append(self.recovery_current)
+        body.append(self.recovery_note)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions.set_halign(Gtk.Align.END)
+        self.recovery_review_button = Gtk.Button(label="Review previous session")
+        self.recovery_review_button.add_css_class("suggested-action")
+        self.recovery_review_button.set_tooltip_text(
+            "Inspect the last known starting and session profiles before restoring."
+        )
+        self.recovery_review_button.connect("clicked", lambda *_: self._review_recovery())
+        self.recovery_clear_button = Gtk.Button(label="Clear unreadable record")
+        self.recovery_clear_button.connect("clicked", lambda *_: self._confirm_clear_unreadable())
+        actions.append(self.recovery_review_button)
+        actions.append(self.recovery_clear_button)
+        body.append(actions)
+        self.recovery_actions = actions
+        self.recovery_card = card
+        card.set_visible(False)
+        self.root.append(card)
+
+    def _build_session_card(self) -> None:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=13)
+        card.add_css_class("card")
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        title = self.window._label("Gaming session", "card-title")
+        title.set_hexpand(True)
+        head.append(title)
+        self.session_pill = self.window._label("OFF", "status-pill offline")
+        self.session_pill.set_valign(Gtk.Align.CENTER)
+        head.append(self.session_pill)
+        card.append(head)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        card.append(body)
+        self.auto_switch = Gtk.Switch()
+        self.auto_switch.set_valign(Gtk.Align.CENTER)
+        self.auto_switch.connect("notify::active", self._auto_switch_changed)
+        self.window._setting_row(
+            "Switch automatically with GameMode",
+            "Opt-in and off by default. Uses the selected profile for a session.",
+            self.auto_switch,
+            body,
+        )
+        warning = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        warning.add_css_class("notice")
+        warning_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
+        warning_icon.set_valign(Gtk.Align.START)
+        warning.append(warning_icon)
+        warning_label = self.window._label(
+            "Shared signal, not title detection. GameMode cannot identify the "
+            "running game, and any GameMode-enabled app — including launchers "
+            "and non-game tools — can set it. The starting profile is restored "
+            "when the signal ends; if the signal is lost, switching pauses and "
+            "waits for review.",
+            "row-sub", wrap=True,
+        )
+        warning_label.set_hexpand(True)
+        warning.append(warning_label)
+        body.append(warning)
+        self.session_status = self.window._label(
+            "No gaming session active.", "row-title", wrap=True
+        )
+        self.session_detail = self.window._label("", "row-sub", wrap=True)
+        body.append(self.session_status)
+        body.append(self.session_detail)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions.set_halign(Gtk.Align.END)
+        self.start_button = Gtk.Button(label="Start gaming session")
+        self.start_button.add_css_class("suggested-action")
+        self.start_button.set_tooltip_text(
+            "Switch to the selected profile for a manual session. End restores "
+            "the profile that was active before it."
+        )
+        self.start_button.connect("clicked", lambda *_: self._start_manual())
+        self.end_button = Gtk.Button(label="End and restore")
+        self.end_button.set_tooltip_text(
+            "Switch back to the profile that was active before the session."
+        )
+        self.end_button.connect("clicked", lambda *_: self._end_manual())
+        actions.append(self.start_button)
+        actions.append(self.end_button)
+        body.append(actions)
+        self.session_actions = actions
+        self.session_card = card
+        self.root.append(card)
+
     def _build_footer(self) -> None:
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.footer_note = self.window._label(
-            "Beta · Linking games and previews stay local. No mouse settings are changed here yet.",
+            "Beta · Links, previews and sessions stay local. Profile switches "
+            "are guarded and happen only when you start a session or enable "
+            "automatic switching.",
             "row-sub", wrap=True,
         )
         self.footer_note.set_hexpand(True)
@@ -173,11 +284,521 @@ class GameProfilesPage:
         if self.service is None or self.service.active_id is None:
             return None
         stored = self.service.target_slot()
-        if stored in (1, 2, 3, 4):
-            return int(stored)
         state = self.window._state
         current = state.profile if state is not None else None
-        return 2 if current == 1 else 1
+        return effective_target_slot(stored, current)
+
+    def _manager(self):
+        return getattr(self.window, "game_session", None)
+
+    def _session_view(self):
+        manager = self._manager()
+        return manager.view if manager is not None else None
+
+    @staticmethod
+    def _target_locked(view) -> bool:
+        return bool(
+            view is not None
+            and getattr(view, "source", None) in ("manual", "gamemode")
+            and getattr(view, "phase", None) in ("starting", "active", "ending")
+        )
+
+    def _display_names(self) -> Sequence[str]:
+        if self.service is not None and self.service.names:
+            return self.service.names
+        return tuple(
+            default_profile_name(slot) for slot in range(1, PROFILE_COUNT + 1)
+        )
+
+    def _recovery_names(self, record) -> Sequence[str]:
+        names = None
+        enrollment = record.get("enrollment_id") if record else None
+        if enrollment and self.service is not None:
+            names = self.service.store.names(enrollment)
+        return names or self._display_names()
+
+    def _current_profile_slot(self) -> int | None:
+        state = self.window._state
+        if not self.window._connected or state is None:
+            return None
+        profile = getattr(state, "profile", None)
+        return profile if profile in (1, 2, 3, 4) else None
+
+    def _record_enrollment_matches(self, record) -> bool:
+        enrollment = record.get("enrollment_id") if record else None
+        if not enrollment:
+            return True
+        return bool(self.service is not None and self.service.active_id == enrollment)
+
+    def on_session_changed(self, _view=None) -> None:
+        if self.service is None or not hasattr(self, "session_card"):
+            return
+        self.refresh()
+
+    # -- gaming sessions ---------------------------------------------------
+    def _session_texts(self, view, names: Sequence[str]):
+        def slot_name(slot) -> str:
+            if slot in (1, 2, 3, 4):
+                return profile_name(names, slot)
+            return "the selected profile"
+
+        baseline = slot_name(getattr(view, "baseline", None))
+        target = slot_name(getattr(view, "target", None))
+        phase = getattr(view, "phase", "idle")
+        source = getattr(view, "source", None)
+        observer = getattr(view, "observer_state", "off")
+        if not getattr(view, "link", False) and phase in ("idle", "waiting"):
+            return (
+                "OFF",
+                "offline",
+                "No mouse connected",
+                "Connect a supported mouse to use gaming sessions.",
+            )
+        if phase == "active":
+            if source == "gamemode":
+                return (
+                    "ACTIVE",
+                    "",
+                    "GameMode session active",
+                    f"{target} is active; {baseline} is restored when GameMode ends.",
+                )
+            if source == "manual":
+                return (
+                    "ACTIVE",
+                    "",
+                    "Manual gaming session active",
+                    f"{target} is active; End restores {baseline}.",
+                )
+            return ("ACTIVE", "", "Gaming session active", f"{target} is active.")
+        if phase == "starting":
+            return (
+                "STARTING",
+                "warning",
+                "Starting gaming session",
+                f"Switching to {target}…",
+            )
+        if phase == "ending":
+            if source == "recovery":
+                return (
+                    "CHECKING",
+                    "warning",
+                    "Checking previous session",
+                    "Re-reading the active profile before any restore.",
+                )
+            return (
+                "RESTORING",
+                "warning",
+                "Restoring starting profile",
+                f"Returning to {baseline}…",
+            )
+        if phase == "review":
+            return (
+                "REVIEW",
+                "warning",
+                "Previous gaming session needs review",
+                "Review the record below before starting another session.",
+            )
+        if phase == "waiting":
+            if getattr(view, "auto_start_scheduled", False):
+                return (
+                    "STARTING",
+                    "warning",
+                    "GameMode started",
+                    f"Switching to {target} shortly.",
+                )
+            if observer == "active":
+                return (
+                    "ACTIVE",
+                    "warning",
+                    "GameMode is active",
+                    "Automatic switching waits for the next GameMode session.",
+                )
+            if observer == "inactive":
+                return (
+                    "WATCHING",
+                    "",
+                    "Watching GameMode",
+                    f"Automatic switching is on and will use {target}.",
+                )
+            if observer == "connecting":
+                return (
+                    "CHECKING",
+                    "warning",
+                    "Checking GameMode",
+                    "Waiting for a stable inactive baseline.",
+                )
+            if observer == "unavailable":
+                return (
+                    "PAUSED",
+                    "offline",
+                    "GameMode is unavailable",
+                    getattr(view, "observer_reason", "")
+                    or "Automatic switching cannot run until GameMode is available.",
+                )
+            if observer == "unknown":
+                return (
+                    "PAUSED",
+                    "offline",
+                    "GameMode state is unknown",
+                    "Automatic switching is paused until the signal is known.",
+                )
+            if observer == "off":
+                return (
+                    "OFF",
+                    "offline",
+                    "Automatic switching is off",
+                    "Use Start for a manual session.",
+                )
+        if getattr(view, "auto_enabled", False):
+            return (
+                "WATCHING",
+                "",
+                "Watching GameMode",
+                f"Automatic switching is on and will use {target}.",
+            )
+        return (
+            "OFF",
+            "offline",
+            "No gaming session active",
+            "Use Start for a manual session or enable automatic switching.",
+        )
+
+    def _refresh_session(self, view) -> None:
+        if not hasattr(self, "session_card"):
+            return
+        manager = self._manager()
+        if view is None or manager is None:
+            self._auto_updating = True
+            try:
+                self.auto_switch.set_active(False)
+            finally:
+                self._auto_updating = False
+            self.auto_switch.set_sensitive(False)
+            self.auto_switch.set_tooltip_text(
+                "The session controller is not attached to this window."
+            )
+            self._set_session_pill("OFF", "offline")
+            self.session_status.set_text("Gaming sessions unavailable")
+            self.session_detail.set_text(
+                "The session controller is not attached to this window."
+            )
+            self.session_detail.set_visible(True)
+            self.start_button.set_visible(False)
+            self.end_button.set_visible(False)
+            self.session_actions.set_visible(False)
+            return
+
+        names = self._display_names()
+        pill, css, status, fallback = self._session_texts(view, names)
+        self._set_session_pill(pill, css)
+        self.session_status.set_text(status)
+        detail = getattr(view, "message", "") or fallback
+        self.session_detail.set_text(detail)
+        self.session_detail.set_visible(bool(detail))
+
+        self._auto_updating = True
+        try:
+            self.auto_switch.set_active(bool(view.auto_enabled))
+        finally:
+            self._auto_updating = False
+        can_toggle = bool(
+            self.service.active_id is not None
+            and self.service.store.writable
+            and not view.auto_locked
+        )
+        self.auto_switch.set_sensitive(can_toggle)
+        if view.auto_locked:
+            toggle_tip = "End the active gaming session before changing automatic switching."
+        elif self.service.active_id is None:
+            toggle_tip = "Confirm or save this mouse before enabling automatic switching."
+        elif not self.service.store.writable:
+            toggle_tip = "The local game-profile store is read-only."
+        else:
+            toggle_tip = "Opt-in: use the selected profile while GameMode is active."
+        self.auto_switch.set_tooltip_text(toggle_tip)
+
+        self.start_button.set_sensitive(bool(view.can_start_manual))
+        self.end_button.set_sensitive(bool(view.can_end))
+        show_end = bool(
+            view.source in ("manual", "gamemode")
+            and view.phase in ("starting", "active", "ending")
+        )
+        self.start_button.set_visible(not show_end)
+        self.end_button.set_visible(show_end)
+        recovery_pending = bool(view.source == "recovery" and view.phase == "ending")
+        self.session_actions.set_visible(not recovery_pending)
+        if view.can_start_manual:
+            self.start_button.set_tooltip_text(
+                "Switch to the selected profile for a manual session. End restores "
+                "the profile that was active before it."
+            )
+        elif view.recovery is not None or view.recovery_unreadable:
+            self.start_button.set_tooltip_text(
+                "Resolve the previous gaming session before starting another."
+            )
+        else:
+            self.start_button.set_tooltip_text(
+                getattr(view, "message", "") or "Profile switching is unavailable."
+            )
+
+    def _set_session_pill(self, text: str, css: str) -> None:
+        self.session_pill.set_text(text)
+        for name in ("offline", "warning"):
+            self.session_pill.remove_css_class(name)
+        if css:
+            self.session_pill.add_css_class(css)
+
+    def _refresh_recovery(self, view) -> None:
+        if not hasattr(self, "recovery_card"):
+            return
+        if (
+            view is None
+            or view.phase != "review"
+            or (view.recovery is None and not view.recovery_unreadable)
+        ):
+            self.recovery_card.set_visible(False)
+            return
+        self.recovery_card.set_visible(True)
+        if view.recovery_unreadable:
+            self.recovery_detail.set_text(
+                "The previous-session record could not be read. No automatic "
+                "restore is possible, and no profile was changed."
+            )
+            self.recovery_current.set_text("")
+            self.recovery_current.set_visible(False)
+            self.recovery_note.set_text(
+                "Clearing the record only removes this local warning."
+            )
+            self.recovery_review_button.set_visible(False)
+            self.recovery_clear_button.set_visible(True)
+            self.recovery_clear_button.set_sensitive(bool(view.can_dismiss_recovery))
+            self.recovery_actions.set_visible(True)
+            return
+        record = view.recovery
+        names = self._recovery_names(record)
+        baseline = profile_name(names, record["baseline"])
+        target = profile_name(names, record["target"])
+        source = "GameMode session" if record.get("source") == "gamemode" else "Manual session"
+        current_slot = self._current_profile_slot()
+        current_names = self._display_names()
+        current = (
+            f"Current profile: {profile_name(current_names, current_slot)}."
+            if current_slot is not None
+            else "Current profile: unavailable (no mouse connected)."
+        )
+        if not self._record_enrollment_matches(record):
+            current += " This record belongs to a different saved mouse."
+        elif current_slot == record["baseline"]:
+            current += " The starting profile is already active."
+        elif current_slot is not None and current_slot != record["target"]:
+            current += " The active profile changed manually."
+        self.recovery_detail.set_text(
+            f"Last recorded {format_age(record['created_at'])}: started on "
+            f"{baseline}, switched to {target} ({source})."
+        )
+        self.recovery_current.set_text(current)
+        self.recovery_current.set_visible(True)
+        self.recovery_note.set_text(
+            "No automatic restore was attempted. ATK Control re-reads the "
+            "current mouse state before restoring anything."
+        )
+        self.recovery_review_button.set_visible(True)
+        self.recovery_review_button.set_sensitive(
+            bool(view.can_restore_recovery or view.can_dismiss_recovery)
+        )
+        self.recovery_clear_button.set_visible(False)
+        self.recovery_actions.set_visible(True)
+
+    def _review_recovery(self) -> None:
+        manager = self._manager()
+        view = self._session_view()
+        if manager is None or view is None or view.recovery is None:
+            return
+        record = view.recovery
+        names = self._recovery_names(record)
+        baseline = profile_name(names, record["baseline"])
+        target = profile_name(names, record["target"])
+        source = "GameMode session" if record.get("source") == "gamemode" else "Manual session"
+        current_slot = self._current_profile_slot()
+        current_names = self._display_names()
+        current_label = (
+            profile_name(current_names, current_slot)
+            if current_slot is not None
+            else "unavailable (no mouse connected)"
+        )
+        matched = self._record_enrollment_matches(record)
+        safe_restore = bool(
+            view.can_restore_recovery
+            and matched
+            and current_slot == record["target"]
+        )
+        body = (
+            f"Last recorded {format_age(record['created_at'])}: started on "
+            f"{baseline}, switched to {target} ({source}).\n\n"
+            f"Current profile: {current_label}.\n\n"
+            "No automatic restore was attempted. ATK Control re-reads the mouse "
+            "and verifies the active profile before switching."
+        )
+        if not matched:
+            body += (
+                "\n\nThis record belongs to a different saved mouse and cannot "
+                "be applied to the connected mouse."
+            )
+        elif current_slot is None:
+            body += "\n\nConnect the enrolled mouse to restore."
+        elif current_slot == record["baseline"]:
+            body += "\n\nThe starting profile is already active; no switch is needed."
+        elif safe_restore:
+            body += (
+                f"\n\nRestore switches back to {baseline} only after the mouse "
+                f"confirms that it is still on {target}."
+            )
+        else:
+            body += (
+                "\n\nThe current profile is neither the starting nor the session "
+                "profile. No restore will be made."
+            )
+        dialog = Adw.AlertDialog(heading="Review previous session", body=body)
+        dialog.add_response("cancel", "Cancel")
+        if safe_restore:
+            dialog.add_response("restore", f"Restore {baseline}")
+            dialog.set_response_appearance(
+                "restore", Adw.ResponseAppearance.SUGGESTED
+            )
+        if view.can_dismiss_recovery:
+            label = (
+                "Clear record"
+                if safe_restore is False
+                and (
+                    current_slot == record["baseline"]
+                    or not matched
+                    or current_slot is None
+                    or current_slot != record["target"]
+                )
+                else "Keep current"
+            )
+            dialog.add_response("clear", label)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        self._recovery_dialog = dialog
+        dialog.choose(self.window, None, self._recovery_response)
+
+    def _recovery_response(self, dialog: Adw.AlertDialog, result) -> None:
+        self._recovery_dialog = None
+        try:
+            response = dialog.choose_finish(result)
+        except GLib.Error:
+            return
+        manager = self._manager()
+        if manager is None:
+            return
+        if response == "restore":
+            if not manager.restore_recovery():
+                self.window.toast(
+                    manager.view.message or "Could not restore the previous session."
+                )
+        elif response == "clear":
+            if not manager.dismiss_recovery():
+                self.window.toast(
+                    manager.view.message or "Could not clear the previous session record."
+                )
+
+    def _confirm_clear_unreadable(self) -> None:
+        manager = self._manager()
+        view = self._session_view()
+        if manager is None or view is None or not view.recovery_unreadable:
+            return
+        dialog = Adw.AlertDialog(
+            heading="Clear unreadable previous-session record?",
+            body=(
+                "The record cannot be read, so no restore can be made from it. "
+                "Clearing it only removes this local warning; no profile is changed."
+            ),
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("clear", "Clear record")
+        dialog.set_response_appearance("clear", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        self._recovery_dialog = dialog
+        dialog.choose(self.window, None, self._unreadable_clear_response)
+
+    def _unreadable_clear_response(self, dialog: Adw.AlertDialog, result) -> None:
+        self._recovery_dialog = None
+        try:
+            response = dialog.choose_finish(result)
+        except GLib.Error:
+            return
+        if response != "clear":
+            return
+        manager = self._manager()
+        if manager is not None and not manager.dismiss_recovery():
+            self.window.toast(
+                manager.view.message or "Could not clear the previous session record."
+            )
+
+    # -- actions -----------------------------------------------------------
+    def _start_manual(self) -> None:
+        manager = self._manager()
+        if manager is None:
+            return
+        if not manager.manual_start():
+            self.window.toast(
+                manager.view.message or "Could not start a gaming session."
+            )
+
+    def _end_manual(self) -> None:
+        manager = self._manager()
+        if manager is None:
+            return
+        if not manager.end_session():
+            self.window.toast(
+                manager.view.message or "Could not end the gaming session."
+            )
+
+    def _revert_auto_switch(self) -> None:
+        view = self._session_view()
+        desired = bool(view.auto_enabled) if view is not None else False
+        self._auto_updating = True
+        try:
+            self.auto_switch.set_active(desired)
+        finally:
+            self._auto_updating = False
+
+    def _auto_switch_changed(self, switch: Gtk.Switch, _param) -> None:
+        if self._auto_updating or self.service is None:
+            return
+        manager = self._manager()
+        view = self._session_view()
+        if manager is None:
+            self._revert_auto_switch()
+            return
+        enabled = bool(switch.get_active())
+        if view is not None and view.auto_locked and not enabled:
+            self._revert_auto_switch()
+            self.window.toast(
+                "End the active gaming session before changing automatic switching."
+            )
+            return
+        if enabled and self.service.active_id is None:
+            self._revert_auto_switch()
+            self.window.toast(
+                "Confirm or save this mouse before enabling automatic switching."
+            )
+            return
+        if not self.service.store.writable:
+            self._revert_auto_switch()
+            self.window.toast(
+                self.service.store.error or "The local game-profile store is read-only."
+            )
+            return
+        if not self.service.set_automation_enabled(enabled):
+            self._revert_auto_switch()
+            self.window.toast(
+                self.service.view.error or "Could not save automatic switching."
+            )
+            return
+        self.refresh()
 
     # -- public refresh ----------------------------------------------------
     def refresh(self) -> None:
@@ -192,6 +813,9 @@ class GameProfilesPage:
         self._refresh_linked(state, active, names, target)
         self._refresh_controls(active, target)
         self._refresh_notice(active)
+        view = self._session_view()
+        self._refresh_session(view)
+        self._refresh_recovery(view)
 
     # -- hero and profile selection ---------------------------------------
     def _refresh_hero(
@@ -236,6 +860,8 @@ class GameProfilesPage:
     def _refresh_targets(
         self, active: str | None, names: Sequence[str], target: int | None
     ) -> None:
+        view = self._session_view()
+        locked = self._target_locked(view)
         signature = (active, tuple(names))
         labels = [profile_name(names, slot) for slot in range(1, PROFILE_COUNT + 1)]
         self._target_updating = True
@@ -246,12 +872,16 @@ class GameProfilesPage:
             if target is not None:
                 self.target_dropdown.set_selected(target - 1)
             self.target_dropdown.set_sensitive(
-                bool(active is not None and self.service.store.writable)
+                bool(active is not None and self.service.store.writable and not locked)
             )
             self.target_dropdown.set_tooltip_text(
-                "Profile selected for local links and gaming sessions"
-                if active is not None
-                else "Open Device to confirm or save this mouse first"
+                "End the active gaming session before changing its target."
+                if locked
+                else (
+                    "Profile selected for local links and gaming sessions"
+                    if active is not None
+                    else "Open Device to confirm or save this mouse first"
+                )
             )
         finally:
             self._target_updating = False
@@ -261,6 +891,11 @@ class GameProfilesPage:
             return
         selected = self.target_dropdown.get_selected()
         if selected < 0 or selected >= PROFILE_COUNT:
+            return
+        if self._target_locked(self._session_view()):
+            self._refresh_targets(
+                self.service.active_id, self.service.names, self._effective_target()
+            )
             return
         slot = selected + 1
         active = self.service.active_id
@@ -366,8 +1001,13 @@ class GameProfilesPage:
             )
 
     def _refresh_controls(self, active: str | None, target: int | None) -> None:
+        view = self._session_view()
         self.target_dropdown.set_sensitive(
-            bool(active is not None and self.service.store.writable)
+            bool(
+                active is not None
+                and self.service.store.writable
+                and not self._target_locked(view)
+            )
         )
         self.details_button.set_sensitive(bool(active is not None and target is not None))
         self.linked_button.set_sensitive(True)
@@ -412,6 +1052,12 @@ class GameProfilesPage:
         self._preview_dialog.dialog.present(self.window)
 
     def close(self) -> None:
+        if self._recovery_dialog is not None:
+            try:
+                self._recovery_dialog.close()
+            except Exception:
+                pass
+            self._recovery_dialog = None
         if self._icon_loader is not None:
             self._icon_loader.close()
             self._icon_loader = None

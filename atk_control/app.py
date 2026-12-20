@@ -20,7 +20,10 @@ from .game_profiles import (  # noqa: E402
     GameProfileService,
     GameProfileStore,
     default_profile_names,
+    effective_target_slot,
+    profile_name,
 )
+from .game_session import AutoRule, GameSessionManager  # noqa: E402
 from .logging_setup import configure as configure_logging  # noqa: E402
 from .protocol import DeviceInfo  # noqa: E402
 from .state import MouseState  # noqa: E402
@@ -56,6 +59,9 @@ class AtkApplication(Adw.Application):
         self._preferences_cache: tuple[tuple[int, int, int] | None, dict] | None = None
         self.profile_store: GameProfileStore | None = None
         self.profile_service: GameProfileService | None = None
+        self.game_session: GameSessionManager | None = None
+        self._quit_after_restore = False
+        self._quit_dialog: Adw.AlertDialog | None = None
         GLib.set_application_name(config.APP_NAME)
         GLib.set_prgname("atk-control")
         self.connect("startup", self._on_startup)
@@ -92,6 +98,18 @@ class AtkApplication(Adw.Application):
             )
         if self.worker is None:
             raise RuntimeError("no worker could be created")
+        if self.profile_service is not None:
+            try:
+                self.game_session = GameSessionManager(
+                    worker=self.worker,
+                    rule_provider=self._game_auto_rule,
+                    on_change=self._game_session_changed,
+                    on_notice=self._game_session_notice,
+                    slot_label=self._game_slot_label,
+                )
+            except Exception:
+                logger.exception("game-session controller unavailable")
+                self.game_session = None
         self.worker.start()
 
         if not self.use_tray:
@@ -118,8 +136,13 @@ class AtkApplication(Adw.Application):
                 ),
                 status_colors=preferences.get("tray_status_colors", True),
                 on_unavailable=self._tray_unavailable,
+                on_end_session=self._end_game_session,
             )
             self.tray = tray
+            if self.game_session is not None:
+                setter = getattr(tray, "set_game_session", None)
+                if callable(setter):
+                    setter(self.game_session.view)
             self.hold()
             self._held = True
             self._start_tray(tray)
@@ -197,6 +220,7 @@ class AtkApplication(Adw.Application):
                 initial_page=self.page,
                 profile_service=self._profile_service(),
             )
+            self.window.game_session = self.game_session
             self.window.set_icon_name("atk-control")
             self.window.connect("close-request", self._on_close_request)
             self.window.connect("notify::visible", self._on_window_visibility)
@@ -205,18 +229,21 @@ class AtkApplication(Adw.Application):
             if self._latest_state is not None:
                 self.window.on_state(self._latest_state, set(), caps=self._caps())
             self.window.on_profiles_changed()
+            if self.game_session is not None:
+                self.window.on_game_session_changed(self.game_session.view)
         return self.window
 
     def _on_close_request(self, window) -> bool:
         if self.tray is not None and self.tray.visible and not self._quitting:
             window.set_visible(False)
             return True
+        if self._quitting:
+            return False
         # With no tray item there is nowhere to hide to; closing the window
-        # exits rather than leaving an invisible process behind.
-        if self._held:
-            self.release()
-            self._held = False
-        return False
+        # exits rather than leaving an invisible process behind.  An owned
+        # gaming session gets a guarded return first.
+        self._request_quit()
+        return True
 
     def _on_window_visibility(self, window, _param) -> None:
         if self.worker is not None:
@@ -274,9 +301,63 @@ class AtkApplication(Adw.Application):
 
     def _profile_service_changed(self) -> None:
         """A local name/identity edit succeeded; refresh local surfaces only."""
+        manager = getattr(self, "game_session", None)
+        if manager is not None:
+            try:
+                manager.refresh_rule()
+            except Exception:
+                logger.exception("could not refresh the game-session rule")
         if self.window is not None:
             self.window.on_profiles_changed()
         self._sync_tray_profile_names()
+
+    def _game_auto_rule(self) -> AutoRule | None:
+        """Return the per-enrollment opt-in rule for the connected mouse."""
+        service = self._profile_service()
+        if service is None or service.active_id is None:
+            return None
+        automation = service.store.automation(service.active_id)
+        if self.window is not None and self.window._state is not None:
+            current = self.window._state.profile
+        elif self.worker is not None:
+            current = self.worker.state.profile
+        else:
+            current = None
+        return AutoRule(
+            enrollment_id=service.active_id,
+            enabled=bool(
+                service.store.writable and automation.get("enabled", False)
+            ),
+            target=effective_target_slot(automation.get("target"), current),
+            source=str(automation.get("source", "gamemode")),
+        )
+
+    def _game_slot_label(self, slot: int) -> str:
+        return profile_name(self._profile_names(), slot)
+
+    def _game_session_changed(self, view) -> None:
+        if self.window is not None:
+            self.window.on_game_session_changed(view)
+        setter = getattr(self.tray, "set_game_session", None)
+        if callable(setter):
+            try:
+                setter(view)
+            except Exception:
+                logger.exception("could not update the tray game-session item")
+        self._continue_quit_after_restore()
+
+    def _game_session_notice(self, message: str) -> None:
+        # Worker outcomes are already dispatched onto the main loop.
+        self._toast_from_thread(message)
+
+    def _end_game_session(self) -> None:
+        manager = getattr(self, "game_session", None)
+        if manager is None:
+            return
+        if not manager.end_session():
+            self._toast_from_thread(
+                manager.view.message or "Could not end the gaming session."
+            )
 
     @staticmethod
     def _battery_device_key(state: MouseState) -> str:
@@ -316,6 +397,13 @@ class AtkApplication(Adw.Application):
             self.window.on_state(state, changed, caps=caps)
             if view_changed:
                 self.window.on_profiles_changed()
+        manager = getattr(self, "game_session", None)
+        if manager is not None:
+            try:
+                manager.on_state(state)
+                manager.refresh_rule()
+            except Exception:
+                logger.exception("could not update the game-session state")
         if self.tray is not None:
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
@@ -357,6 +445,13 @@ class AtkApplication(Adw.Application):
                 service.disconnect()
             except Exception:
                 logger.exception("could not clear the local profile identity")
+        manager = getattr(self, "game_session", None)
+        if manager is not None:
+            try:
+                manager.on_link(connected)
+                manager.refresh_rule()
+            except Exception:
+                logger.exception("could not update the game-session link state")
         self._sync_tray_profile_names()
         if connected:
             self._latest_state = self.worker.state if self.worker else None
@@ -498,7 +593,206 @@ class AtkApplication(Adw.Application):
             self.worker.retry()
 
     def _quit(self) -> None:
+        if self._quitting:
+            return
+        if self._quit_dialog is not None:
+            self._window_for_quit()
+            return
+        self._request_quit()
+
+    def _request_quit(self) -> bool:
+        if self._quitting:
+            return True
+        manager = getattr(self, "game_session", None)
+        if manager is not None:
+            try:
+                view = manager.view
+            except Exception:
+                view = None
+            if view is not None:
+                if (
+                    view.source in ("manual", "gamemode")
+                    and view.phase == "active"
+                ):
+                    if view.can_end:
+                        return self._show_quit_active_dialog(view)
+                    return self._show_quit_pending_dialog(view)
+                if view.phase in ("starting", "ending") or view.pending is not None:
+                    return self._show_quit_pending_dialog(view)
+        self._quit_now()
+        return True
+
+    def _window_for_quit(self):
+        if self.window is None or not self.window.get_visible():
+            self._show_window()
+        return self.window
+
+    def _show_quit_active_dialog(self, view) -> bool:
+        if self._quit_dialog is not None:
+            self._window_for_quit()
+            return True
+        window = self._window_for_quit()
+        if window is None:
+            return False
+        names = self._profile_names()
+        target = profile_name(names, view.target) if view.target else "The selected profile"
+        baseline = (
+            profile_name(names, view.baseline)
+            if view.baseline
+            else "the starting profile"
+        )
+        session_kind = "GameMode session" if view.source == "gamemode" else "manual session"
+        dialog = Adw.AlertDialog(
+            heading="End the gaming session before quitting?",
+            body=(
+                f"{target} is active for the {session_kind}. The session started on "
+                f"{baseline}.\n\n"
+                f"If you quit now, {target} stays active until you review the "
+                "previous-session record on the next launch. End the session now "
+                f"to restore {baseline} before quitting."
+            ),
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("discard", "Quit without restoring")
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.add_response("restore", "End and quit")
+        dialog.set_response_appearance("restore", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        self._quit_dialog = dialog
+        dialog.choose(window, None, self._quit_active_response)
+        return True
+
+    def _show_quit_pending_dialog(self, view) -> bool:
+        if self._quit_dialog is not None:
+            self._window_for_quit()
+            return True
+        window = self._window_for_quit()
+        if window is None:
+            return False
+        if view.phase == "starting":
+            opening = "A profile switch is still in progress."
+            risk = "Quitting now may leave the mouse on the selected profile."
+        elif view.phase == "ending":
+            opening = "A starting-profile restore is still in progress."
+            risk = "Quitting now may leave the mouse on the session profile."
+        else:
+            opening = "A profile change is still being finalised."
+            risk = "Quitting now may leave the mouse on a changed profile."
+        dialog = Adw.AlertDialog(
+            heading="A profile switch is in progress",
+            body=(
+                f"{opening}\n\n{risk} The previous-session record is kept if the "
+                "switch is not confirmed, so it can be reviewed on the next launch. "
+                "No automatic restore will be attempted."
+            ),
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("discard", "Quit now")
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        self._quit_dialog = dialog
+        dialog.choose(window, None, self._quit_pending_response)
+        return True
+
+    def _quit_active_response(self, dialog: Adw.AlertDialog, result) -> None:
+        self._quit_dialog = None
+        try:
+            response = dialog.choose_finish(result)
+        except GLib.Error:
+            return
+        manager = getattr(self, "game_session", None)
+        if response == "restore" and manager is not None:
+            view = manager.view
+            if not (
+                view.phase in ("active", "starting", "ending")
+                or view.pending is not None
+            ):
+                self._quit_now()
+                return
+            if not manager.end_session():
+                view = manager.view
+                if not (
+                    view.phase in ("active", "starting", "ending")
+                    or view.pending is not None
+                    or view.recovery is not None
+                ):
+                    self._quit_now()
+                else:
+                    self._toast_from_thread(
+                        manager.view.message or "Could not end the gaming session."
+                    )
+                return
+            self._quit_after_restore = True
+            self._continue_quit_after_restore()
+        elif response == "discard":
+            self._quit_now()
+
+    def _quit_pending_response(self, dialog: Adw.AlertDialog, result) -> None:
+        self._quit_dialog = None
+        try:
+            response = dialog.choose_finish(result)
+        except GLib.Error:
+            return
+        if response == "discard":
+            self._quit_now()
+
+    def _continue_quit_after_restore(self) -> None:
+        if not self._quit_after_restore or self._quitting:
+            return
+        manager = getattr(self, "game_session", None)
+        if manager is None:
+            self._quit_after_restore = False
+            self._quit_now()
+            return
+        view = manager.view
+        if view.pending is not None or view.phase in ("starting", "ending"):
+            return
+        if view.phase == "active":
+            self._quit_after_restore = False
+            self._toast_from_thread(
+                "The gaming session is still active; quitting was cancelled."
+            )
+            return
+        self._quit_after_restore = False
+        if (
+            view.phase == "review"
+            or view.recovery is not None
+            or view.recovery_unreadable
+        ):
+            self._toast_from_thread(
+                "Could not restore the starting profile. The previous-session "
+                "record remains for review."
+            )
+            return
+        self._quit_now()
+
+    def _quit_now(self) -> None:
+        if self._quitting:
+            return
         self._quitting = True
+        self._quit_after_restore = False
+        if self._quit_dialog is not None:
+            try:
+                self._quit_dialog.close()
+            except Exception:
+                pass
+            self._quit_dialog = None
+        if (
+            self.window is not None
+            and getattr(self.window, "game_profiles_page", None) is not None
+        ):
+            try:
+                self.window.game_profiles_page.close()
+            except Exception:
+                logger.exception("could not close the game-profiles page")
+        manager = getattr(self, "game_session", None)
+        if manager is not None:
+            try:
+                manager.close()
+            except Exception:
+                logger.exception("could not close the game-session controller")
         if self.worker is not None:
             self.worker.stop()
         if self._held:

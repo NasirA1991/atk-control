@@ -270,6 +270,10 @@ window {
     background-color: alpha(currentColor, 0.07);
     color: alpha(currentColor, 0.5);
 }
+.status-pill.warning {
+    background-color: alpha(#ffb224, 0.16);
+    color: #ffc861;
+}
 .status-pill.charging {
     background-color: alpha(#3dc6ff, 0.15);
     color: #65d4ff;
@@ -783,6 +787,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_device_signature: tuple[object, ...] | None = None
         self._permission_dialog: Adw.AlertDialog | None = None
         self.game_profiles_page: GameProfilesPage | None = None
+        self.game_session = None
 
         self.set_default_size(1140, 900)
         self.set_size_request(860, 620)
@@ -2606,6 +2611,11 @@ class MainWindow(Adw.ApplicationWindow):
             self._refresh_profile_controls()
         if self.game_profiles_page is not None:
             self.game_profiles_page.refresh()
+
+    def on_game_session_changed(self, view=None) -> None:
+        """Refresh the Game Profiles session surfaces after a session change."""
+        if self.game_profiles_page is not None:
+            self.game_profiles_page.on_session_changed(view)
 
     def _autostart_toggled(self, switch: Gtk.Switch, _param) -> None:
         if self._reverting_switch is switch:

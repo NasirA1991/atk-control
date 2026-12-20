@@ -15,6 +15,7 @@ from atk_control.game_profiles import (
     GameProfileStore,
     ProfileView,
     default_profile_names,
+    effective_target_slot,
     identity_from_device,
     identity_keys,
     names_for_device,
@@ -473,6 +474,14 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(reloaded.automation(enrollment)["target"], 3)
         self.assertFalse(reloaded.set_automation(enrollment, target=5))
 
+    def test_effective_target_uses_stored_value_or_avoids_current(self) -> None:
+        self.assertEqual(effective_target_slot(3, 1), 3)
+        self.assertEqual(effective_target_slot(None, 1), 2)
+        self.assertEqual(effective_target_slot(None, 2), 1)
+        self.assertEqual(effective_target_slot(None, None), 1)
+        self.assertEqual(effective_target_slot(True, 1), 2)
+        self.assertEqual(effective_target_slot(5, 2), 1)
+
     def test_snapshot_capture_is_local_and_validated(self) -> None:
         store = GameProfileStore.load(self.path)
         enrollment = store.create_enrollment(state_identity())
@@ -672,6 +681,21 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(service.remove_game(manual))
         self.assertEqual(service.links(), {"steam:ctx:100": 3})
         self.assertEqual(service.games()[0].title, "Custom")
+
+    def test_automation_is_off_by_default_and_opt_in_persists(self) -> None:
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertIsNotNone(service.active_id)
+        self.assertFalse(service.automation_enabled())
+        self.assertEqual(service.automation()["source"], "gamemode")
+        self.assertFalse(service.automation()["enabled"])
+        self.assertTrue(service.set_automation_enabled(True))
+        self.assertTrue(service.automation_enabled())
+        reloaded = GameProfileService(GameProfileStore.load(self.path))
+        reloaded.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertTrue(reloaded.automation_enabled())
+        self.assertTrue(reloaded.set_automation_enabled(False))
+        self.assertFalse(reloaded.automation_enabled())
 
 
 if __name__ == "__main__":

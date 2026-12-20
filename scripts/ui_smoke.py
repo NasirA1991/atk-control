@@ -28,6 +28,13 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from atk_control import config  # noqa: E402
+from atk_control import session_recovery  # noqa: E402
+from atk_control.game_profiles import (  # noqa: E402
+    GameProfileService,
+    GameProfileStore,
+    profile_name,
+)
+from atk_control.game_session import AutoRule, GameSessionManager  # noqa: E402
 from atk_control.ui import MainWindow, TrayStyleChooser  # noqa: E402
 from atk_control.worker import DemoWorker  # noqa: E402
 
@@ -259,6 +266,95 @@ def check(window: MainWindow) -> None:
     chooser.close()
 
 
+def check_game_profiles(application: Adw.Application) -> None:
+    """Exercise local names, links, previews and the session controller."""
+    worker = DemoWorker(lambda *_: None, lambda *_: None)
+    service = GameProfileService(GameProfileStore.load())
+    service.observe(worker.state, worker.device_info, generation=worker.generation)
+    assert service.active_id is not None
+    assert service.save_names(
+        ("Everyday", "Competitive", "Adventure", "Creative")
+    )
+    first = service.add_manual_game("Amber Summit", context_path="/tmp/amber")
+    second = service.add_manual_game("Deep Blue")
+    assert first and second
+    assert service.set_target_slot(1)
+    assert service.set_game_links(1, [first, second])
+    assert service.capture_snapshot(
+        replace(worker.state, profile=1, dpi=800, polling_rate=1000)
+    )
+
+    window = MainWindow(
+        worker,
+        initial_page="game_profiles",
+        profile_service=service,
+    )
+    application.add_window(window)
+    window.on_link(True, None)
+    window.on_state(worker.state, set(), caps=worker.capabilities)
+    window.on_profiles_changed()
+    manager = GameSessionManager(
+        worker=worker,
+        rule_provider=lambda: AutoRule(
+            service.active_id, False, service.target_slot() or 1
+        ),
+        on_change=window.on_game_session_changed,
+        dispatcher=lambda callback: callback(),
+        slot_label=lambda slot: profile_name(service.names, slot),
+    )
+    window.game_session = manager
+    manager.on_link(True)
+    manager.on_state(worker.state)
+    manager.refresh_rule()
+    window.on_game_session_changed(manager.view)
+    try:
+        page = window.game_profiles_page
+        assert page.current_name.get_text() == "Competitive"
+        assert page.target_name.get_text() == "Everyday"
+        assert "Amber Summit" in page.linked_subtitle.get_text()
+        assert page.session_pill.get_text() == "OFF"
+        assert page.auto_switch.get_active() is False
+        assert page.auto_switch.get_sensitive()
+        assert page.start_button.get_visible()
+        assert page.start_button.get_sensitive()
+        assert not page.end_button.get_visible()
+
+        assert manager.manual_start()
+        window.on_state(worker.state, set(), caps=worker.capabilities)
+        assert manager.view.phase == "active"
+        assert page.end_button.get_visible()
+        assert page.end_button.get_sensitive()
+        assert not page.start_button.get_visible()
+        assert not page.target_dropdown.get_sensitive()
+        assert page.session_pill.get_text() == "ACTIVE"
+
+        assert manager.end_session()
+        window.on_state(worker.state, set(), caps=worker.capabilities)
+        assert manager.view.phase == "idle"
+        assert page.start_button.get_visible()
+        assert not page.end_button.get_visible()
+
+        assert session_recovery.write_record(
+            session_id="smoke-recovery",
+            enrollment_id=service.active_id,
+            source="gamemode",
+            baseline=1,
+            target=2,
+            generation=worker.generation,
+        )
+        manager.refresh_recovery()
+        window.on_game_session_changed(manager.view)
+        assert manager.view.phase == "review"
+        assert page.recovery_card.get_visible()
+        assert not page.start_button.get_sensitive()
+        assert manager.dismiss_recovery()
+        window.on_game_session_changed(manager.view)
+        assert not page.recovery_card.get_visible()
+    finally:
+        manager.close()
+        window.destroy()
+
+
 def main() -> int:
     worker = DemoWorker(lambda *_: None, lambda *_: None)
     # The sandbox permits the packaged app ID only. A test window needs no
@@ -277,6 +373,7 @@ def main() -> int:
             window = MainWindow(worker, initial_page="preferences")
             application.add_window(window)
             check(window)
+            check_game_profiles(application)
             if os.environ.get("FLATPAK_ID"):
                 assert not window.autostart.get_sensitive()
                 assert Path(config.__file__).is_relative_to("/app/share/atk-control")
