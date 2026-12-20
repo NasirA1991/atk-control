@@ -304,6 +304,16 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(len(state.buttons), 5)
         self.assertEqual(state.buttons[0].action, "Left click")
 
+    def test_stage_colour_groups_are_read_once(self) -> None:
+        base = protocol.ADDR_STAGE_COLOR_BASE
+        with patch.object(self.fake, "read_eeprom", wraps=self.fake.read_eeprom) as read:
+            self.ctl.read_full()
+        groups = [
+            call.args[0] for call in read.call_args_list
+            if call.args[0] in (base, base + 8)
+        ]
+        self.assertEqual(groups, [base, base + 8])
+
     def test_corrupt_button_record_preserves_slots_and_addresses(self) -> None:
         # Middle is slot 2.  Its bad checksum must not hide Back/Forward or
         # shift their write addresses.
@@ -1001,7 +1011,8 @@ class V2ControllerTests(unittest.TestCase):
         session = self._controller()
         session.transport.identity = (2, 19)
         state = session.read_full()
-        self.assertEqual(state.model_name, "VXE Dragonfly R2")
+        self.assertEqual(state.model_name, "VXE R2 SE NK")
+        self.assertEqual(state.sensor, "PAW3315")
         self.assertEqual(state.support, devices.SUPPORT_RECOGNISED)
         self.assertTrue(state.read_only)
         self.assertTrue(state.experimental)
@@ -1554,6 +1565,75 @@ class F1V3ControllerTests(unittest.TestCase):
         self.assertEqual(session.set_stage_dpi(0, 800, 800), (800, 800))
         self.assertEqual(session.set_stage_color(0, "#112233"), "#112233")
         self.assertEqual(session.set_active_stage(1), 1)
+
+
+class VxeR1ProV1Tests(unittest.TestCase):
+    def _controller(self):
+        class Transport(FakeTransport):
+            def read_identity(self):
+                return 2, 8
+
+            def read_firmware(self, attempts=1):
+                return "1.0.20"
+
+        transport = Transport()
+        put(transport.mem, 0x0000, pack_pair(0x20) + pack_pair(4) + pack_pair(2) + b"\0" * 4)
+        info = DeviceInfo(
+            "/dev/hidraw-r1pro", 0x3554, 0xF505, "VGN/VXE 4K Dongle",
+            "0501", "0109", True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = transport
+        return session
+
+    def test_verified_identity_and_four_kilohertz_ceiling(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE R1 Pro")
+        self.assertEqual(state.sensor, "PAW3395")
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
+        self.assertEqual(session.caps.link_ceiling, 4000)
+        self.assertEqual(session.caps.polling_rates, [125, 250, 500, 1000, 2000, 4000])
+        self.assertTrue(state.dpi_writable)
+        self.assertTrue(state.supports_button_remap)
+        self.assertEqual(session.set_polling(4000), 4000)
+
+
+class VxeR1NkV1Tests(unittest.TestCase):
+    def _controller(self):
+        class Transport(FakeTransport):
+            def read_identity(self):
+                return 2, 67
+
+            def read_firmware(self, attempts=1):
+                return "1.27"
+
+        transport = Transport()
+        put(transport.mem, 0x0000, pack_pair(0x01) + pack_pair(4) + pack_pair(1) + b"\0" * 4)
+        for index, dpi in enumerate((250, 950, 3100, 4750)):
+            put(transport.mem, 0x000C + index * 4,
+                protocol.pack_dpi_stage(dpi, dpi, "step50"))
+        info = DeviceInfo(
+            "/dev/hidraw-r1nk", 0x373B, 0x10C9, "ATK NearLink Dongle",
+            "0119", "0100", True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = transport
+        return session
+
+    def test_verified_nearlink_identity_and_one_kilohertz_ceiling(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE R1 NK")
+        self.assertEqual(state.sensor, "PAW3395SE")
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
+        self.assertEqual(state.stages, [(250, 250), (950, 950), (3100, 3100), (4750, 4750)])
+        self.assertEqual(session.caps.link_ceiling, 1000)
+        self.assertEqual(len(state.buttons), 6)
+        self.assertFalse(state.supports_angle)
+        self.assertTrue(state.supports_lighting)
+        self.assertTrue(state.supports_stage_colors)
+        self.assertEqual(session.set_polling(500), 500)
 
 
 if __name__ == "__main__":

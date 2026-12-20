@@ -614,6 +614,30 @@ class _ReadController:
 
 
 class RefreshSemanticsTests(unittest.TestCase):
+    def test_connect_does_not_schedule_an_immediate_live_poll(self) -> None:
+        class ConnectedController:
+            path = "/dev/hidraw-test"
+            info = SimpleNamespace(is_receiver=False)
+            caps = devices.default_capabilities()
+
+            def open(self):
+                return MouseState(model_name="MAD R +", battery=76)
+
+            def close(self):
+                pass
+
+        controller = ConnectedController()
+        info = DeviceInfo(
+            "/dev/hidraw-test", 0x373B, 0x1040, "Compx MAD 8K DONGLE", "0112"
+        )
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        before = time.monotonic()
+        with patch("atk_control.worker.discover", return_value=[info]), \
+             patch("atk_control.worker.controller_for", return_value=controller):
+            self.assertTrue(worker._connect())
+        self.assertEqual(worker._last_emit, worker._last_full)
+        self.assertGreaterEqual(worker._last_emit, before)
+
     def test_full_refresh_survives_a_failed_write(self) -> None:
         class FailingWrite(_ReadController):
             def set_polling(self, _hz):

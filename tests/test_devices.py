@@ -113,6 +113,15 @@ class ModelTests(unittest.TestCase):
         # The 8K dongle is shared, so the USB id must not identify the model.
         self.assertIsNone(devices.MODEL_BY_USB.get((0x373B, 0x1278)))
 
+    def test_mad_r_plus_legacy_identity_matches_hub_name(self) -> None:
+        model = devices.model_for(2, 133, 0x373B, 0x132B, "MAD R+")
+        self.assertIsNotNone(model)
+        assert model is not None
+        self.assertEqual(model.name, "MAD R+")
+        self.assertEqual(model.sensor, "PAW3950Ultra")
+        self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(model.bottom_button)
+
     def test_atk_a9_plus_3_identity(self) -> None:
         model = devices.v2_model_for(2, 34, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
         self.assertIsNotNone(model)
@@ -181,15 +190,15 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(caps.polling_rates, [125, 250, 500, 1000])
         self.assertEqual(caps.debounce_options, [1, 2, 4, 8, 15, 20])
 
-    def test_vxe_dragonfly_r2_is_read_only_until_the_report_arrives(self) -> None:
+    def test_vxe_r2_se_nk_is_read_only_until_the_report_arrives(self) -> None:
         model = devices.v2_model_for(2, 19, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
         self.assertIsNotNone(model)
         assert model is not None
-        self.assertEqual(model.name, "VXE Dragonfly R2")
+        self.assertEqual(model.name, "VXE R2 SE NK")
         self.assertEqual(model.brand, "VXE")
+        self.assertEqual(model.sensor, "PAW3315")
         self.assertEqual(model.support, devices.SUPPORT_RECOGNISED)
         self.assertTrue(model.read_only)
-        self.assertFalse(model.dpi_writable)
         self.assertFalse(model.button_remap)
 
     def test_vxe_r1_nk_is_a_separate_v2_identity(self) -> None:

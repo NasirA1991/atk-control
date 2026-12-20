@@ -170,7 +170,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,130 | VXE R1SE+ Silent | 373b:12bf | PAW3395SE | — | FarDistance | Unlisted |
 | 2,131 | Flow 7 | 373b:12d7 | PAW3950Ultra | — | — | Unlisted |
 | 2,132 | ATK X1 S NK | 373b:131a | PAW3950Ultra | noZeroKeyDebounce | FarDistance | Unlisted |
-| 2,133 | MAD R+ | 373b:132b | PAW3950Ultra | — | BottomButton | MAD R (experimental) |
+| 2,133 | MAD R+ | 373b:132b | PAW3950Ultra | — | BottomButton | MAD R+ (experimental) |
 | 2,134 | ATK A9 MAG | 373b:1340 | PAW3955MASTER | — | DpiRgb, SensorCenterPoint, DynamicSensitivity | Unlisted |
 | 2,135 | ATK X1 MAG | 373b:1341 | PAW3955MASTER | — | DpiRgb, SensorCenterPoint, DynamicSensitivity | Unlisted |
 | 2,136 | VXE R1SE+ | 373b:1358 | CORE26K | — | — | Unlisted |
@@ -234,7 +234,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,16 | ATK X1 SE Nearlink | 373b:1299 | PAW3395SE | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | Unlisted |
 | 2,17 | VXE R1 PRO MAX 2.0 NK | 373b:129a | PAW3950Ultra | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | Unlisted |
 | 2,18 | Mouse | 373b:12a3 | PAW3950Ultra | — | FarDistance | Unlisted |
-| 2,19 | VXE R2 SE NK | 373b:12b1 | PAW3315 | — | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE Dragonfly R2 (recognised) |
+| 2,19 | VXE R2 SE NK | 373b:12b1 | PAW3315 | — | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R2 SE NK (recognised) |
 | 2,20 | ATK A9 NB ULTRA | 373b:12d0 | PAW3950Ultra | — | FarDistance | Unlisted |
 | 2,21 | VXE V3 NK | 373b:12d2 | PAW3315 | noZeroKeyDebounce, middleDpiButton | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,22 | VXE R1 SE+ | 373b:12dc | CORE26K | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 SE+ (HyperCore 26K) (verified) |

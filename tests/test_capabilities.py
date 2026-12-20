@@ -205,7 +205,21 @@ class CompxTests(unittest.TestCase):
                 if not allowed:
                     with self.assertRaisesRegex(ProtocolError, "Separate X/Y DPI"):
                         ctl.set_stage_dpi(0, 800, 1600)
-                    self.assertFalse(ctl.transport.writes)
+                self.assertFalse(ctl.transport.writes)
+
+
+class GuardBudgetTests(unittest.TestCase):
+    def test_performance_mode_does_not_repeat_the_outer_target_check(self) -> None:
+        for family, bank in (("v1", "read_profile"), ("v2", "read_config")):
+            with self.subTest(family=family):
+                ctl = session(family)
+                ctl.read_full()
+                t = ctl.transport
+                with patch.object(t, "read_identity", wraps=t.read_identity) as identity, \
+                        patch.object(t, bank, wraps=getattr(t, bank)) as bank_read:
+                    self.assertTrue(ctl.set_performance_mode(True))
+                self.assertEqual(identity.call_count, 5 if family == "v1" else 3)
+                self.assertEqual(bank_read.call_count, 3 if family == "v1" else 2)
 
 
 class BitmouseTests(unittest.TestCase):

@@ -44,7 +44,7 @@ The [full list](devices.csv) includes the MAD R family, other R1 variants, X1 Pr
 
 ## Read-only
 
-The VXE Dragonfly R2 and other recognised variants can provide limited information. An unknown device may provide only battery data or a list of interfaces. [Send a device report](DEVICE_REPORTS.md) to help identify it.
+The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants can provide limited information. An unknown device may provide only battery data or a list of interfaces. [Send a device report](DEVICE_REPORTS.md) to help identify it.
 
 ## Features
 

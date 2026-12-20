@@ -292,9 +292,12 @@ class Controller:
 
     def _read_colors(self, count: int) -> list[str]:
         colors: list[str] = []
+        groups: dict[int, bytes | None] = {}
         for index in range(max(1, min(count, 8))):
             group_address = ADDR_STAGE_COLOR_BASE + (index // 2) * 8
-            raw = self._read_optional(group_address, 8)
+            if group_address not in groups:
+                groups[group_address] = self._read_optional(group_address, 8)
+            raw = groups[group_address]
             if raw is None:
                 return []
             color = unpack_rgb(raw[(index % 2) * 4:(index % 2) * 4 + 4])
@@ -1203,7 +1206,10 @@ def _guard_read_only(method):
             reason = self.state.feature_reasons.get(feature, "no current permission")
             raise ProtocolError(f"{feature} is read-only ({reason})")
         # Commit checks the current bank itself on V1 and is a no-op on V2.
-        _check_target(self, check_profile=method.__name__ != "commit_settings")
+        # set_performance_mode calls the guarded set_sensor_mode immediately;
+        # that callee performs the same target check before any HID access.
+        if method.__name__ != "set_performance_mode":
+            _check_target(self, check_profile=method.__name__ != "commit_settings")
         previous, previous_caps = self.state, self.caps
         # Keep tentative readback, including mutable stage lists, private until
         # the receiver and bank agree. Delegating setters check in their callee.

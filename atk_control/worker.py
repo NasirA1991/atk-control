@@ -274,7 +274,8 @@ class DeviceWorker:
         if foreground:
             return live, full
         # A tray-only utility should not keep a wireless mouse awake with
-        # three-second traffic.  Battery is enough every 30 seconds.
+        # three-second traffic. Each slower tick still performs the
+        # target-checked live read, so stale permissions are invalidated.
         return max(30.0, live * 10.0), max(300.0, full * 10.0)
 
     def retry(self) -> None:
@@ -390,11 +391,15 @@ class DeviceWorker:
                 self._generation += 1
             self._query_misses = 0
             self._online_misses = 0
-            self._last_online_ping = time.monotonic()
+            now = time.monotonic()
+            self._last_online_ping = now
             with self._lock:
                 self._permission_denied = False
                 self._permission_path = None
-            self._last_full = time.monotonic()
+            self._last_full = now
+            # The successful open already produced and emitted a full snapshot.
+            # Do not immediately follow it with an extra live poll.
+            self._last_emit = now
             self._store_state(state)
             with self._lock:
                 switched = switched_from is not None and info.path != switched_from

@@ -350,11 +350,14 @@ The report shows polling 8000 Hz, five stages (400/800/1600/3200/3200, active st
 
 The later raw report decodes the stage bytes (`07`/`0f`/`1f`/`3f`) as 400/800/1600/3200 under the step-50 table, matching the PAW3955 Master specification.
 
-### VXE Dragonfly R2
+### VXE R2 SE NK
 
 CID/MID `2,19`, firmware `1.0.18`, `0xFF05`, 1K receiver `373b:1216`.
 
-The issue identifies the model and protocol, but the attached report is missing, so this is an identity-only read-only entry until the raw blocks are provided.
+The owner issue (which called the mouse a VXE Dragonfly R2) identifies the
+protocol, but the attached report is missing. ATK HUB 3.2.37 labels the same
+identity `VXE R2 SE NK` with a PAW3315 sensor. This is still recognition-only:
+settings remain locked until the raw blocks are provided.
 
 ## Credits
 

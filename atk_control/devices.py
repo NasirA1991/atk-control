@@ -121,7 +121,9 @@ MODELS: tuple[Model, ...] = (
                    "(docs/PROTOCOL.md#hardware-evidence)"),
     Model(2, 55, "MAD R MAJOR+", "ATK", "PAW3950", 8000, bottom_button=False,
           usb_ids=((0x373B, 0x104C),)),
-    Model(2, 133, "MAD R", "ATK", "PAW3950Ultra", 8000, bottom_button=False,
+    # ATK HUB 3.2.37 labels this identity "MAD R+"; the older local table
+    # called it "MAD R". The sensor and bottom-button exclusion already agree.
+    Model(2, 133, "MAD R+", "ATK", "PAW3950Ultra", 8000, bottom_button=False,
           usb_ids=((0x373B, 0x132B),)),
     Model(2, 7, "VXE R1 Pro", "VXE", "PAW3395", 8000),
     Model(2, 8, "VXE R1 Pro", "VXE", "PAW3395", 8000, sensor_max=True,
@@ -340,12 +342,11 @@ V2_MODELS: tuple[Model, ...] = (
                    "DPI stages, profiles, buttons, sensor controls and battery, "
                    "with settings surviving a power cycle, 2026-12-16 "
                    "(issue #21)."),
-    # VXE Dragonfly R2 (CID/MID 2,19) over the shared 373b:1216 1K receiver.
-    # The issue body identifies the model and protocol but the attached report
-    # is missing, so no capability rows or raw blocks were available.  Keep
-    # this read-only: the identity is useful, every write is rejected until
-    # the owner attaches the report.
-    Model(2, 19, "VXE Dragonfly R2", "VXE", "Unknown sensor", 1000,
+    # VXE R2 SE NK (CID/MID 2,19) over the shared 373b:1216 1K receiver.
+    # ATK HUB 3.2.37 labels this identity "VXE R2 SE NK" with a PAW3315; the
+    # owner issue called it "VXE Dragonfly R2". The report is still missing,
+    # so this remains recognition-only: no capability rows or writes.
+    Model(2, 19, "VXE R2 SE NK", "VXE", "PAW3315", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=False,
           bottom_button=True,

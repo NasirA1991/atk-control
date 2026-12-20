@@ -103,10 +103,10 @@ ATK Ghost Ultimate,Read-only (HUB identity),PAW3950Ultra,"1, 24",0xFF02
 ATK Ghost Ultimate,Read-only (HUB identity),PAW3950Ultra,"1, 3",0xFF05
 ATK Ghost Ultimate+,Read-only (HUB identity),PAW3955MASTER,"1, 49",0xFF02
 ATK MAD R,Experimental,PAW3395,"2, 49",0xFF02
-ATK MAD R,Experimental,PAW3950Ultra,"2, 133",0xFF02
 ATK MAD R MAJOR,Experimental,PAW3950,"2, 47",0xFF02
 ATK MAD R MAJOR+,Experimental,PAW3950,"2, 55",0xFF02
 ATK MAD R+,Verified,PAW3395,"2, 54",0xFF02
+ATK MAD R+,Experimental,PAW3950Ultra,"2, 133",0xFF02
 ATK PHANTOM EXTREME,Read-only (HUB identity),PAW3955MASTER,"1, 30",0xFF02
 ATK PHANTOM ULTIMATE,Read-only (HUB identity),PAW3955MASTER,"1, 55",0xFF02
 ATK PHANTOM ULTIMATE,Read-only (HUB identity),PAW3955MASTER,"1, 10",0xFF05
@@ -179,7 +179,6 @@ DRAGONFLY F1 V2 Plus NK,Read-only (HUB identity),PAW3395,"2, 93",0xFF02
 DRAGONFLY F1 V2 PRO MAX,Read-only (HUB identity),PAW3395Ultra,"2, 110",0xFF02
 DRAGONFLY F1 V2 SE NK,Read-only (HUB identity),PAW3311,"2, 95",0xFF02
 Flow 7,Read-only (HUB identity),PAW3950Ultra,"2, 131",0xFF02
-VXE Dragonfly R2,Read-only,Unknown sensor,"2, 19",0xFF05
 VXE R1,Experimental,PAW3395,"2, 11",0xFF02
 VXE R1,Experimental,PAW3395,"2, 12",0xFF02
 VXE R1,Experimental,PAW3950Ultra,"2, 127",0xFF02
@@ -213,6 +212,7 @@ VXE R1SE+,Read-only (HUB identity),PAW3395SE,"2, 116",0xFF02
 VXE R1SE+,Read-only (HUB identity),CORE26K,"2, 136",0xFF02
 VXE R1SE+ Silent,Read-only (HUB identity),PAW3395SE,"2, 130",0xFF02
 VXE R1SE+ Silent,Read-only (HUB identity),CORE26K,"2, 137",0xFF02
+VXE R2 SE NK,Read-only,PAW3315,"2, 19",0xFF05
 VXE V3,Read-only,PAW3311,"2, 72",0xFF02
 VXE V3 NK,Read-only (HUB identity),PAW3311,"2, 5",0xFF05
 VXE V3 NK,Read-only (HUB identity),PAW3315,"2, 21",0xFF05
