@@ -91,6 +91,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.10.0" date="2026-12-20">
+      <description>
+        <p>Expands ATK/VXE HUB recognition, unifies capability and read-only guidance, strengthens profile and write safety, and adds a redesigned 15-style tray chooser. Includes installation, release and documentation improvements.</p>
+      </description>
+    </release>
     <release version="0.9.22" date="2026-12-20">
       <description>
         <p>Adds verified support for the ATK A9 Ultra Max 2.0 Tri-Mode, marks the ATK A9 Plus 3.0 verified and adds experimental support for another VXE R1 SE+ revision. Includes tray, polling, permission and installer fixes.</p>

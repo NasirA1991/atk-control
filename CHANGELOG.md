@@ -1,5 +1,140 @@
 # Changelog
 
+<!-- The 0.10.0 publication date is provisional until the release is authorized. -->
+## 0.10.0 — 2026-12-20
+
+ATK Control 0.10.0 expands hardware recognition and makes the limits of that
+support easier to understand. It also strengthens device and profile safety,
+improves recovery after interrupted edits, redesigns the tray icon chooser and
+refreshes the installation, packaging and documentation paths.
+
+<img src="https://raw.githubusercontent.com/NasirA1991/atk-control/v0.10.0/docs/screenshots/tray-styles.png" width="760" alt="Fifteen ATK Control tray icon styles">
+
+### Highlights
+
+- Recognizes **231 named ATK/VXE identities**: 7 verified, 23 experimental and
+  26 read-only local profiles, plus 175 additional ATK HUB identities shown as
+  read-only labels.
+- Added a unified capability resolver so the GUI, CLI and tray agree about
+  which controls a mouse and firmware actually support.
+- Strengthened receiver, profile and write confirmation, including recovery
+  from stale or interrupted edits and clearer messages when persistence cannot
+  be confirmed.
+- Redesigned the tray icon chooser with **15 styles**, monochrome options,
+  cyan charging indication and accessible keyboard navigation.
+- Improved installation, release validation and the searchable hardware
+  compatibility documentation.
+
+### Hardware support
+
+- Expanded read-only ATK HUB recognition without promoting any new writable
+  profile. The 175 additional HUB names are labels and inspection metadata,
+  not fully supported mice.
+- The seven verified variants are ATK MAD R+, A9 Ultimate, A9 Ultra Max 2.0
+  Tri-Mode, A9 Plus 3.0, VXE R1 Pro, VXE R1 NK and VXE R1 SE+ HyperCore 26K.
+- Corrected the MAD R+ label for CID/MID 2,133 and the VXE R2 SE NK label and
+  PAW3315 sensor for 2,19.
+- Added model- and firmware-aware limits for sensor sampling modes, rotation,
+  split-axis DPI, lighting, bottom-button availability and debounce.
+- Kept the VXE R1 SE+ 2,32 profile experimental after the issue #29 follow-up;
+  the report still needs a targeted sensor-mode retest and clearer
+  control-by-control persistence evidence.
+
+### Mouse configuration
+
+- Added consistent capability checks across the interface, CLI and tray, with
+  unsupported and unverified controls clearly marked as unavailable or
+  read-only.
+- Added receiver identity and profile checks around writes and profile saves.
+- Preserved readback verification, stale-edit cancellation and guarded
+  reset/save behavior for mouse settings and onboard profiles.
+- Improved confirmation after sensor-mode changes: a single missing or
+  delayed profile/sensor readback is retried without repeating the setting
+  write, and the target is checked again before the retry.
+- Distinguished a rejected setting, an applied but unsaved setting, a setting
+  whose persistence could not be confirmed, and a stale device or profile in
+  error messages.
+- Retained the conservative rule that unknown devices and unverified features
+  cannot receive writes.
+
+### Interface and system tray
+
+- Added a dedicated tray icon chooser with one 32 px preview per style and a
+  compact Preferences selector.
+- Retained all seven original tray style IDs and added eight new styles for a
+  total of 15. The pre-release Quad Cell style is not part of 0.10.0.
+- Added light and dark monochrome tray modes with matching preview
+  backgrounds, optional status colours and the cyan charging cue.
+- Made experimental, read-only and firmware-limited states easier to find on
+  the Device and configuration pages.
+
+### Reliability and performance
+
+- Reduced unnecessary hidden-mode polling and duplicate device reads.
+- Added recovery and cancellation paths for edits interrupted by a profile
+  change, receiver swap or transient communication failure.
+- Improved startup handling for damaged and read-only preference files,
+  malformed autostart entries and paths containing special characters.
+- Preserved existing behaviour and settings while tightening failure handling;
+  no telemetry is collected.
+
+### Installation and packaging
+
+- Fixed system-scope tarball installation so it invokes the installer through
+  `sudo` instead of failing as an unprivileged user.
+- Per-user and Flatpak removal now leaves a shared host udev rule in place and
+  explains how to remove it explicitly.
+- AppImage builds use private staging and verify the pinned runtime and tool
+  checksums.
+- Added Flatpak validation coverage and verified the packaged client in
+  addition to the AppImage and Arch packages.
+- Improved AUR version preflight, release-bump verification and the handling
+  of installed launcher paths with spaces, dollar signs and percent signs.
+- Preserved legacy autostart entries through a conservative migration and
+  left custom entries untouched.
+
+### Documentation
+
+- Refreshed the README, installation, hardware, protocol, testing and
+  troubleshooting guides for the 0.10.0 interface.
+- Added the searchable [device list](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/devices.csv),
+  the [feature-parity matrix](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/FEATURE_PARITY.md)
+  and the [engineering audit archive](https://github.com/NasirA1991/atk-control/tree/v0.10.0/docs/audit).
+- Regenerated the screenshot gallery from the versioned 0.10.0 client, with
+  no temporary development version label.
+
+### Compatibility notes
+
+- Existing 0.9.22 preferences, tray style IDs, CLI commands and installation
+  methods are preserved.
+- Independent X and Y DPI must use the same value on SE, PAW3311 and PAW3315
+  sensors in 0.10. This affects the verified VXE R1 NK 2,67 and VXE R1 SE+
+  HyperCore 26K 2,22 profiles.
+- Some experimental profiles have fewer lighting or bottom-button controls
+  where vendor metadata explicitly disables them. The F1 V3 Ultimate+ 1,62
+  conflict remains documented; the app keeps the conservative behaviour.
+- Flatpak cannot add a host autostart entry; create one manually if needed.
+- Macros, firmware flashing, receiver pairing, import/export and factory reset
+  remain in ATK HUB.
+
+### Upgrading
+
+Update through your existing installation method, then restart ATK Control and
+reconnect the receiver or mouse once. Your 0.9.22 preferences and custom
+autostart entries are preserved. Per-user and Flatpak installations should
+keep the shared udev rule; see the [installation guide](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/INSTALLATION.md#update-or-remove)
+for its removal instructions.
+
+**Documentation:** [Installation guide](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/INSTALLATION.md) ·
+[README](https://github.com/NasirA1991/atk-control/blob/v0.10.0/README.md) ·
+[Supported devices](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/devices.csv) ·
+[Feature guide](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/FEATURE_PARITY.md) ·
+[Screenshots](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/SCREENSHOTS.md)
+
+Thanks to [@dahjin](https://github.com/dahjin) for the VXE R1 SE+ 2,32 report
+and follow-up testing in [issue #29](https://github.com/NasirA1991/atk-control/issues/29),
+and to everyone who sent device reports and feedback for this release.
+
 ## 0.9.22 — 2026-12-20
 
 - Added verified support for the ATK A9 Ultra Max 2.0 Tri-Mode.
