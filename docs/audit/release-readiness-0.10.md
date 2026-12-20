@@ -205,3 +205,50 @@ I would still **hold the 0.10 release** until real receiver/write-path
 measurements and the owner risk decisions are recorded, and until the two
 remaining code-level snapshot/worker gaps are either fixed or explicitly
 accepted. The application is not release-ready as of `e5a6992`.
+
+## Follow-up on confirmed edits
+
+The `fix/confirmed-edits-0.10` branch builds on the report at `54454c4`.
+The original findings above describe the earlier client.
+
+- Ordinary edits now verify the active bank and paired identity after successful
+  readback. Profile selection already checks the destination bank, so it only
+  needs the final identity check. Delegating setters use their inner setter’s
+  verification. Compx save retains its dedicated checks.
+- If verification loses the target, the controller discards the tentative
+  snapshot, revokes permissions and reports that the change may have occurred.
+  The CLI skips the automatic save. The worker disconnects and clears pending
+  changes on stale edits, saves, profile switches and verification reads.
+- A successful full refresh can itself describe a replacement mouse. The
+  worker checks the returned identity and expected profile before allowing the
+  batch to continue. An intentional profile switch expects the requested bank.
+- The monochrome preview backgrounds remain intentional. They simulate the
+  contrasting panel colour without adding another preference or changing the
+  transparent tray artwork. See the [visual comparison](tray-picker-review-0.10.md#independent-integration-review).
+
+### Reproduction and cost
+
+Run `python3 -m unittest discover -s tests -p test_confirmed_edits.py` from
+the repository root. The [fake transport tests](../../tests/test_confirmed_edits.py)
+cover both protocols, stale worker paths, mismatched refreshes and the read
+budget. Eight stale-confirmation and worker cases failed before the first fix.
+Four additional refresh mismatch cases failed before the target comparison.
+
+A simulated receiver polling edit now uses three identity reads and two bank
+reads across the guards on both protocols. This adds one identity and one bank
+read over the reviewed version. Setter-specific readback is separate. Full
+and live polling are unchanged. The timings above predate this patch and
+cannot establish physical write latency.
+
+All 437 unit tests passed, as did GTK smoke checks on Wayland, X11 and
+Broadway, Ruff, mypy, documentation, catalog and version checks. No physical
+writes were used for this follow-up.
+
+### Remaining limits
+
+A profile change during the last pre-write identity request can still redirect
+the command. The new tests demonstrate rejection of the resulting success
+claim when the changed bank persists. They do not demonstrate prevention or
+rollback. A swap between identical models or a change and return between
+checks can remain invisible. The hardware evidence, latency and desktop
+validation items above are still open. Keep the release on hold.

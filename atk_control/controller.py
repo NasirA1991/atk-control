@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import logging
 import time
@@ -1203,10 +1204,30 @@ def _guard_read_only(method):
             raise ProtocolError(f"{feature} is read-only ({reason})")
         # Commit checks the current bank itself on V1 and is a no-op on V2.
         _check_target(self, check_profile=method.__name__ != "commit_settings")
+        previous = self.state
+        # Keep tentative readback, including mutable stage lists, private until
+        # the receiver and bank agree. Delegating setters check in their callee.
+        verify = method.__name__ not in {
+            "commit_settings", "set_active_stage_dpi", "set_performance_mode",
+        }
+        if verify or method.__name__ == "set_active_stage_dpi":
+            self.state = copy.deepcopy(previous)
         try:
-            return method(self, *args, **kwargs)
+            result = method(self, *args, **kwargs)
+            if verify:
+                try:
+                    # set_profile already confirmed the requested destination.
+                    if method.__name__ != "set_profile" and self._read_profile() != previous.profile:
+                        raise StaleSession("Active profile changed during the edit.")
+                    _check_receiver(self)
+                except (ProtocolError, OSError) as exc:
+                    raise StaleSession(
+                        "The edit may have been applied, but the target could not be confirmed. "
+                        "Check the mouse and profile before retrying."
+                    ) from exc
+            return result
         except StaleSession:
-            self.state = replace(self.state, feature_access={}, feature_reasons={})
+            self.state = replace(previous, feature_access={}, feature_reasons={})
             raise
 
     return wrapper

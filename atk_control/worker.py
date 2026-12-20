@@ -517,9 +517,25 @@ class DeviceWorker:
             shown += f" and {len(labels) - 4} more"
         return f"Skipped {len(operations)} queued change(s): {shown}."
 
+    def _cancel_stale_edits(self, exc: StaleSession) -> None:
+        self._disconnect(str(exc))
+        self._toast(f"{exc} Queued changes cancelled.")
+
+    def _verified_refresh(self, controller, destination: int | None = None) -> MouseState:
+        """A fresh snapshot can be valid but belong to a different edit target."""
+        previous = self.state
+        profile = previous.profile if destination is None else destination
+        state = controller.read_full()
+        if (state.cid, state.mid, state.profile) != (previous.cid, previous.mid, profile):
+            raise StaleSession("Mouse or profile changed while verifying the edit.")
+        return state
+
     def _recover_state(self, controller) -> bool:
         try:
-            state = controller.read_full()
+            state = self._verified_refresh(controller)
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
@@ -543,7 +559,7 @@ class DeviceWorker:
         try:
             operation(controller, *queued.args)
             full_refresh = queued.method in ("add_stage", "remove_stage")
-            state = controller.read_full() if full_refresh else controller.state
+            state = self._verified_refresh(controller) if full_refresh else controller.state
             if full_refresh:
                 self._last_full = time.monotonic()
             self._store_state(state)
@@ -553,15 +569,15 @@ class DeviceWorker:
             self._permission_failed(controller, exc)
             return "fatal"
         except StaleSession as exc:
-            self._invalidate_edits()
-            self._recover_state(controller)
-            self._toast(f"{exc} Queued changes cancelled.")
+            self._cancel_stale_edits(exc)
             return "fatal"
         except (ProtocolError, ValueError) as exc:
             # Re-read the confirmed state so a rejected write cannot leave the
             # UI showing an optimistic value that the mouse rejected.
             previous = self.state
             recovered = self._recover_state(controller)
+            if self._controller is not controller:
+                return "fatal"
             self._toast(str(exc))
             if not recovered or (previous.cid, previous.mid, previous.profile) != (
                 self._state.cid, self._state.mid, self._state.profile
@@ -583,6 +599,9 @@ class DeviceWorker:
     ) -> bool:
         try:
             controller.commit_settings()
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
@@ -610,7 +629,10 @@ class DeviceWorker:
             self._toast(message)
             return False
         try:
-            state = controller.read_full()
+            state = self._verified_refresh(controller)
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
@@ -644,6 +666,9 @@ class DeviceWorker:
     ) -> bool:
         try:
             OPERATIONS["profile"](controller, *queued.args)
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
@@ -662,7 +687,10 @@ class DeviceWorker:
             self._toast(message)
             return False
         try:
-            state = controller.read_full()
+            state = self._verified_refresh(controller, queued.args[0])
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
