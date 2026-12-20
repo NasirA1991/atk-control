@@ -10,9 +10,6 @@ from typing import Any, Callable, Protocol
 
 import gi
 
-gi.require_version("GLib", "2.0")
-from gi.repository import GLib  # noqa: E402
-
 from . import session_recovery
 from .game_mode import (
     GAMEMODE_ACTIVE,
@@ -23,6 +20,10 @@ from .game_mode import (
     GameModeObservation,
     GameModeObserver,
 )
+from .game_profiles import DeviceIdentity
+
+gi.require_version("GLib", "2.0")
+from gi.repository import GLib  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +81,7 @@ class AutoRule:
     enabled: bool
     target: int
     source: str = SOURCE_GAMEMODE
+    identity: DeviceIdentity | None = None
 
 
 @dataclass(frozen=True)
@@ -472,6 +474,24 @@ class GameSessionManager:
             and rule.enrollment_id
             and 1 <= rule.target <= 4
         )
+        previous = self._rule
+        if previous is not None and (
+            rule is None or previous.enrollment_id != rule.enrollment_id
+            or previous.identity != rule.identity
+        ):
+            # Re-pairing need not disconnect the USB dongle. Never transfer
+            # an active session or a pending debounce to the next mouse.
+            self._cancel_timer()
+            self._stop_observer()
+            self._settled = False
+            if self._pending is not None:
+                self._pending.link_lost = True
+                self._cancel_worker_request()
+            else:
+                self._session = None
+            self._refresh_recovery()
+            self._message = "Mouse changed. Check your profile before continuing."
+            self._auto_enabled = False
         was_enabled = self._auto_enabled
         self._rule = rule
         self._auto_enabled = enabled
@@ -838,6 +858,7 @@ class GameSessionManager:
                 target=pending.target,
                 expected_current=None,
                 generation=self._session_generation(pending),
+                expected_identity=self._rule.identity if self._rule else None,
                 enrollment_id=pending.enrollment_id,
                 source=pending.source,
                 callback=complete,
@@ -857,6 +878,7 @@ class GameSessionManager:
                 target=pending.target,
                 expected_current=pending.expected_current,
                 generation=self._session_generation(pending),
+                expected_identity=self._rule.identity if self._rule else None,
                 enrollment_id=pending.enrollment_id,
                 source=pending.source,
                 callback=complete,

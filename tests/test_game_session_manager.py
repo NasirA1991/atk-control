@@ -16,13 +16,13 @@ from atk_control.game_mode import (
     GameModeObservation,
 )
 from atk_control.game_session import (
-    AutoRule,
-    GameSessionManager,
-    START_DEBOUNCE_SECONDS,
     END_DEBOUNCE_SECONDS,
     SETTLE_SECONDS,
+    START_DEBOUNCE_SECONDS,
+    AutoRule,
+    GameSessionManager,
 )
-from atk_control.worker import AutomationOutcome
+from atk_control.worker import AutomationOutcome, DeviceWorker
 
 
 class _Scheduler:
@@ -98,6 +98,7 @@ class _Worker:
         generation,
         enrollment_id,
         source,
+        expected_identity,
         callback,
     ) -> bool:
         if self.refuse:
@@ -227,6 +228,27 @@ class GameSessionManagerTests(unittest.TestCase):
     def finish_auto_start(self) -> None:
         self.worker.complete("applied")
         self.assertEqual(self.manager.view.phase, "active")
+
+    def test_range_probe_preserves_automatic_return(self):
+        self.start_auto()
+        self.finish_auto_start()
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        worker.on_manual_intent = self.manager.manual_intent
+        worker.submit("probe_ultra_long_range", key="ultra_long_range_probe")
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.assertEqual([req.action for req in self.worker.requests], ["restore"])
+
+    def test_enrollment_change_never_restores_to_new_mouse(self):
+        self.start_auto()
+        self.finish_auto_start()
+        self.rule = AutoRule("e2", False, 3)
+        self.manager.refresh_rule()
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.assertEqual(self.worker.requests, [])
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertFalse(self.manager.restore_recovery())
 
     def test_auto_is_off_by_default_and_does_not_start_an_observer(self) -> None:
         self.assertFalse(self.observer.running)

@@ -325,8 +325,10 @@ class AtkApplication(Adw.Application):
             current = None
         return AutoRule(
             enrollment_id=service.active_id,
+            identity=service.identity,
             enabled=bool(
-                service.store.writable and automation.get("enabled", False)
+                service.store.writable and service.identity is not None
+                and service.identity.has_strong and automation.get("enabled", False)
             ),
             target=effective_target_slot(automation.get("target"), current),
             source=str(automation.get("source", "gamemode")),
@@ -400,8 +402,8 @@ class AtkApplication(Adw.Application):
         manager = getattr(self, "game_session", None)
         if manager is not None:
             try:
-                manager.on_state(state)
                 manager.refresh_rule()
+                manager.on_state(state)
             except Exception:
                 logger.exception("could not update the game-session state")
         if self.tray is not None:

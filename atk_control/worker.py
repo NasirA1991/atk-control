@@ -24,6 +24,7 @@ from .controller import (
     controller_for,
     probe_range_for_report,
 )
+from .game_profiles import DeviceIdentity, identity_from_device
 from .protocol import DeviceInfo, DeviceNotFound, PermissionDenied, ProtocolError, discover
 from .state import Button, MouseState, read_only_reason
 
@@ -107,6 +108,7 @@ class _AutomationRequest:
     expected_current: int | None
     generation: int
     manual_revision: int
+    identity: DeviceIdentity | None
     callback: Callable[[AutomationOutcome], None]
     enrollment_id: str | None = None
     source: str = "manual"
@@ -261,7 +263,7 @@ class DeviceWorker:
             or not caps.profiles
         ):
             return False
-        if state.feature_access and not state.can_write("profile"):
+        if not state.can_write("profile"):
             return False
         return True
 
@@ -290,8 +292,8 @@ class DeviceWorker:
         operation = _PendingOperation(method, args, key or method, guard)
         cancelled: _AutomationRequest | None = None
         with self._lock:
-            self._manual_revision += 1
-            if self._automation_request is not None:
+            if method not in _READ_ONLY_METHODS:
+                self._manual_revision += 1
                 cancelled = self._automation_request
                 self._automation_request = None
             if method not in _BARRIER_METHODS:
@@ -311,7 +313,7 @@ class DeviceWorker:
                     self._pending.append(operation)
             else:
                 self._pending.append(operation)
-        if self.on_manual_intent is not None:
+        if method not in _READ_ONLY_METHODS and self.on_manual_intent is not None:
             try:
                 self.on_manual_intent(method)
             except Exception:
@@ -321,6 +323,14 @@ class DeviceWorker:
                 cancelled, "cancelled", reason="A manual action cancelled the queued request."
             )
         self._wake.set()
+
+    def _has_edits_locked(self) -> bool:
+        return any(op.method not in _READ_ONLY_METHODS for op in self._pending)
+
+    @staticmethod
+    def _identity(controller, state: MouseState) -> DeviceIdentity | None:
+        info = controller.info
+        return identity_from_device(state, info if isinstance(info, DeviceInfo) else None)
 
     def request_profile_transition(
         self,
@@ -332,6 +342,7 @@ class DeviceWorker:
         generation: int | None = None,
         enrollment_id: str | None = None,
         source: str = "manual",
+        expected_identity: DeviceIdentity | None = None,
         callback: Callable[[AutomationOutcome], None],
     ) -> bool:
         """Queue one guarded automatic profile switch or restoration.
@@ -360,7 +371,12 @@ class DeviceWorker:
                 return False
             if self._automation_request is not None or self._automation_active is not None:
                 return False
-            if self._pending:
+            if self._has_edits_locked():
+                return False
+            identity = self._identity(self._controller, self._state)
+            if source == "gamemode" and (identity is None or not identity.has_strong):
+                return False
+            if expected_identity is not None and identity != expected_identity:
                 return False
             current_generation = self._generation
             if generation is not None and generation != current_generation:
@@ -373,6 +389,7 @@ class DeviceWorker:
                 expected_current=expected_current,
                 generation=current_generation,
                 manual_revision=self._manual_revision,
+                identity=identity,
                 callback=callback,
                 enrollment_id=enrollment_id,
                 source=source,
@@ -740,7 +757,7 @@ class DeviceWorker:
         with self._lock:
             if (
                 request.cancelled
-                or self._pending
+                or self._has_edits_locked()
                 or self._manual_revision != request.manual_revision
             ):
                 return ("cancelled", "A manual action interrupted the request.")
@@ -750,17 +767,10 @@ class DeviceWorker:
                 or self._generation != request.generation
             ):
                 return ("stale", "The mouse connection changed.")
-            if baseline is not None and (
-                self._state.cid,
-                self._state.mid,
-                self._state.vendor_id,
-                self._state.product_id,
-            ) != (
-                baseline.cid,
-                baseline.mid,
-                baseline.vendor_id,
-                baseline.product_id,
+            if self._identity(controller, self._state) != request.identity or (
+                baseline is not None and self._identity(controller, baseline) != request.identity
             ):
+                self._force_full = True
                 return ("stale", "The mouse identity changed.")
         return None
 
@@ -811,7 +821,8 @@ class DeviceWorker:
             or baseline.read_only
             or baseline.telemetry_only
             or not caps.profiles
-            or (baseline.feature_access and not baseline.can_write("profile"))
+            or not baseline.can_write("profile")
+            or baseline.receiver_online is False
         ):
             return self._outcome(
                 request,
@@ -913,6 +924,24 @@ class DeviceWorker:
                 self._clear_recovery(request)
                 return self._outcome(request, interrupted[0], reason=interrupted[1])
 
+        # The recovery file may have taken time to persist. CID/MID alone
+        # cannot distinguish two paired mice of the same model.
+        if baseline.via_receiver and baseline.rf_id:
+            try:
+                pairing = controller.transport.receiver_online()
+            except (OSError, ProtocolError):
+                pairing = None
+            if not pairing or not pairing.get("online") or pairing.get("rf_id") != baseline.rf_id:
+                self._force_full = True
+                if request.action == "start":
+                    self._clear_recovery(request)
+                return self._outcome(request, "stale", reason="Could not confirm the paired mouse.")
+            interrupted = self._automation_check(request, controller, baseline)
+            if interrupted is not None:
+                if request.action == "start":
+                    self._clear_recovery(request)
+                return self._outcome(request, interrupted[0], reason=interrupted[1])
+
         write_attempted = True
         try:
             OPERATIONS["profile"](controller, request.target)
@@ -986,7 +1015,7 @@ class DeviceWorker:
         with self._lock:
             same_device = (
                 self._controller is controller
-                and (fresh.cid, fresh.mid) == (baseline.cid, baseline.mid)
+                and self._identity(controller, fresh) == request.identity
                 and self._generation == request.generation
             )
         if not same_device:
@@ -1014,7 +1043,7 @@ class DeviceWorker:
         with self._lock:
             interference = (
                 request.cancelled
-                or bool(self._pending)
+                or self._has_edits_locked()
                 or self._manual_revision != request.manual_revision
             )
         return self._outcome(
@@ -1061,7 +1090,7 @@ class DeviceWorker:
         with self._lock:
             same_device = (
                 self._controller is controller
-                and (fresh.cid, fresh.mid) == (baseline.cid, baseline.mid)
+                and self._identity(controller, fresh) == request.identity
             )
         if not same_device:
             self._cancel_stale_edits(exc)
@@ -1849,6 +1878,7 @@ class DemoWorker:
         generation: int | None = None,
         enrollment_id: str | None = None,
         source: str = "manual",
+        expected_identity: DeviceIdentity | None = None,
         callback: Callable[[AutomationOutcome], None],
     ) -> bool:
         """Simulate the guarded transaction without HID writes or recovery files."""
@@ -1947,7 +1977,7 @@ class DemoWorker:
         key: str | None = None,
         guard: RequestGuard | None = None,
     ) -> None:
-        if self.on_manual_intent is not None:
+        if method not in _READ_ONLY_METHODS and self.on_manual_intent is not None:
             try:
                 self.on_manual_intent(method)
             except Exception:

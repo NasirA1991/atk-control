@@ -127,14 +127,20 @@ start while an unresolved record exists.
 | RetroArch playlists | Yes, on-demand | No host scan | Native: local playlist entries only. |
 | Manual game entries and file icons | Yes | Yes | File picker; icons are copied into the private store. |
 | Manual profile switching | Yes | Yes | The model must expose a writable profile control. Read-only and telemetry-only devices cannot switch. |
-| GameMode automatic switching | Yes, opt-in | Yes, opt-in | GameMode portal version 4 with a valid `Active` boolean. Default off. |
+| GameMode automatic switching | Yes, opt-in | Yes, opt-in | Requires a strong mouse identity and GameMode portal version 4 with a valid `Active` boolean. Default off. |
 | Title-specific automatic switching | Not implemented | Not implemented | GameMode has no title identity. PPD and Steam process logs are not used. |
 
-Saved identities have two strengths. A receiver RF pairing or a non-empty
-`HID_UNIQ` confirms the physical mouse and is strong. A model/link fingerprint
-alone is weak: names and links are reused only after you confirm the saved
-mouse for that connection. Two identical mice with weak or unavailable
-identity must not silently share names or links.
+Automatic sessions need a stable identity. For a wireless mouse, ATK Control
+checks the RF pairing before switching and compares it again after the switch.
+A receiver’s USB serial alone can follow the dongle across different mice.
+For a wired mouse the app uses its HID unique identifier. If identification is
+incomplete, confirm the mouse in **Device** for that connection and use manual
+controls. A changed pairing interrupts the session and keeps unresolved
+recovery data for review.
+
+Opening Performance may read Ultra Long Range Mode. That check leaves gaming
+sessions alone. Changing the switch is a manual edit and takes precedence over
+an automatic return.
 
 ### Model support
 

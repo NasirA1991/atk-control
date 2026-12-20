@@ -922,13 +922,15 @@ class CompxTransport:
             reply = self._simple_command(CMD_RECEIVER_ONLINE)
         except ProtocolError:
             return None
-        data = reply[5:5 + max(4, reply[4])]
-        if len(data) < 4:
+        # A short status can report presence without declaring a pairing.
+        # Never treat fixed-frame padding as a persistent mouse identity.
+        if not 1 <= reply[4] <= 10:
             return None
+        data = reply[5:5 + reply[4]]
         return {
             "online": data[0] == 1,
             "status": data[0],
-            "rf_id": bytes((data[3], data[2], data[1])).hex(" ").upper(),
+            "rf_id": data[1:4][::-1].hex(" ").upper() if len(data) >= 4 else "",
         }
 
 

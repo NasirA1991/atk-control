@@ -142,7 +142,8 @@ class DeviceIdentity:
 
     @property
     def has_strong(self) -> bool:
-        return bool(self.rf_id or self.hid_unique)
+        # A dongle's USB serial stays the same when its paired mouse changes.
+        return bool(self.rf_id if self.link == "receiver" else self.hid_unique)
 
     @property
     def strong_material(self) -> str:
@@ -192,6 +193,8 @@ def identity_from_device(
     if state.via_receiver:
         link = "receiver"
         rf_id = (state.rf_id or "").strip()
+        if rf_id.upper() in {"00 00 00", "FF FF FF"}:
+            rf_id = ""
         receiver_pid = state.receiver_pid
     elif state.wired:
         link = "wired"
@@ -1268,8 +1271,7 @@ class GameProfileService:
         if identity != self._identity:
             self._identity = identity
             self._creation_attempted = None
-            if identity is None:
-                self._confirmed = None
+            self._confirmed = None
         self._resolve()
         return self._publish(notify=False)
 

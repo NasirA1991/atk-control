@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import unittest
 import os
 import tempfile
+import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from atk_control import devices
-from atk_control import session_recovery
+from atk_control import devices, session_recovery
 from atk_control.state import MouseState
 from atk_control.worker import AutomationOutcome, DeviceWorker
 
@@ -25,6 +25,9 @@ class _AutomationController:
             2: MouseState(profile=2, polling_rate=2000, stages=[(800, 800), (1600, 1600)], stage_count=2),
             3: MouseState(profile=3, polling_rate=4000, stages=[(400, 400)], stage_count=1),
         }
+        for state in self.banks.values():
+            state.cid, state.mid = 2, 54
+            state.feature_access = {"profile": "writable"}
         self.calls: list[tuple] = []
         self.next_profile: int | None = None
         self.read_hook = None
@@ -96,6 +99,89 @@ class AutomationWorkerTests(unittest.TestCase):
             generation=self.worker.generation,
             callback=self.outcomes.append,
         )
+
+    def _pair(self, rf_id="AA BB CC"):
+        controller = self.controller
+        controller.info.is_receiver = True
+        controller.transport = SimpleNamespace(
+            read_identity=lambda: (2, 54),
+            receiver_online=lambda: {"online": True, "rf_id": rf_id},
+        )
+        for key, state in controller.banks.items():
+            controller.banks[key] = replace(
+                state, vendor_id=0x373b, product_id=0x1040, receiver_pid=0x1040,
+                via_receiver=True, rf_id=rf_id,
+            )
+
+    def test_auto_requires_reliable_identity(self):
+        self._pair("")
+        self.worker._store_state(self.controller.state)
+        self.assertFalse(self.worker.request_profile_transition(
+            session_id="a", action="start", target=2, source="gamemode",
+            callback=self.outcomes.append,
+        ))
+
+    def test_stale_rule_cannot_target_a_new_pairing(self):
+        self._pair()
+        expected = self.worker._identity(self.controller, self.controller.state)
+        self._pair("DD EE FF")
+        self.worker._store_state(self.controller.state)
+        self.assertFalse(self.worker.request_profile_transition(
+            session_id="a", action="start", target=2, source="gamemode",
+            expected_identity=expected, callback=self.outcomes.append,
+        ))
+
+    def test_same_model_swap_blocks_start(self):
+        self._pair()
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("start", 2))
+        self._pair("DD EE FF")
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "stale")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_same_model_swap_blocks_restore_and_preserves_record(self):
+        self._pair()
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "applied")
+        self.assertTrue(self._request("restore", 1, 2))
+        self._pair("DD EE FF")
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "stale")
+        self.assertTrue(session_recovery.record_exists())
+        self.assertNotIn(("set_profile", 1), self.controller.calls)
+
+    def test_pairing_lost_after_baseline_blocks_write(self):
+        self._pair()
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("start", 2))
+        self.controller.transport.receiver_online = lambda: None
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "stale")
+        self.assertFalse(session_recovery.record_exists())
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_unresolved_access_blocks_write(self):
+        self.controller.state.feature_access = {}
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "unavailable")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+
+    def test_probe_does_not_cancel_queued_or_inflight_switch(self):
+        self.controller.probe_features = lambda **kwargs: True
+        self.worker.submit("probe_ultra_long_range")
+        self.assertTrue(self._request("start", 2))
+        self.worker.submit("probe_ultra_long_range")
+        self.worker._apply_pending()
+        self.controller.read_hook = lambda _: self.worker.submit("probe_ultra_long_range")
+        self.worker._apply_automation()
+        self.assertEqual(self.manual, [])
+        self.assertEqual(self.outcomes[-1].status, "applied")
+        self.assertFalse(self.outcomes[-1].interference)
 
     def test_start_switches_and_reports_the_actual_baseline(self) -> None:
         self.assertTrue(self._request("start", 2))

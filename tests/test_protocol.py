@@ -5,8 +5,19 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from atk_control import protocol
+
+
+class ReceiverPairingTests(unittest.TestCase):
+    def test_status_padding_cannot_become_an_identity(self):
+        for length, expected in ((1, ""), (3, ""), (4, "CC BB AA")):
+            reply = bytes([3, 0, 0, 0, length, 1, 0xAA, 0xBB, 0xCC])
+            transport = SimpleNamespace(_simple_command=lambda _, frame=reply: frame)
+            status = protocol.CompxTransport.receiver_online(transport)
+            self.assertTrue(status["online"])
+            self.assertEqual(status["rf_id"], expected)
 
 
 class ChecksumTests(unittest.TestCase):

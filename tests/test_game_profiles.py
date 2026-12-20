@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import stat
 import tempfile
 import unittest
@@ -13,7 +12,6 @@ from atk_control.game_profiles import (
     GameCandidate,
     GameProfileService,
     GameProfileStore,
-    ProfileView,
     default_profile_names,
     effective_target_slot,
     identity_from_device,
@@ -157,6 +155,11 @@ class IdentityTests(unittest.TestCase):
         self.assertIsNone(strong)
         self.assertRegex(weak, r"^[0-9a-f]{64}$")
         self.assertFalse(identity.has_strong)
+
+    def test_receiver_serial_alone_cannot_identify_a_paired_mouse(self):
+        for pairing in ("", "00 00 00", "FF FF FF"):
+            identity = identity_from_device(state_for(rf_id=pairing), info_for("USB-1"))
+            self.assertFalse(identity.has_strong)
 
     def test_raw_pairing_identifier_is_not_in_repr(self) -> None:
         identity = identity_from_device(state_for(), info_for("USB-RAW"))
