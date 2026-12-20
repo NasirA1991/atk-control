@@ -473,6 +473,10 @@ items are listed below.
   package copy, wrappers, desktop/AppStream/icon/license integration,
   StatusNotifier permissions, `--device=all`, source path and the validation
   workflows' dependencies.
+- The GTK smoke harness now points `XDG_CONFIG_HOME` at a temporary directory.
+  A validation run had created a preferences file in the invoking user's real
+  config; that file was removed, and re-runs on all three backends left the
+  real config untouched.
 - The release-candidate preparation also verified the pre-existing `c2b52ef`
   system-install and Flatpak-workflow changes rather than replacing them.
 
@@ -553,8 +557,10 @@ The release Flatpak job now also installs AppStream tooling.
 **No local Flatpak bundle was built in this pass.** `flatpak-builder` and the
 GNOME 50 runtime/SDK are not installed on this host; no system-wide
 dependencies were installed. The workflow has not yet run because it is only
-on this review branch. Static validation, manifest tests and workflow checks
-passed. The actual GNOME runtime/SDK build and launch remain a release gate.
+on this review branch: a manual dispatch attempt returned HTTP 404 because
+`workflow_dispatch` requires the workflow on the default branch. Static
+validation, manifest tests and workflow checks passed. The actual GNOME
+runtime/SDK build and launch remain a release gate.
 
 ### Release automation dry run
 
@@ -590,8 +596,8 @@ none of these is a new wrong-target write or settings-loss defect.
 
 The GTK smoke suite passed on X11, Wayland and Broadway. The Xvfb wrapper was
 not present on this host, so the suite was run against the available
-displays instead; it was not a product failure. The approved visual design
-was not changed.
+displays instead; it was not a product failure. The harness now uses an
+isolated preferences directory. The approved visual design was not changed.
 
 The Overview, Buttons, Performance, DPI, Lighting, Device and Preferences
 pages and the tray chooser were inspected in the current screenshots and
@@ -764,9 +770,10 @@ produce the most evidence for the least write risk.
 
 1. Review the branch diff, especially `2ba3804` and `45a463a`, and accept or
    reject the two release-tooling hardening changes.
-2. Integrate the branch, then trigger the Flatpak validation workflow
-   (manual dispatch or the `flatpak` pull-request label). Record the actual
-   build and fix any GNOME 50/runtime failures before release.
+2. Once the workflow is on the default branch, trigger the Flatpak validation
+   workflow by manual dispatch; alternatively use a pull request carrying the
+   `flatpak` label. Record the actual build and fix any GNOME 50/runtime
+   failures before release.
 3. Obtain the owner decision on the verified `2,67`/`2,22` linked-axis
    behavior and on the `1,62`/`2,8` model evidence. Do not silently revert a
    conservative HUB restriction.
@@ -799,14 +806,16 @@ and limitations are stated honestly.
   check pass; version remains `0.9.22`.
 - AppStream validation, desktop-entry validation, shell syntax checks and
   workflow YAML parsing pass.
-- GTK smoke passes on X11, Wayland and Broadway. The Xvfb wrapper was not
-  installed; the equivalent existing display backends were used.
+- GTK smoke passes on X11, Wayland and Broadway with an isolated
+  `XDG_CONFIG_HOME`. The Xvfb wrapper was not installed; the equivalent
+  existing display backends were used.
 - End-to-end staged system tarball install/uninstall with `get.sh` and a fake
   `sudo` passed, including state-file handling.
 - Release dry run passed for version bump, release notes, source archive,
   AppImage, local Arch package, stable AUR PKGBUILD rendering and SHA256SUMS.
 - Flatpak build/launch, AUR publication and real desktop tray-host validation
-  were not executed; they are explicitly listed as remaining gates.
+  were not executed; the workflow dispatch returned the default-branch
+  requirement described above. They are explicitly listed as remaining gates.
 
 ## Independent integration check
 

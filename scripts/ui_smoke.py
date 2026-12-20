@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
 import sys
+import tempfile
 import traceback
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +16,11 @@ from unittest.mock import patch
 import gi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# Persist nothing into the invoking user's real preferences.
+_smoke_config = tempfile.mkdtemp(prefix="atk-control-ui-smoke-")
+os.environ["XDG_CONFIG_HOME"] = _smoke_config
+atexit.register(shutil.rmtree, _smoke_config, ignore_errors=True)
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
