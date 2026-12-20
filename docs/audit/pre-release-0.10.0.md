@@ -402,3 +402,57 @@ Codex should:
 
 **No release, merge, version bump, tag or physical write was performed in this
 pass.**
+
+## Independent integration check
+
+The `integration/0.10.0` branch includes the three reviewed commits through
+`734e3d1`. The release remains on hold. This section updates the earlier
+findings for the integrated checkout.
+
+### Hardware and vendor evidence
+
+I retrieved the five reviewed files from the live ATK HUB 3.2.37 distribution.
+All five matched the reference copies byte for byte. Regenerating the Python
+catalog and Markdown inventory reproduced both checked-in files exactly.
+The two corrected labels agree with the filters. Compx 2,133 is MAD R+ and
+Bitmouse 2,19 is VXE R2 SE NK with PAW3315. The latter remains read-only.
+The generated CSV contains 231 named entries across 7 verified, 23 experimental,
+26 local read-only and 175 HUB-only variants. No additional writes were enabled.
+
+The connected MAD R+ initially did not respond. After it woke, seven samples
+per operation gave median full and live reads of 160.92 ms and 43.99 ms on
+firmware 3.00. Profile 1 and 1,000 Hz were unchanged. This pass used read-only
+operations. The [earlier hardware tests](confirmed-edits-review-0.10.md)
+cover edits on a previous revision.
+
+### Corrections after review
+
+- Invalid UTF-8 in a legacy autostart entry raised an exception during startup.
+  Migration now skips malformed entries and symbolic links, and keeps a
+  private entry private. The desktop command accounts for both key-file and
+  argument escaping.
+- A literal dollar sign in a home directory broke installed launchers. Both
+  installed commands now run from outside the checkout in a regression test
+  using a path with spaces, a dollar sign and a percent sign.
+- Removing a user tarball or Flatpak with the guided installer now leaves
+  shared host permissions intact and prints [removal instructions](../INSTALLATION.md#update-or-remove).
+  This avoids breaking another installation. Remove the rule separately
+  when no longer needed.
+- The AppImage build uses a private temporary directory for its staging tree,
+  tool and runtime. The default tool download is checked before being made
+  executable. The build no longer deletes a checkout's existing AppDir.
+
+### Validation and remaining decisions
+
+All 465 tests passed with 60% statement coverage. GTK smoke tests passed on
+Wayland, X11 and Broadway. Ruff, mypy, shell syntax, desktop entry, AppStream,
+documentation, version and generated catalog checks passed. I built the local
+Arch package and AppImage without installation or publication, verified the
+three new modules in both and ran both AppImage version commands. The version
+remains 0.9.22 for these development builds.
+
+The Flatpak builder and GNOME 50 SDK were unavailable. The Flatpak uninstall
+test uses a stub and cannot verify a real bundle. A full Flatpak build and
+launch, real tray host scaling, physical Bitmouse V2 tests and power-cycle
+persistence remain open. The model-specific evidence questions above remain
+unchanged. Keep the current capability gates pending owner evidence.
