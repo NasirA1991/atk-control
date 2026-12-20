@@ -39,6 +39,7 @@ PAGES = (
     "dpi",
     "lighting",
     "device",
+    "game_profiles",
     "preferences",
 )
 
@@ -160,6 +161,9 @@ class Driver:
                 "dpi_timers_empty": not getattr(window, "_dpi_timers", {}),
                 "color_timers_empty": not getattr(window, "_color_timers", {}),
                 "tray_chooser_closed": getattr(window, "_tray_chooser", None) is None,
+                "tray_choosers_released": bool(_CHOOSER_REFS) and all(
+                    ref() is None for ref in _CHOOSER_REFS
+                ),
             }
         else:
             checks = {}

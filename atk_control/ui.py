@@ -649,9 +649,11 @@ class TrayStyleChooser(Adw.Dialog):
             self.markers[key] = marker
             self.flow.append(child)
 
-        self.flow.connect("selected-children-changed", self._on_selection_changed)
-        self.flow.connect("child-activated", self._on_child_activated)
-        self.connect("map", self._on_map)
+        self._handlers = [
+            (self.flow, self.flow.connect("selected-children-changed", self._on_selection_changed)),
+            (self.flow, self.flow.connect("child-activated", self._on_child_activated)),
+            (self, self.connect("map", self._on_map)),
+        ]
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -669,8 +671,14 @@ class TrayStyleChooser(Adw.Dialog):
 
         escape = Gtk.EventControllerKey.new()
         escape.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        escape.connect("key-pressed", self._on_key)
+        self._handlers.append((escape, escape.connect("key-pressed", self._on_key)))
         self.add_controller(escape)
+
+    def release_handlers(self) -> None:
+        """Break GObject references to this one-use dialog after close."""
+        for widget, handler in self._handlers:
+            widget.disconnect(handler)
+        self._handlers.clear()
 
     @staticmethod
     def _label(text: str, css: str | None = None, wrap: bool = False) -> Gtk.Label:
@@ -2795,7 +2803,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._tray_chooser = chooser
         chooser.present(self)
 
-    def _tray_chooser_closed(self, *_args) -> None:
+    def _tray_chooser_closed(self, chooser: TrayStyleChooser) -> None:
+        chooser.release_handlers()
         self._tray_chooser = None
 
     def _update_tray_style_display(self) -> None:
