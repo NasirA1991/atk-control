@@ -15,7 +15,7 @@ configuration and DemoWorker.
 | **Device** | **Buttons** |
 | <img src="screenshots/device.png" width="430" alt="Device page showing capabilities, profiles and report actions"> | <img src="screenshots/buttons.png" width="430" alt="Buttons page with button assignments"> |
 | **Performance** | **DPI** |
-| <img src="screenshots/performance.png" width="430" alt="Performance page with polling and sensor options"> | <img src="screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
+| <img src="screenshots/performance.png" width="430" alt="Performance page with polling, wireless range and sensor options"> | <img src="screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
 | **Preferences** | **Waiting for a mouse** |
 | <img src="screenshots/preferences.png" width="430" alt="Preferences page with a compact tray icon selector, monochrome appearance settings, startup controls and low-battery settings"> | <img src="screenshots/no-mouse.png" width="430" alt="Connect your ATK/VXE mouse screen with retry, save support report and request support buttons"> |
 | **Lighting** | **Tray styles** |
@@ -38,6 +38,12 @@ generators.
 | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, shortcut and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
 | **Recovery confirmation** | |
 | <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> | |
+**Ultra Long Range Mode**
+
+<img src="screenshots/ultra-long-range.png" width="640" alt="Performance page showing the Wireless card and Ultra Long Range Mode switch enabled">
+
+The read-only hardware check and owner-approved write/readback test are in the
+[implementation and hardware verification report](audit/ultra-long-range-hardware.md).
 
 **Tray chooser**
 

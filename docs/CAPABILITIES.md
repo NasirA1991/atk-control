@@ -45,9 +45,55 @@ The [original HUB audit](audit/hub.md) records the public sources and discovery 
 
 - The [Compx driver](https://bpcdn.atkgear.com/hub-v3/production/3.2.37/static/filter-WLBxHWcC.js) reads wheel guard in 10 ms units from system byte 6. Require a checked pair, a named identity, CID 1 except MID 26 or a listed upgrade (2,134 and 2,135 from 1.00), and no negative flag. Byte 8 bit 7 is DPI toggle. Bits 0 and 1 are left and right fast trigger. Each requires the corresponding positive model flag and a valid byte 9. These readings reuse the existing system request. The same controller derives `XyDpi` from the sensor list above; the [HUB utility module](https://bpcdn.atkgear.com/hub-v3/production/3.2.37/static/utils-Ci1u0yIL.js) supplies the merge precedence, so an explicit `XyDpi: false` stays false. The checked-in generator pins that module's digest too.
 - The [shared UI](https://bpcdn.atkgear.com/hub-v3/production/3.2.37/static/useDevice-Bb8fueP-.js) supplies the Compx angle fallback table. The 2,54 minimum is 3.00. The explicit 2,78 and 2,83 minima are 1.30.
-- The [Bitmouse driver](https://bpcdn.atkgear.com/hub-v3/production/3.2.37/static/filter-Bb91Xg54.js) reads an operation byte, CID and a little-endian 32-bit MID. Truncating MID could turn 257 into 1. The optional `atkctl caps --probe` reads command `0xb1` only on a locally profiled V2 device. It requires a successful matching target, command and one-byte payload. [All eight bits](audit/hub.md#bitmouse) indicate advertisements. Only the DPI toggle has a state decoder here, using config byte 17 when advertised and permitted. No probe runs during startup or normal refresh. No new write command was added.
+- The [Bitmouse driver](https://bpcdn.atkgear.com/hub-v3/production/3.2.37/static/filter-Bb91Xg54.js) reads an operation byte, CID and a little-endian 32-bit MID. Truncating MID could turn 257 into 1. The optional `atkctl caps --probe` reads command `0xb1` only on a locally profiled V2 device. It requires a successful matching target, command and one-byte payload. [All eight bits](audit/hub.md#bitmouse) indicate advertisements. Only the DPI toggle has a state decoder here, using config byte 17 when advertised and permitted. No Bitmouse probe runs during startup or normal refresh. No new V2 write command was added.
 - **Hardware check.** The MAD R+ (2,54, firmware 3.00, PAW3395) reported 1,000 Hz through the MAD 8K receiver (373b:1040). Rotation was readable. At 0x00b5 the six bytes were `00 55 00 55 01 54`. HUB identifies the first two pairs as sensor sleep enable and delay. The old fixed delay check hid Competitive mode. The app now accepts this additional checked layout on MAD R+ and validates it again before an existing mode write. Only reads were performed on the physical device.
 - **Still unverified.** Bitmouse B1 and nonzero Compx extras were tested with synthetic replies. Capture real B1 replies and compare reverse scrolling, frame sync, sensor offset and dynamic sensitivity against independent state reads before implementing controls. No new transport, pairing or firmware update path is enabled.
+
+## Ultra Long Range Mode (`FarDistance`)
+
+Compx V1 exposes Ultra Long Range Mode through command `0x17`
+(`GetFarDistanceMode`) and setter `0x16` (`SetFarDistanceMode`). This is not
+lift-off distance. The [hardware report](audit/ultra-long-range-hardware.md)
+records the independent vendor check, the read-only probe, the owner-approved
+write check and the raw frames.
+
+- **Eligibility.** The resolver requires a supported V1 transport, a matching
+  HUB identity, a local model profile and an explicit HUB `FarDistance` value
+  that is not false. The feature is enabled for 45 local Compx profiles (4
+  verified, 18 experimental and 23 recognised). Four V1 profiles are explicitly
+  excluded: VXE R1 NK `2,67`, VXE V3 `2,72`, VXE V3 Pro `2,73` and ATK A9 Plus
+  NearLink `2,83`. Recognised profiles remain read-only.
+- **Bitmouse V2 stays disabled.** All seven local V2 profiles explicitly set
+  `FarDistance: false`. Its `0x16`/`0x17` commands mean debounce and memory
+  read, and its separate memory-75/command-`0x1b` range path has no B1 feature
+  bit or local profile. [Research](audit/ultra-range.md) treats it as a
+  separate feature until a capture and eligibility decision exist.
+- **No inferred firmware gate.** No dedicated Compx firmware minimum or live
+  `FarDistance` feature bit was found in the reviewed HUB code. A valid getter
+  response is still required; the normal firmware/identity checks apply.
+- **Unknown is not false.** The state tracks a separate `checked` flag and the
+  last declared reply width. A missing payload length, invalid checksum,
+  unexpected value, timeout or stale target leaves the value unknown. A zero
+  data length is never read as off, and only an explicit first data byte of
+  `0` or `1` is accepted. The provisional decoder accepts declared lengths 1-10;
+  the first MAD R+ capture declared 10.
+- **Observations are preserved** across full refreshes while identity, profile
+  and firmware are unchanged. They are cleared on identity, profile or
+  firmware change.
+- **Read timing.** The default startup, live, battery and hidden/tray loops do
+  not read this feature. The GTK Performance page requests it when opened
+  (including an explicit `--page performance` launch); `atkctl caps --probe`
+  and the explicit toggle command request it from the CLI. Explicit
+  support-report generation also performs the probe when the value is unknown.
+  The page keeps the card hidden until a value is observed.
+- **Writes.** The direct vendor setter is acknowledged and read back. HUB does
+  not send a profile-save command with it, so ATK Control does not infer one.
+  The controlled MAD R+ test confirmed the setter, readback, HUB display and a
+  HID-session reopen, then restored off. The remaining power-cycle check is
+  called out as a limit in the hardware report.
+
+The [performance assessment](audit/ultra-long-range-performance.md) records the
+measured foreground probe cost and the no-background-read checks.
 
 ## Reproduce the inventory
 

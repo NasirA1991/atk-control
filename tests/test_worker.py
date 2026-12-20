@@ -147,6 +147,45 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertTrue(any("read-only" in message for message in toasts))
         self.assertTrue(states)
 
+    def test_range_probe_is_opt_in_and_never_commits(self) -> None:
+        states = []
+        worker = DeviceWorker(
+            lambda state, _changed: states.append(state),
+            lambda *_: None,
+        )
+        controller = Mock()
+        controller.read_only = False
+        controller.caps = devices.default_capabilities()
+        controller.probe_features.return_value = True
+        controller.state = MouseState(
+            ultra_long_range=False,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
+        )
+        worker._controller = controller
+        worker.submit("probe_ultra_long_range")
+        worker._apply_pending()
+        controller.probe_features.assert_called_once_with(strict=False)
+        controller.commit_settings.assert_not_called()
+        self.assertTrue(states)
+
+    def test_range_write_does_not_trigger_a_profile_commit(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        controller = Mock()
+        controller.read_only = False
+        controller.caps = devices.default_capabilities()
+        controller.set_ultra_long_range.return_value = True
+        controller.state = MouseState(
+            ultra_long_range=True,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
+        )
+        worker._controller = controller
+        worker.submit("ultra_long_range", True)
+        worker._apply_pending()
+        controller.set_ultra_long_range.assert_called_once_with(True)
+        controller.commit_settings.assert_not_called()
+
     def test_permission_denied_during_write_sets_permission_state(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()
@@ -496,6 +535,47 @@ class SaveAndReportTests(unittest.TestCase):
         self.assertFalse(any("not saved to onboard memory" in toast for toast in toasts))
         self.assertTrue(worker._force_full)
 
+    def test_report_probes_and_records_the_range_state(self) -> None:
+        controller = Mock()
+        controller.read_only = False
+        controller.path = "/dev/hidraw-test"
+        controller.caps = devices.default_capabilities()
+        initial = MouseState(
+            feature_access={"ultra_long_range": "unavailable"},
+            feature_reasons={"ultra_long_range": "not probed yet"},
+        )
+        probed = MouseState(
+            feature_access={"ultra_long_range": "writable"},
+            ultra_long_range=True,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
+        )
+        controller.state = initial
+        controller.read_full.return_value = initial
+        controller.collect_raw_registers.return_value = {}
+
+        def probe(*, strict=True):
+            self.assertFalse(strict)
+            controller.state = probed
+            return True
+
+        controller.probe_features.side_effect = probe
+        toasts = []
+        worker = DeviceWorker(
+            lambda _state, _changed: None,
+            lambda *_: None,
+            toasts.append,
+        )
+        worker._controller = controller
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "report.md"
+            worker._write_support_report(str(target))
+            text = target.read_text(encoding="utf-8")
+        controller.probe_features.assert_called_once_with(strict=False)
+        self.assertIn("Ultra Long Range Mode: on", text)
+        self.assertIn("Ultra Long Range reply length: 10", text)
+        self.assertTrue(any("Support report saved" in toast for toast in toasts))
+
     def test_report_queue_writes_each_privacy_mode(self) -> None:
         controller = _BankedController()
         toasts = []
@@ -826,6 +906,13 @@ class DemoWorkerTests(unittest.TestCase):
         self.assertFalse(self.worker.state.motion_sync)
         self.assertFalse(self.worker.state.ripple_control)
         self.assertTrue(self.worker.state.straight_line)
+
+    def test_ultra_long_range(self) -> None:
+        self.assertFalse(self.worker.state.ultra_long_range)
+        self.assertTrue(self.worker.state.ultra_long_range_checked)
+        self.worker.submit("ultra_long_range", True)
+        self.assertTrue(self.worker.state.ultra_long_range)
+        self.assertEqual(self.worker.state.ultra_long_range_reply_length, 10)
 
     def test_profile(self) -> None:
         self.worker.submit("profile", 3)

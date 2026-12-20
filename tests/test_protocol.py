@@ -41,6 +41,56 @@ class ChecksumTests(unittest.TestCase):
         self.assertEqual(protocol.checksum(frame[:15]), frame[15])
 
 
+class UltraLongRangeReplyTests(unittest.TestCase):
+    @staticmethod
+    def reply(value=0, length=1, command=protocol.CMD_FAR_DISTANCE, status=0):
+        payload = bytearray(protocol.PAYLOAD_SIZE)
+        payload[0] = command
+        payload[1] = status
+        payload[4] = length
+        payload[5] = value
+        payload[15] = protocol.checksum(bytes(payload[:15]))
+        return bytes(payload)
+
+    def test_explicit_zero_and_one_are_accepted(self) -> None:
+        for value, length in ((0, 1), (0, 10), (1, 1), (1, 10)):
+            with self.subTest(value=value, length=length):
+                self.assertEqual(protocol.far_distance_from_reply(
+                    self.reply(value, length)
+                ), (bool(value), length))
+
+    def test_missing_length_is_not_off(self) -> None:
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.far_distance_from_reply(self.reply(value=0, length=0))
+
+    def test_length_and_value_are_validated(self) -> None:
+        for kwargs in (
+            {"length": 11},
+            {"value": 2},
+            {"value": 255},
+            {"command": protocol.CMD_BATTERY},
+            {"status": 1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(protocol.ProtocolError):
+                protocol.far_distance_from_reply(self.reply(**kwargs))
+
+    def test_short_reply_is_rejected(self) -> None:
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.far_distance_from_reply(b"\x17\x00")
+
+    def test_setter_frame_matches_vendor_layout(self) -> None:
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                frame = protocol.build_far_distance(enabled)
+                self.assertEqual(len(frame), protocol.PAYLOAD_SIZE)
+                self.assertEqual(frame[0], protocol.CMD_SET_FAR_DISTANCE)
+                self.assertEqual(frame[1:4], b"\x00\x00\x00")
+                self.assertEqual(frame[4], protocol.MAX_EEPROM_CHUNK)
+                self.assertEqual(frame[5], int(enabled))
+                self.assertEqual(frame[6:15], bytes(9))
+                self.assertEqual(protocol.checksum(frame[:15]), frame[15])
+
+
 class DpiTests(unittest.TestCase):
     def test_step50_roundtrip(self) -> None:
         for dpi in (100, 400, 800, 1200, 3200, 1600, 30000):

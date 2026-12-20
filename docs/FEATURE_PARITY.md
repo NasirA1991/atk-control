@@ -33,7 +33,24 @@ Status terms:
 - `2,19` on Bitmouse V2 now displays **VXE R2 SE NK** and **PAW3315** from the
   HUB row (the owner issue called it Dragonfly R2). It remains **Read-only**:
   the owner report is still missing and no permission was added.
-- No new setter or hardware write command was introduced.
+- The 0.10.0 review itself introduced no setter or hardware write command. The
+  separately scoped Ultra Long Range Mode work is described below.
+
+## Ultra Long Range Mode (feature branch)
+
+- Implemented for local Compx V1 profiles through the shared capability
+  resolver: 45 candidates (4 verified, 18 experimental, 23 recognised), four
+  explicit HUB exclusions (`2,67`, `2,72`, `2,73`, `2,83`), and all seven local
+  Bitmouse V2 profiles disabled.
+- The read-only probe is opt-in (`atkctl caps --probe` or opening the GTK
+  Performance page). It is absent from startup, live, battery and hidden/tray
+  refresh loops.
+- HUB's direct `SetFarDistanceMode` path is used without an inferred profile
+  commit. The owner approved a controlled MAD R+ test that verified framing,
+  acknowledgement, readback, the HUB display and HID-session persistence, then
+  restored off. See the [hardware report](audit/ultra-long-range-hardware.md).
+- Power-cycle persistence was not tested. Recognised profiles can be probed by
+  CLI but remain read-only.
 
 ## Controls
 
@@ -66,7 +83,7 @@ Status terms:
 | Turn around | Bitmouse B1 bit 16; command `0xBA` | **Safe read-only implementation possible**; needs a real capture |
 | Frame sync | Bitmouse B1 bit 128; command `0xBE` | **Safe read-only implementation possible**; keep distinct from Motion Sync |
 | Angle snapping | No separate local protocol; HUB exposes sensor rotation and straight-line controls | **Insufficient evidence** as a distinct control |
-| Ultra Long Range Mode | HUB `FarDistance`; Compx read command and Bitmouse address | **Vendor implementation identified**; not exposed |
+| Ultra Long Range Mode | HUB `FarDistance`; Compx commands `0x16`/`0x17`; Bitmouse memory 75 and command `0x1b` | **Implemented and verified** on MAD R+ (read, setter acknowledgement, readback, HUB display, restored off). Resolver covers 45 local V1 candidates; four explicit V1 exclusions and all seven local V2 profiles stay unavailable |
 | Receiver lighting | HUB `noDongleRGB` metadata and receiver paths | **Vendor implementation identified**; no local receiver-lighting control |
 | Battery and charging | Compx and Bitmouse battery/charging reads | **Implemented and verified** where the device reports values; unknown samples stay unknown |
 | Button remapping and factory reset | Compx and Bitmouse button records; HUB button maps | **Implemented, limited verification**; the left-click lockout and restore-defaults paths are guarded, while macros and custom shortcut restoration are out of scope |
@@ -102,8 +119,8 @@ Status terms:
 
 The next read-only candidates, in order, are:
 
-1. Bitmouse angle, reverse-scrolling, frame-sync, turn-around and far-distance
-   reads, behind an opt-in probe with a real response fixture.
+1. Bitmouse angle, reverse-scrolling, frame-sync, turn-around and separate V2
+   far-distance reads, behind an opt-in probe with a real response fixture.
 2. Compx fast-trigger timing, sensor-center and dynamic-sensitivity reads,
    scoped to identities whose flags and firmware permit them.
 3. Import of additional read-only HUB metadata (`isNearlink`,
@@ -112,7 +129,7 @@ The next read-only candidates, in order, are:
 4. Promotion of additional local codecs only after a raw report, owner test,
    readback and persistence evidence. A HUB name or flag alone is never enough.
 
-No setter for the missing features above is justified by the current evidence.
+No setter for the remaining missing features above is justified by the current evidence.
 Keep the resolver's read-only boundary and the existing target/profile checks
 in place while these reads are investigated.
 

@@ -59,6 +59,7 @@ SHOTS = (
     ("overview.png", "overview", 1080, 880, "demo"),
     ("buttons.png", "buttons", 1080, 880, "demo"),
     ("performance.png", "performance", 1080, 880, "demo"),
+    ("ultra-long-range.png", "performance", 1080, 880, "range"),
     ("dpi.png", "dpi", 1080, 880, "demo"),
     ("lighting.png", "lighting", 1080, 880, "demo"),
     ("device.png", "device", 1080, 880, "demo"),
@@ -265,6 +266,15 @@ def main(argv: list[str] | None = None) -> int:
 
                 GLib.timeout_add(250, start_session)
                 GLib.timeout_add(550, update_session_state)
+        elif mode == "range":
+            state = replace(
+                worker._demo_state(),
+                ultra_long_range=True,
+                ultra_long_range_checked=True,
+                ultra_long_range_reply_length=10,
+            )
+            window.on_link(True, None)
+            window.on_state(state, set(), worker.capabilities)
         elif mode == "no-mouse":
             window.on_link(False, "Waiting for an ATK/VXE mouse…")
         elif mode == "feature-readback":

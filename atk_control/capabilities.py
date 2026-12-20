@@ -20,13 +20,19 @@ WRITE_FEATURE = {
     "set_button_action": "buttons", "reset_buttons": "buttons_reset",
     "add_stage": "stage_count", "remove_last_stage": "stage_count",
     "set_led_mode": "lighting", "set_profile": "profile", "commit_settings": "profile",
+    "set_ultra_long_range": "ultra_long_range",
 }
+
+# The HUB sends SetFarDistanceMode directly and never pairs it with a profile
+# save.  Do not infer a profile bounce from other V1 settings.
+NO_PROFILE_COMMIT = frozenset({"set_ultra_long_range"})
 
 # Keep existing model-specific LED paths with device evidence and regression
 # coverage. HUB's DpiRgb exclusion does not describe individual stage colors.
 LED_EXCEPTIONS = {("v1", 1, 3), ("v1", 1, 62), ("v2", 2, 1)}
 WHEEL_MINIMUM = {(2, 134): (1, 0), (2, 135): (1, 0)}
 V1_SENSOR_ALIASES = {"PAW3955": "PAW3955MASTER"}
+ULTRA_LONG_RANGE = "ultra_long_range"
 
 
 def identify(state: MouseState, model: devices.Model | None) -> None:
@@ -50,6 +56,31 @@ def identify(state: MouseState, model: devices.Model | None) -> None:
             state.support = devices.SUPPORT_RECOGNISED
             state.experimental = True
             state.telemetry_only = True
+
+
+def ultra_long_range_availability(state: MouseState, model: devices.Model | None) -> tuple[bool, str]:
+    """Apply HUB's FarDistance feature map and the V1-only evidence boundary.
+
+    An explicit vendor false is an exclusion.  A missing local profile cannot
+    grant access.  The Bitmouse V2 command IDs mean different things and all
+    currently curated V2 profiles explicitly disable this feature.
+    """
+    if state.cid is None or state.mid is None:
+        return False, "identity is not known"
+    entry = HUB.get((state.protocol, state.cid, state.mid))
+    if entry is None:
+        return False, "no matching HUB identity"
+    if entry[2].get("FarDistance") is False:
+        return False, "HUB excludes this feature for this model"
+    if state.protocol != "v1":
+        if state.protocol == "v2":
+            return False, "Bitmouse V2 range control has not been independently verified"
+        return False, "unsupported configuration protocol"
+    if model is None or (model.cid, model.mid) != (state.cid, state.mid):
+        return False, "a matching local model profile is required"
+    if state.vendor_id not in protocol.SUPPORTED_VIDS:
+        return False, "unsupported vendor ID"
+    return True, ""
 
 
 def meets_minimum(state: MouseState, table: dict[tuple[int, int], tuple[int, int]]) -> bool:
@@ -194,6 +225,15 @@ def resolve(state: MouseState, model: devices.Model | None,
     for key, observed in (("wheel_guard", state.wheel_guard_ms), ("dpi_toggle", state.dpi_toggle_enabled),
                           ("fast_trigger", state.fast_trigger)):
         decide(key, observed is not None, False, "discovery only")
+    range_allowed, range_reason = ultra_long_range_availability(state, model)
+    if not range_allowed:
+        access[ULTRA_LONG_RANGE] = "unavailable"
+        reasons[ULTRA_LONG_RANGE] = range_reason
+    elif not state.ultra_long_range_checked:
+        access[ULTRA_LONG_RANGE] = "unavailable"
+        reasons[ULTRA_LONG_RANGE] = "not probed yet"
+    else:
+        decide(ULTRA_LONG_RANGE, state.ultra_long_range is not None)
     state.feature_access, state.feature_reasons = access, reasons
     return caps
 

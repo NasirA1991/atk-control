@@ -97,7 +97,7 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 
 | DPI · Set each stage | Performance · Choose a polling rate |
 | :---: | :---: |
-| ![DPI stages and separate horizontal and vertical resolution](docs/screenshots/dpi.png) | ![Polling rate and sensor options](docs/screenshots/performance.png) |
+| ![DPI stages and separate horizontal and vertical resolution](docs/screenshots/dpi.png) | ![Polling rate, wireless range and sensor options](docs/screenshots/performance.png) |
 | **Buttons · Assign a click or DPI action** | **Lighting · Adjust the DPI indicator** |
 | ![Physical buttons and their assigned actions](docs/screenshots/buttons.png) | ![DPI indicator effects, brightness and speed](docs/screenshots/lighting.png) |
 | **Device · Check the mouse and receiver** | **Preferences · Set up battery alerts** |
@@ -108,6 +108,10 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 | <img src="docs/screenshots/game-library.png" width="430" alt="Game library for a profile with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with the scope-unverified notice and last-seen settings"> |
 | **Manual gaming session** | **Previous session recovery** |
 | <img src="docs/screenshots/game-active.png" width="430" alt="Manual GameMode session active with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
+
+**Ultra Long Range Mode** is available in **Performance** on eligible Compx V1
+mice. See the [wireless range screenshot](docs/screenshots/ultra-long-range.png)
+and [scope and access rules](docs/CAPABILITIES.md#ultra-long-range-mode-fardistance).
 
 ## Common questions
 
