@@ -8,6 +8,11 @@ create a tag, publish a package, or modify physical mouse settings. Physical
 MAD R+ work was read-only: status, full refresh, live poll, identity and
 profile reads.
 
+> **Release-candidate update:** The later release-candidate stage is documented
+> under [Release-candidate preparation](#release-candidate-preparation). It
+> incorporates the integration follow-ups and the final release-candidate
+> fixes. The current gates are listed there.
+
 ## Verdict
 
 The software is materially safer and the packaging paths are better covered
@@ -402,6 +407,406 @@ Codex should:
 
 **No release, merge, version bump, tag or physical write was performed in this
 pass.**
+
+## Release-candidate preparation
+
+Prepared on `review/release-candidate-0.10.0` on 2026-12-20. The branch starts
+from `integration/0.10.0` at `d2251b3`. The requested branch and worktree
+already existed with commit `c2b52ef` (`Fix guided system installs and add
+Flatpak validation coverage`); that commit was preserved, independently
+reviewed, and this pass added `2ba3804` and `45a463a`. The report itself is the
+final documentation commit. No release, tag, merge, version bump, package
+publication, system-wide dependency installation, or physical mouse write was
+performed in this pass.
+
+### Findings from the independent review
+
+The integration commits `32381d2`, `f11a773`, `9b85aa3` and `d2251b3` were
+checked against their claimed behavior:
+
+- **Malformed and private autostart files:** invalid UTF-8 is skipped without
+  aborting startup, symbolic links are not migrated, and an existing private
+  mode is preserved. The new tests exercise each case.
+- **Launchers and desktop entries:** installed wrappers resolve a home
+  directory containing spaces, `$`, and `%`, and an installed desktop file
+  with those characters passes `desktop-file-validate`. The generated Exec
+  value decodes back to the exact literal path through GLib's key-file and
+  argument parsers.
+- **Shared udev policy:** user tarball and Flatpak uninstalls leave the shared
+  host rule in place and print the explicit `uninstall.sh --udev-only`
+  follow-up. The old destructive removal path is gone.
+- **AppImage isolation:** the package tree, tool, and runtime are created
+  under one private temporary directory, the runtime checksum is verified
+  before use, and the staged checkout's `AppDir` is no longer deleted. A full
+  AppImage build was repeated in the release dry run below.
+- **System tarball installation:** `get.sh` now invokes `install.sh` through
+  `sudo` for the system scope. A staged end-to-end run of the tarball path,
+  using a fake `sudo` and real installer, completed and recorded
+  `METHOD=tarball`/`SCOPE=system`; the matching staged uninstall removed the
+  staged files and state file.
+- **Flatpak validation coverage:** the integration follow-up's validation
+  workflow was inspected. It validates package metadata, builds the bundle,
+  installs it per user, and runs both version commands. Independent review
+  found that the release workflow's Flatpak job installed `flatpak-builder`
+  without the AppStream/desktop validation packages used by that workflow;
+  this was fixed in `45a463a`.
+- **Release tooling:** no existing defect was found in the rendered release
+  notes or version-sync checks. A new guard was added because the bump script
+  could previously replace the old first AppStream version if the maintainer
+  forgot to insert the new release entry.
+
+No new P0 wrong-target write or settings-loss defect was found. The earlier
+review's packaging P2s that are now resolved are the shared host-udev policy,
+AppImage temporary storage, and release-history safety. The remaining P2
+items are listed below.
+
+### Implemented fixes
+
+- `2ba3804` makes `bump-version.sh` validate `MAJOR.MINOR.PATCH`, require the
+  first AppStream release entry to already be the target version, and update
+  only that entry. Missing entries can no longer overwrite the previous
+  release's history. New tests cover refusal, successful version updates and
+  invalid versions; the tests derive the current version so they remain valid
+  after a release bump.
+- `45a463a` adds the missing AppStream and desktop-file validation tooling to
+  the release Flatpak job, and adds a static manifest test for the full
+  package copy, wrappers, desktop/AppStream/icon/license integration,
+  StatusNotifier permissions, `--device=all`, source path and the validation
+  workflows' dependencies.
+- The release-candidate preparation also verified the pre-existing `c2b52ef`
+  system-install and Flatpak-workflow changes rather than replacing them.
+
+### Remaining regressions and compatibility changes
+
+All 56 local profiles from 0.9.22 remain and no verified profile was demoted.
+The local support counts are still **7 verified, 23 experimental and 26
+read-only**. The 175 additional HUB-only names are read-only inspection
+labels, not tested devices. The two metadata changes are the `MAD R` →
+`MAD R+` label for `2,133` and `VXE Dragonfly R2` → `VXE R2 SE NK` with
+`PAW3315` for the read-only Bitmouse `2,19`.
+
+| Previously verified variant | 0.9.22 → 0.10 behavior |
+| --- | --- |
+| ATK MAD R+ `2,54` | All controls remain; rotation is gated at firmware 3.0, which the owner hardware reports. |
+| ATK A9 Ultimate `1,3` | Controls remain; the reviewed lighting exception preserves the owner-tested LED path despite HUB's `DpiRgb` false. |
+| ATK A9 Ultra Max 2.0 Tri-Mode `1,37` | No capability loss found. |
+| ATK A9 Plus 3.0 `2,34` | No capability loss found; lighting was not a local write path before. |
+| VXE R1 Pro `2,8` (V1) | No capability loss found. |
+| VXE R1 NK `2,67` | Independent X/Y DPI is now linked by the SE sensor rule; polling, DPI, lighting, buttons and other controls remain. |
+| VXE R1 SE+ `2,22` (HyperCore 26K) | Independent X/Y DPI is now linked; other documented controls remain. |
+
+The 26 commands in the 0.9.22 CLI and their options remain; the command set is
+unchanged. `caps`, `status` and support reports now include capability
+access/read-only detail, and `caps` has the opt-in read-only `--probe`.
+Existing preference keys remain; `tray_color_mode` and `tray_status_colors`
+are new. All seven 0.9.22 tray identifiers remain in their original order,
+with eight new identifiers appended. Existing config files, installation
+methods (AUR, Flatpak, AppImage, source and tarball) and verified write paths
+remain.
+
+The functional differences are classified as follows:
+
+- **Intentional improvements:** explicit HUB read-only labels, the capability
+  resolver, protected profile/receiver checks, write readback, stale-edit
+  cancellation, recovery behavior, the 15-style tray chooser, safer
+  autostart, special-character installation paths, AppImage isolation and
+  system-tarball installation.
+- **Intentional hardware safety restrictions:** SE/3311/3315/CORE26K
+  linked-axis DPI, HUB `DpiRgb`/`BottomButton` gates, zero-debounce removal
+  for applicable models, unmapped lift-off locking and firmware-gated
+  rotation/Competitive MAX.
+- **Compatibility change requiring documentation:** the verified `2,67` and
+  `2,22` split-axis loss; the experimental lighting and bottom-button
+  exclusions; Flatpak autostart remaining host-managed; and the removal of the
+  pre-release Quad Cell style (never part of 0.9.22). The release notes below
+  record these.
+- **Genuine regression requiring correction:** none found. The split-axis
+  change is vendor-supported behavior, but its effect on two verified models
+  still needs owner acceptance. No other 0.9.22 preference, CLI command,
+  installation method or verified write operation disappeared.
+- **Unresolved hardware evidence:** the F1 V3 `1,62` bottom-button/lighting
+  discrepancy, the `2,8` Competitive MAX firmware policy, Bitmouse V2 and
+  B1 physical behavior, power-cycle persistence, and real tray-host scaling.
+- **Accepted limitation:** macros, firmware flashing, receiver pairing,
+  import/export and factory reset remain outside ATK Control; receiver checks
+  are not atomic across same-CID/MID swaps and direct USB links do not perform
+  receiver identity reads. Pip installation remains unsupported and is
+  documented as such.
+
+### Flatpak validation
+
+The manifest was reviewed for runtime/SDK 50, package layout, Python/GTK
+dependencies, entry points, desktop/AppStream/icon installation, tray D-Bus
+names, `--device=all`, sandbox behavior, autostart disabling, configuration
+persistence and upgrade/uninstall behavior. The GNOME runtime supplies
+Python/PyGObject/GTK4/libadwaita/pycairo; `dbus-python` is built from the
+pinned source archive. The full `atk_control` and `data` trees are copied by
+the manifest, so the new capability, HUB-data and tray-icon modules are
+included. A static test now locks in that package-copy and permission set.
+
+The Flatpak validation workflow added in `c2b52ef` is the intended pre-release
+gate. It runs manually or when a `flatpak` label is added to a pull request,
+validates metadata, builds the bundle with `packaging/flatpak/build.sh`,
+installs it per user and runs `atkctl version` plus `atk-control --version`.
+The release Flatpak job now also installs AppStream tooling.
+
+**No local Flatpak bundle was built in this pass.** `flatpak-builder` and the
+GNOME 50 runtime/SDK are not installed on this host; no system-wide
+dependencies were installed. The workflow has not yet run because it is only
+on this review branch. Static validation, manifest tests and workflow checks
+passed. The actual GNOME runtime/SDK build and launch remain a release gate.
+
+### Release automation dry run
+
+A disposable clone of this branch was updated in a temporary directory to
+simulate the full 0.9.22 → 0.10.0 transition. The following succeeded:
+
+- the guarded bump updated `atk_control/config.py`, `pyproject.toml`,
+  `PKGBUILD` and the AUR git template to 0.10.0 while preserving the previous
+  AppStream entries;
+- `check_versions.py --tag v0.10.0`, `release_notes.py 0.10.0`,
+  `check_docs.py`, `device_list.py --check` and AppStream validation passed;
+- all 471 tests passed at the simulated version;
+- a source archive whose directory root was `atk-control-0.10.0/` included
+  the new modules, workflows, tests, license and audit report;
+- SHA256SUMS generation, AppImage generation with the pinned runtime and
+  tool, the AppImage CLI version check, a local `makepkg -f --nodeps` package
+  at 0.10.0, and rendered stable AUR PKGBUILD generation all succeeded;
+- the staged system tarball install and uninstall, plus the existing
+  installer/upgrade regression tests, passed.
+
+The missing-AppStream-entry refusal, invalid-version refusal and missing
+CHANGELOG-section failure are covered by unit tests. The dry-run AppStream
+history retained 0.9.22 and earlier entries. No simulated version changes were
+made on the development branch. Flatpak generation, the real AUR publication
+action and the actual GitHub release workflow were not run.
+
+The remaining release-maintenance items are the pip metadata warning in
+`pyproject.toml`, the lack of a PKGBUILD/AUR build in routine CI, and the
+need to refresh the documentation screenshots after the final version bump;
+none of these is a new wrong-target write or settings-loss defect.
+
+### Final user-experience and tray review
+
+The GTK smoke suite passed on X11, Wayland and Broadway. The Xvfb wrapper was
+not present on this host, so the suite was run against the available
+displays instead; it was not a product failure. The approved visual design
+was not changed.
+
+The Overview, Buttons, Performance, DPI, Lighting, Device and Preferences
+pages and the tray chooser were inspected in the current screenshots and
+through the demo/synthetic states. The first-run, no-mouse, experimental,
+read-only, unknown, multiple-device, permission, support-report, failed-edit,
+tray-chooser, start-minimized and low-battery journeys have explicit
+messages or controls. The Device page already combines the support notice,
+support-level summary, per-feature `Read-only`/`Unavailable` values, the
+configuration-devices card and the per-page read-only reasons. Adding another
+block of compatibility prose there would duplicate the notice and the
+individual lock messages, so no visual change was made.
+
+The 15 tray styles were rendered and inspected at native sizes, including 16,
+20, 22, 24, 32, 48 and 64 px, with low, normal, full, charging, unknown and
+disconnected states. They were also inspected in light and dark monochrome
+modes with status colours on and off. The charging cue is cyan and there is
+no lightning bolt, as approved; the old seven identifiers and keyboard
+navigation remain. No clipping or unreadable state was found. Real KDE
+Plasma/GNOME StatusNotifier hosts, fractional scaling and panel-background
+compositing still require manual owner testing.
+
+The current documentation screenshots show the pre-release
+`0.10.0-dev` footer while source version remains `0.9.22`. That is expected
+for the review branch; final screenshots should be refreshed or explicitly
+accepted after the release bump.
+
+### Remaining hardware compatibility decisions
+
+| Issue | 0.9.22 behavior | 0.10 behavior and evidence | Practical effect and disposition |
+| --- | --- | --- | --- |
+| F1 V3 Ultimate+ `1,62` bottom button | Bottom-button control existed (experimental support). | HUB says `BottomButton` and `DpiRgb` false; the owner report shows six buttons and lighting. The reviewed LED exception keeps lighting; bottom is omitted. | Experimental; no verified user loses it. Needs an explicit owner retest before changing. Patchable in 0.10.1; not a release blocker. |
+| VXE R1 NK `2,67` and R1 SE+ `2,22` X/Y | Independent X/Y DPI was available. | HUB's SE/CORE26K sensor rule links the axes; the resolver enforces it. | Verified users lose an existing setting. Owner acceptance and release-note disclosure are required; no code reversion is justified by current evidence. |
+| VXE R1 Pro `2,8` Competitive MAX | Mode 2 was writable in the owner's 1.20 evidence. | HUB has no `cordedMode` entry for this identity; the resolver retains the model/flag policy and records the difference. | Experimental policy difference; needs owner confirmation. Not a release blocker. |
+| Independent X/Y restrictions | All local sensors could use separate X/Y. | SE/3311/3315/CORE26K are linked, including verified `2,67` and `2,22`. | Safety restriction, not a write-safety defect. Owner decision required before release. |
+| Bottom-button availability | Local six-record path existed. | HUB `BottomButton` disables it on affected profiles; `1,62` is the unresolved conflict. | Experimental only; not blocking. |
+| DPI lighting exceptions | Local lighting rows were available for local profiles. | HUB `DpiRgb` false hides lighting on affected experimental profiles; reviewed exceptions preserve `1,3`, `1,62` and Bitmouse `2,1`. | No verified loss. Needs owner-led confirmation for the affected experimental models; patchable. |
+| Bitmouse B1 discovery | No B1 advertisement/probe path in 0.9.22. | 0.10 adds opt-in read-only `caps --probe`; no B1 physical capture exists. | Unknown B1 features remain undiscovered. Needs a real B1 capture; not a release blocker. |
+| Unmapped lift-off levels | Values outside the known map were not safely restorable. | The app detects the level and locks writes so the original value is not lost. | Accepted safety improvement; a new hardware capture is needed to expose the level. |
+| Rotation firmware gates | Model-level rotation availability. | HUB/owner minimums apply; MAD R+ requires 3.0 and was tested at 3.00. | Older firmware users may lose rotation writes; already verified users at 3.00 are unaffected. Owner evidence supports the gate. |
+
+Bitmouse V2 and power-cycle persistence remain physical evidence gaps. The
+seven verified variants have existing evidence, but the new V2 safety and
+edit-recovery paths have not been exercised on a physical V2 device. These
+are **Hardware evidence**, not P0 code defects; the release notes must keep
+the limitation visible.
+
+### Proposed 0.10.0 release communication
+
+**Proposed tag:** `v0.10.0`  
+**Proposed release title:** ATK Control 0.10.0 — Broader recognition, safer controls
+
+Proposed `CHANGELOG.md` section (not applied):
+
+```markdown
+## 0.10.0 — YYYY-MM-DD
+
+- Recognizes 231 named ATK/VXE identities: 7 verified, 23 experimental and
+  26 read-only local profiles, plus 175 additional ATK HUB names shown only as
+  read-only labels.
+- Added a unified capability resolver so unavailable and read-only settings
+  are explained consistently, while unknown devices remain blocked from
+  writes.
+- Strengthened hardware safety with receiver and profile checks, post-write
+  confirmation, stale-edit cancellation, recovery after failed edits and
+  safer reset/save behavior.
+- Redesigned the tray icon chooser with 15 styles, retaining the original
+  seven style IDs, cyan charging indication, monochrome modes and status
+  colours.
+- Improved installation and upgrades: system tarball installation, shared
+  udev-rule handling, special-character paths, malformed autostart handling,
+  AppImage isolation and pinned tool/runtime checks, Flatpak validation
+  coverage and AUR version preflight.
+- Refreshed the README, screenshots, hardware guides, feature-parity matrix,
+  searchable device list and audit archive.
+- Included read-only HUB metadata corrections for MAD R+ (2,133) and VXE R2
+  SE NK (2,19); no new writable profile was promoted.
+```
+
+Proposed GitHub release description:
+
+> ATK Control 0.10.0 is a recognition, reliability and safety release. It
+> adds 175 read-only ATK HUB identities, makes capability decisions
+> consistent across the app, strengthens device/profile/write confirmation
+> and recovery, and expands the tray chooser to 15 styles. Existing verified
+> controls remain, with linked-axis DPI on SE-family sensors and documented
+> vendor lighting/bottom-button limits.
+>
+> Seven variants are verified, 23 are experimental and 26 local profiles are
+> read-only; the additional HUB names are inspection labels, not tested or
+> fully supported devices. Macros, firmware updates, receiver pairing,
+> import/export and factory reset remain in ATK HUB. See the upgrade notes
+> for the `2,67`/`2,22` split-axis change and the known hardware-validation
+> limits.
+
+Upgrade notes:
+
+- Existing 0.9.22 preferences, tray identifiers and installation methods are
+  preserved. Exact legacy autostart entries are migrated; custom entries are
+  left alone.
+- Independent X/Y DPI is now linked on SE/3311/3315/CORE26K sensors,
+  including the verified VXE R1 NK `2,67` and R1 SE+ `2,22`. This is based on
+  ATK HUB sensor data and needs owner acceptance before publication.
+- HUB-derived lighting and bottom-button exclusions may remove controls on
+  experimental profiles. The `1,62` bottom-button conflict and the `2,8`
+  Competitive MAX policy difference remain documented owner questions.
+- Flatpak cannot write host autostart entries; users should add a host entry
+  manually. Quad Cell was only a pre-release style and is not part of 0.10.0.
+- Rotation and Competitive MAX firmware minimums can make those controls
+  read-only on older firmware.
+
+Known limitations:
+
+- Seven verified variants; 23 experimental variants; 26 local read-only
+  profiles; 175 additional read-only HUB labels. Do not describe this as 231
+  fully supported mice.
+- Bitmouse V2 physical behavior, B1 feature discovery and power-cycle
+  persistence still need hardware evidence. Nonzero Compx discovery reads and
+  B1 advertisements are synthetic-only.
+- Receiver checks are not atomic; a same-CID/MID physical swap cannot be
+  distinguished, and direct USB links do not perform receiver identity reads.
+- No macros, firmware flashing, receiver pairing, import/export or factory
+  reset. Pip installation is unsupported. Full Flatpak build/install, real
+  tray-host scaling and final screenshot version refresh remain release
+  validation items.
+
+### Proposed 0.11.0 roadmap
+
+No large feature was implemented in this assignment. The next cycle should
+start after the 0.10.0 release gates are closed.
+
+| Priority | Candidate | User benefit and evidence | Risk and first investigation |
+| --- | --- | --- | --- |
+| 1 | Expand read-only HUB feature discovery | Reverse scrolling, turn-around, frame sync, far distance, wheel-guard reads, sensor-center/offset and dynamic sensitivity have identified vendor paths and affect many identities. | Low write risk. First capture and replay real B1/V2 advertisements and the relevant Compx rows; expose only verified read decoders behind the opt-in probe. |
+| 2 | Configuration backup and restore | Users can preserve app preferences and per-device settings across installs. No new hardware writes. | Low safety risk. Define a versioned, validated schema; exclude onboard mouse contents unless separate audited codecs exist. Add import/export tests and clear failure messages. |
+| 3 | Per-device preference and receiver management | Remember settings when more than one receiver or cable is present and make selection less ambiguous. | Moderate complexity. Persist identity-scoped preferences, display the active receiver consistently, and test reconnect/swap behavior without widening receiver identity assumptions. |
+| 4 | Verified-profile expansion | More local profiles and physical verification directly improve the supported ratio and confidence. | Needs owner devices/captures. Start with Bitmouse V2/B1 and the remaining documented SE variants; never promote on a HUB name alone. |
+| 5 | Setters for wheel guard, reverse scrolling and dynamic sensitivity | High user value if the decoders and firmware gates can be established. | Higher risk. Do not implement until captures, unit/endianness, readback and owner tests are available; keep read-only discovery first. |
+| 6 | Receiver configuration/pairing and battery history | Useful for some users, but vendor evidence and safety are weaker; battery reads are already verified. | High risk or low incremental value. Keep pairing out of ATK Control until a later reviewed cycle; consider battery reporting improvements only after user demand. |
+
+The first investigations for Codex after 0.10.0 should be: capture a real
+Bitmouse B1/V2 feature advertisement and reverse-scrolling response, capture
+the Compx sensor-center/dynamic-sensitivity and wheel-guard rows against the
+HUB implementation, and draft the versioned backup/restore schema. These
+produce the most evidence for the least write risk.
+
+### Prioritized release blockers
+
+- **P0 — must fix before release:** None found. No new wrong-target write or
+  settings-loss path remains.
+- **P1 — strongly recommended before release:** Run the Flatpak validation
+  workflow on the integrated branch and fix any build/launch failures before
+  tagging. Obtain owner acceptance (or an explicit documented exception) for
+  the `2,67`/`2,22` linked-axis change. Complete the release-version,
+  CHANGELOG and AppStream steps and the corresponding review/tag process.
+- **P2 — suitable for 0.10.1:** Add a PKGBUILD/AUR build check to routine CI;
+  clarify or remove the unsupported pip metadata; refresh release screenshots
+  to the final version; exercise the AUR publication job before relying on
+  it.
+- **P3 — suitable for 0.11.0 or later:** the read-only discovery expansion,
+  backup/restore, multi-device preference work and verified-profile expansion.
+- **Hardware evidence required:** Bitmouse V2/new safety paths, power-cycle
+  persistence, B1 captures, the `1,62` bottom-button/lighting retest, the
+  `2,8` firmware policy decision, unmapped lift-off level mapping and real
+  KDE/GNOME tray-host scaling.
+- **Accepted limitations:** macros, firmware flashing, receiver pairing,
+  import/export and factory reset; non-atomic receiver identity checks;
+  direct-USB receiver reads; pip remains unsupported.
+
+### Recommended next steps for Codex
+
+1. Review the branch diff, especially `2ba3804` and `45a463a`, and accept or
+   reject the two release-tooling hardening changes.
+2. Integrate the branch, then trigger the Flatpak validation workflow
+   (manual dispatch or the `flatpak` pull-request label). Record the actual
+   build and fix any GNOME 50/runtime failures before release.
+3. Obtain the owner decision on the verified `2,67`/`2,22` linked-axis
+   behavior and on the `1,62`/`2,8` model evidence. Do not silently revert a
+   conservative HUB restriction.
+4. After authorization, add the 0.10.0 CHANGELOG and first AppStream entry,
+   run `bump-version.sh`, the complete checks, the release dry run, the
+   Flatpak build and the tag. Verify the GitHub assets, SHA256SUMS and AUR
+   publication.
+5. Keep physical V2/B1/power-cycle and real tray-host checks as explicit
+   release notes or follow-up work; no further general code audit is needed
+   before the release decision.
+
+### Final answer to the release question
+
+If 0.10.0 were to be released tomorrow, no known P0 code defect would prevent
+it. What would prevent a *responsible* release is the unfinished release
+process and one high-priority packaging validation: the version, CHANGELOG
+and AppStream release entry are still deliberately at 0.9.22, and the Flatpak
+bundle has not yet been built and smoke-tested. The owner must also accept or
+document the verified `2,67`/`2,22` split-axis restriction. Physical Bitmouse
+V2/power-cycle, B1, `1,62`/`2,8` and real tray-host evidence do not require
+blocking the release when the supported/experimental/read-only distinction
+and limitations are stated honestly.
+
+### Validation log
+
+- `python3 -m unittest discover -s tests`: **471 tests pass**; simulated
+  release version 0.10.0 also passed the same suite.
+- Ruff and mypy (20 source files) pass.
+- Documentation link check, generated device-list check and version-source
+  check pass; version remains `0.9.22`.
+- AppStream validation, desktop-entry validation, shell syntax checks and
+  workflow YAML parsing pass.
+- GTK smoke passes on X11, Wayland and Broadway. The Xvfb wrapper was not
+  installed; the equivalent existing display backends were used.
+- End-to-end staged system tarball install/uninstall with `get.sh` and a fake
+  `sudo` passed, including state-file handling.
+- Release dry run passed for version bump, release notes, source archive,
+  AppImage, local Arch package, stable AUR PKGBUILD rendering and SHA256SUMS.
+- Flatpak build/launch, AUR publication and real desktop tray-host validation
+  were not executed; they are explicitly listed as remaining gates.
 
 ## Independent integration check
 
