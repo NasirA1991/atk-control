@@ -1,6 +1,12 @@
 # Screenshots
 
-These 0.10 development previews use the GTK client with demo data. The preview footer is labelled `0.10.0-dev` for these captures only. The tray chooser shows one 32 px preview per style at a 76% sample; the renderer tests cover the other battery states. The feature readback example uses synthetic F1 V3 Ultimate+ values to show the experimental rows.
+These 0.10 screenshots use the GTK client with demo data and show the real
+0.10.0 version in the footer. The tray chooser shows one 32 px preview per
+style at a 76% sample; the renderer tests cover the other battery states. The
+feature readback example uses synthetic F1 V3 Ultimate+ values to show the
+experimental rows. The gallery can be refreshed with
+`python3 scripts/generate_screenshots.py` from a checkout at the release
+version.
 
 | Overview | Experimental readings |
 | --- | --- |

@@ -63,7 +63,7 @@ Want to explore without touching your mouse? Run `atk-control --demo` from a nat
 
 ## Screenshots
 
-These [0.10 development previews](docs/SCREENSHOTS.md) use demo data. Your mouse and firmware determine which controls appear.
+These [0.10 screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse and firmware determine which controls appear.
 
 | DPI · Set each stage | Performance · Choose a polling rate |
 | :---: | :---: |
