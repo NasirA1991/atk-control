@@ -4,6 +4,11 @@
 
 If your model is missing, a [device report](DEVICE_REPORTS.md) is enough. You do not need to write any settings to request support.
 
+Game Profiles has a separate [manual test plan](GAME_PROFILES_TESTING.md) for
+local names and links, Flatpak/native differences, controlled profile sessions,
+GameMode source loss and recovery. Profile switching tests require the owner's
+explicit approval.
+
 ## 1. Read-only verification
 
 Wake the mouse. Quit the app from the tray and stop any running `atkctl watch`. Test one connection at a time. From the repository root, run:

@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -42,6 +43,13 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
 from atk_control import capabilities, config, devices  # noqa: E402
+from atk_control.game_profiles import (  # noqa: E402
+    GameProfileService,
+    GameProfileStore,
+    effective_target_slot,
+    profile_name,
+)
+from atk_control.game_session import AutoRule, GameSessionManager  # noqa: E402
 from atk_control.state import MouseState  # noqa: E402
 from atk_control.tray_icons import render_tray_icon  # noqa: E402
 from atk_control.ui import MainWindow  # noqa: E402
@@ -54,11 +62,15 @@ SHOTS = (
     ("dpi.png", "dpi", 1080, 880, "demo"),
     ("lighting.png", "lighting", 1080, 880, "demo"),
     ("device.png", "device", 1080, 880, "demo"),
+    ("game-profiles.png", "game_profiles", 1080, 1120, "game-profiles"),
+    ("game-active.png", "game_profiles", 1080, 1120, "game-active"),
     ("preferences.png", "preferences", 1080, 960, "demo"),
     ("no-mouse.png", "overview", 1080, 880, "no-mouse"),
     ("feature-readback.png", "device", 1080, 880, "feature-readback"),
     ("tray-chooser.png", "preferences", 1080, 960, "tray-chooser"),
 )
+
+_profile_data_ready = False
 
 
 def _feature_state():
@@ -85,6 +97,49 @@ def _feature_state():
     capabilities.identify(state, model)
     caps = capabilities.resolve(state, model, receiver)
     return state, caps
+
+
+def _profile_service(worker: DemoWorker):
+    """Seed the screenshot profile store once with local names and games."""
+    global _profile_data_ready
+    service = GameProfileService(GameProfileStore.load())
+    service.observe(
+        worker.state, worker.device_info, generation=worker.generation
+    )
+    if service.active_id is not None and not _profile_data_ready:
+        service.save_names(("Everyday", "Competitive", "Adventure", "Creative"))
+        first = service.add_manual_game("Amber Summit", context_path="/tmp/amber")
+        second = service.add_manual_game("Deep Blue", context_path="/tmp/blue")
+        if first and second:
+            service.set_target_slot(1)
+            service.set_game_links(1, [first, second])
+        service.capture_snapshot(
+            replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=1000),
+            now=time.time() - 180,
+        )
+        _profile_data_ready = True
+    return service
+
+
+def _game_manager(service, worker: DemoWorker, window: MainWindow):
+    def rule():
+        if service.active_id is None:
+            return None
+        current = window._state.profile if window._state is not None else worker.state.profile
+        automation = service.store.automation(service.active_id)
+        return AutoRule(
+            enrollment_id=service.active_id,
+            enabled=bool(automation.get("enabled", False)),
+            target=effective_target_slot(automation.get("target"), current),
+            source=str(automation.get("source", "gamemode")),
+        )
+
+    return GameSessionManager(
+        worker=worker,
+        rule_provider=rule,
+        on_change=window.on_game_session_changed,
+        slot_label=lambda slot: profile_name(service.names, slot),
+    )
 
 
 def _capture_window(window: Gtk.Window, output: Path, expected: tuple[int, int]) -> None:
@@ -168,15 +223,48 @@ def main(argv: list[str] | None = None) -> int:
             return
         name, page, width, height, mode = pending.pop(0)
         worker = DemoWorker(lambda *_: None, lambda *_: None)
-        window = MainWindow(worker, initial_page=page)
+        service = (
+            _profile_service(worker)
+            if mode in ("demo", "tray-chooser", "game-profiles", "game-active")
+            else None
+        )
+        window = MainWindow(worker, initial_page=page, profile_service=service)
         window.set_default_size(width, height)
         window.set_size_request(width, height)
         window.set_resizable(False)
         app.add_window(window)
         window.present()
+        manager = None
         if mode in ("demo", "tray-chooser"):
             window.on_link(True, None)
             window.on_state(worker._demo_state(), set(), worker.capabilities)
+            if service is not None:
+                window.on_profiles_changed()
+        elif mode in ("game-profiles", "game-active"):
+            window.on_link(True, None)
+            window.on_state(worker._demo_state(), set(), worker.capabilities)
+            window.on_profiles_changed()
+            manager = _game_manager(service, worker, window)
+            window.game_session = manager
+            manager.on_link(True)
+            manager.on_state(worker._demo_state())
+            manager.refresh_rule()
+            window.on_game_session_changed(manager.view)
+            if mode == "game-active":
+                def start_session() -> bool:
+                    if not manager.manual_start():
+                        print(
+                            f"error: could not start screenshot session: {manager.view.message}",
+                            file=sys.stderr,
+                        )
+                    return False
+
+                def update_session_state() -> bool:
+                    window.on_state(worker.state, set(), worker.capabilities)
+                    return False
+
+                GLib.timeout_add(250, start_session)
+                GLib.timeout_add(550, update_session_state)
         elif mode == "no-mouse":
             window.on_link(False, "Waiting for an ATK/VXE mouse…")
         elif mode == "feature-readback":
@@ -192,7 +280,14 @@ def main(argv: list[str] | None = None) -> int:
                 return False
 
             GLib.timeout_add(700, open_chooser)
-        delay = 1600 if mode == "tray-chooser" else 650
+        if mode == "tray-chooser":
+            delay = 1600
+        elif mode == "game-active":
+            delay = 1150
+        elif mode == "game-profiles":
+            delay = 750
+        else:
+            delay = 650
 
         def capture() -> bool:
             try:
@@ -202,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
                 failure.append(f"{name}: {exc}")
                 print(f"error: {failure[-1]}", file=sys.stderr)
             finally:
+                if manager is not None:
+                    manager.close()
                 window.destroy()
             GLib.idle_add(next_shot, app)
             return False

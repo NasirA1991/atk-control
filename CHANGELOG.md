@@ -1,6 +1,22 @@
 # Changelog
 
 <!-- The 0.10.0 publication date is provisional until the release is authorized. -->
+## Unreleased
+
+### Game Profiles (Beta)
+
+- Added a dedicated Game Profiles page with local profile names, a game
+  library, game links, last-observed settings previews and guarded manual
+  sessions.
+- Added opt-in automatic switching on the shared GameMode portal. It is off by
+  default, never claims title detection and prefers review over restore when
+  the source is lost.
+- Added a private recovery record for an interrupted or failed session. A
+  recorded baseline is reviewed explicitly on the next launch and is never
+  replayed automatically.
+- Kept Flatpak permissions unchanged. Host library discovery is disabled in
+  the sandbox; manual game entries remain available.
+
 ## 0.10.0 — 2026-12-20
 
 ATK Control 0.10.0 expands hardware recognition and makes the limits of that

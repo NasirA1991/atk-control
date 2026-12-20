@@ -1,12 +1,13 @@
 # Screenshots
 
-These 0.10 screenshots use the GTK client with demo data and show the real
-0.10.0 version in the footer. The tray chooser shows one 32 px preview per
+These development screenshots use the GTK client with demo data and show the
+checked-out version in the footer. The tray chooser shows one 32 px preview per
 style at a 76% sample; the renderer tests cover the other battery states. The
 feature readback example uses synthetic F1 V3 Ultimate+ values to show the
-experimental rows. The gallery can be refreshed with
-`python3 scripts/generate_screenshots.py` from a checkout at the release
-version.
+experimental rows. The main gallery can be refreshed with
+`python3 scripts/generate_screenshots.py`; the Game Profiles dialogs with
+`python3 scripts/generate_game_profile_dialogs.py`. Both use an isolated
+configuration and DemoWorker.
 
 | Overview | Experimental readings |
 | --- | --- |
@@ -21,6 +22,22 @@ version.
 | <img src="screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="screenshots/tray-styles.png" width="430" alt="Fifteen tray styles including hex, bars, percentage, signature and capsule gauges"> |
 
 <sub>Demo data; labels and controls vary by model and firmware. The tray item stays available while waiting for a mouse.</sub>
+
+## Game Profiles (Beta)
+
+The local profile names, game library, linked target and opt-in GameMode
+session controls use demo data. No physical mouse is opened by the screenshot
+generators.
+
+| Game Profiles | Manual session active |
+| --- | --- |
+| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with local names, linked games and the opt-in GameMode switch"> | <img src="screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> |
+| **Game library** | **Profile settings preview** |
+| <img src="screenshots/game-library.png" width="430" alt="Game library dialog with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and the unverified scope notice"> |
+| **Manual game entry** | **Previous session review** |
+| <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, shortcut and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
+| **Recovery confirmation** | |
+| <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> | |
 
 **Tray chooser**
 

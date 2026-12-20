@@ -22,6 +22,10 @@ The [Flatpak manifest](packaging/flatpak/io.github.atkcontrol.AtkControl.yml) re
 
 The application has no account, telemetry client or automatic report upload. Desktop preferences normally live under `~/.config/atk-control/` or the equivalent XDG configuration directory. Onboard settings remain on the mouse. The support and web driver actions open external pages in the browser.
 
+Game Profiles adds local profile names, game entries, links, automation settings and last-observed snapshots in the same configuration directory. Identity matches are stored as keyed digests, not the raw RF identifier or `HID_UNIQ`. Imported game icons are copied into `game-icons/`; the original file is untouched. Local game entries can contain absolute shortcut/ROM paths and launcher IDs, so treat the configuration file as private data. An unresolved session has a separate private recovery record. None of these files is uploaded. Native library discovery reads selected local launcher metadata only; it does not read browser credentials, Steam login databases or credential stores. Flatpak library discovery is disabled and uses manual entries.
+
+Automatic GameMode switching reads the shared portal property on the session bus. It does not add a Flatpak permission, launch the portal, call the portal's `Set` method or send state to the mouse beyond the guarded profile switch you requested. Recovery is never replayed automatically at launch.
+
 Review [report contents](docs/DEVICE_REPORTS.md#2-what-is-in-it) before sharing. Choose a new filename in a private directory for each saved report. Discovery reports include HID descriptors.
 
 ## Downloads

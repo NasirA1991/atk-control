@@ -64,6 +64,11 @@ atkctl watch --interval 5 --count 10 --json
 `feature_reasons` explains restrictions. `vendor_flags` lists explicit HUB metadata.
 Catalog-only devices return `null` for unverified DPI and polling ranges.
 
+When a local Game Profiles enrollment matches the connected mouse,
+`atkctl status` and the `atkctl profile` result show the saved name beside the
+profile number (for example `2 · Competitive`). Names are local display
+labels; the JSON output is unchanged and the name is never sent to the mouse.
+
 The experimental fields `wheel_guard_ms`, `fast_trigger` (left and right) and `dpi_toggle_enabled` are
 `null` when unavailable. Zero and `false` mean off. See [eligible models](HARDWARE.md#experimental-readings).
 

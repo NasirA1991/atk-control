@@ -56,6 +56,7 @@ The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants c
 | **Buttons** | Standard clicks, back and forward, DPI actions and disabled buttons. Some mice have a sixth button underneath. |
 | **Lighting** | Turn the DPI indicator off or choose steady or breathing effects. |
 | **Device** | Select the active cable or receiver, inspect firmware, switch among up to four profiles or save a support report. |
+| **Game Profiles** | Name the four profiles locally, add or scan games, link games to the selected target and preview last-observed settings. Optional manual and GameMode sessions use the writable profile control. See [Game Profiles](GAME_PROFILES.md). |
 | **Preferences** | Choose a tray style, colour or monochrome appearance, startup behaviour, refresh intervals and low-battery alerts. |
 
 The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz, a 4K at 4,000 Hz and an 8K at 8,000 Hz. The mouse may impose a lower limit. Use [`atkctl caps`](CLI.md#read-only-commands) to check this connection.
@@ -74,5 +75,8 @@ For locally profiled Bitmouse devices, `atkctl caps --probe` can query advertise
 - A lift-off reading such as **level 6 (unmapped)** has no confirmed distance. The app locks this setting to preserve the original value.
 - Changing a custom button assignment or restoring defaults can erase a shortcut or macro. ATK Control cannot recreate it.
 - Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control also lacks configuration import/export, receiver pairing and factory reset.
+- Game Profiles names and links never enter the mouse. The page cannot prove per-field profile storage across banks and labels those previews **SCOPE UNVERIFIED**.
+- Automatic GameMode switching is opt-in and uses the shared GameMode latch. GameMode has no game title, so ATK Control does not implement title-specific switching or use PPD/Steam logs. A source loss moves the session to review rather than restoring from stale evidence.
+- A Flatpak cannot scan host launcher files or host icon directories; add games manually or use a native install.
 
 [Model evidence and USB IDs](PROTOCOL.md#hardware-evidence) · [How support levels are assigned](TESTING.md#promotion-criteria) · [Back to all guides](README.md)

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Set up your ATK or VXE mouse on Linux.</strong><br>
-  Adjust DPI, remap buttons and switch onboard profiles. Check your battery from the system tray.
+  Adjust DPI, remap buttons and switch onboard profiles. Link games to local profiles. Check your battery from the system tray.
 </p>
 
 <p align="center">
@@ -42,6 +42,11 @@ Type part of your mouse name, such as `R1` or `A9`, in the filter above the devi
 
 Other variants may be **experimental** (changes enabled with limited testing) or **read-only** (inspection only). If your mouse shares a name with several entries, [check its exact variant](docs/HARDWARE.md#identify-your-variant).
 
+Game Profiles names, game links, local library and last-observed previews work
+for any locally enrolled mouse. Profile switching uses the same writable
+profile control as the **Device** page; read-only and telemetry-only models
+cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES.md#identity-and-compatibility).
+
 ## Install
 
 | If you use… | Start here |
@@ -58,12 +63,37 @@ Other variants may be **experimental** (changes enabled with limited testing) or
 1. **Connect** the USB cable or receiver, wake the mouse and open **ATK Control**. If prompted, [fix device permissions](docs/INSTALLATION.md#hid-permissions) and reconnect once.
 2. **Check the active mouse and profile** on **Device**. With several receivers connected, the app can switch mice if one disconnects.
 3. **Choose a control** on **DPI**, **Buttons** or **Performance**. Edits apply directly to the mouse. Wait for the app to finish before unplugging it.
+4. **Optional: organize profiles.** Open **Game Profiles** to give the four
+   profiles local names, add a local game library, link games and preview the
+   last observed settings. Use **Start gaming session** for a manual switch, or
+   opt in to automatic switching on a shared GameMode signal.
 
 Want to explore without touching your mouse? Run `atk-control --demo` from a native installation.
 
+## Game Profiles (Beta)
+
+**Names and games are local; the mouse keeps its own settings.** Give the four
+onboard profiles names on **Device**, add games manually or scan the local
+library on a native install, link them to a target profile and review each
+profile's last observed settings.
+
+<img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games and an opt-in GameMode switch">
+
+Game Profiles can start a manual session and return to the starting profile
+with **End and restore**. Automatic switching is **off by default** and opt-in
+per enrolled mouse. It uses the shared GameMode signal; it cannot identify the
+running game, and any GameMode-enabled app can set that signal. ATK Control
+ignores a GameMode signal that is already active at startup, waits for a
+stable inactive baseline, and moves interrupted sessions to review instead of
+guessing.
+
+Profile names never go to the mouse and are not synced. The full behavior,
+compatibility matrix, Flatpak limits, privacy notes and recovery rules are in
+[Game Profiles](docs/GAME_PROFILES.md).
+
 ## Screenshots
 
-These [0.10 screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse and firmware determine which controls appear.
+These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse and firmware determine which controls appear.
 
 | DPI · Set each stage | Performance · Choose a polling rate |
 | :---: | :---: |
@@ -74,6 +104,10 @@ These [0.10 screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse and firm
 | ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Preferences with tray selector, monochrome appearance, startup options and battery notifications](docs/screenshots/preferences.png) |
 | **Connection help · Find a missing mouse** | **Tray · Choose how to show battery life** |
 | ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, percentage, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
+| **Game Profiles · Link local games** | **Preview last observed settings** |
+| <img src="docs/screenshots/game-library.png" width="430" alt="Game library for a profile with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with the scope-unverified notice and last-seen settings"> |
+| **Manual gaming session** | **Previous session recovery** |
+| <img src="docs/screenshots/game-active.png" width="430" alt="Manual GameMode session active with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
 
 ## Common questions
 
@@ -81,11 +115,20 @@ These [0.10 screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse and firm
 
 **Where did the window go?** Closing it may leave the app in the tray. Reopen it there or choose **Quit** before using the [command line](docs/CLI.md).
 
+**Does ATK Control know which game is running?** No. Automatic switching uses
+the shared GameMode signal, which has no game title. It is opt-in, uses one
+selected profile, and never claims title-specific automation. See
+[Game Profiles](docs/GAME_PROFILES.md#automatic-gamemode-switching-opt-in-default-off).
+
+**Are profile names saved on the mouse?** No. Names, game links and previews
+stay in the local config. The mouse keeps its own profile settings. The four
+onboard profiles are still switched by number.
+
 **Can I record macros or update firmware?** Use [ATK HUB](https://hub.atk.pro/) for those tasks. See [what ATK Control can change](docs/HARDWARE.md#features).
 
 ## Documentation
 
-[User guides](docs/README.md) · [CLI and scripting](docs/CLI.md) · [Security and permissions](SECURITY.md) · [Release history](CHANGELOG.md)
+[User guides](docs/README.md) · [Game Profiles](docs/GAME_PROFILES.md) · [CLI and scripting](docs/CLI.md) · [Security and permissions](SECURITY.md) · [Release history](CHANGELOG.md)
 
 [Contribute](CONTRIBUTING.md) · [Test a mouse](docs/TESTING.md) · [How feature access works](docs/CAPABILITIES.md) · [Protocol and hardware evidence](docs/PROTOCOL.md) · [Discussions](https://github.com/NasirA1991/atk-control/discussions)
 
