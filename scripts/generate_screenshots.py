@@ -63,8 +63,8 @@ SHOTS = (
     ("dpi.png", "dpi", 1080, 880, "demo"),
     ("lighting.png", "lighting", 1080, 880, "demo"),
     ("device.png", "device", 1080, 880, "demo"),
-    ("game-profiles.png", "game_profiles", 1080, 1120, "game-profiles"),
-    ("game-active.png", "game_profiles", 1080, 1120, "game-active"),
+    ("game-profiles.png", "game_profiles", 1080, 880, "game-profiles"),
+    ("game-active.png", "game_profiles", 1080, 880, "game-active"),
     ("preferences.png", "preferences", 1080, 960, "demo"),
     ("no-mouse.png", "overview", 1080, 880, "no-mouse"),
     ("feature-readback.png", "device", 1080, 880, "feature-readback"),
@@ -108,14 +108,14 @@ def _profile_service(worker: DemoWorker):
         worker.state, worker.device_info, generation=worker.generation
     )
     if service.active_id is not None and not _profile_data_ready:
-        service.save_names(("Everyday", "Competitive", "Adventure", "Creative"))
+        service.save_names(("Competitive", "Everyday", "Adventure", "Creative"))
         first = service.add_manual_game("Amber Summit", context_path="/tmp/amber")
         second = service.add_manual_game("Deep Blue", context_path="/tmp/blue")
         if first and second:
             service.set_target_slot(1)
             service.set_game_links(1, [first, second])
         service.capture_snapshot(
-            replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=1000),
+            replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=4000),
             now=time.time() - 180,
         )
         _profile_data_ready = True
@@ -226,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         worker = DemoWorker(lambda *_: None, lambda *_: None)
         service = (
             _profile_service(worker)
-            if mode in ("demo", "tray-chooser", "game-profiles", "game-active")
+            if mode in ("demo", "tray-chooser", "game-profiles", "game-active", "range")
             else None
         )
         window = MainWindow(worker, initial_page=page, profile_service=service)
@@ -236,14 +236,17 @@ def main(argv: list[str] | None = None) -> int:
         app.add_window(window)
         window.present()
         manager = None
+        if mode in ("game-profiles", "game-active"):
+            worker._state.polling_rate = 1000
+            service.capture_snapshot(worker.state)
         if mode in ("demo", "tray-chooser"):
             window.on_link(True, None)
-            window.on_state(worker._demo_state(), set(), worker.capabilities)
+            window.on_state(worker.state, set(), worker.capabilities)
             if service is not None:
                 window.on_profiles_changed()
         elif mode in ("game-profiles", "game-active"):
             window.on_link(True, None)
-            window.on_state(worker._demo_state(), set(), worker.capabilities)
+            window.on_state(worker.state, set(), worker.capabilities)
             window.on_profiles_changed()
             manager = _game_manager(service, worker, window)
             window.game_session = manager

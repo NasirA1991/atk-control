@@ -75,7 +75,6 @@ class GameProfilesPage:
         self._build_controls()
         self._build_recovery_card()
         self._build_session_card()
-        self._build_footer()
 
     def _hero_cell(self, icon_name: str, caption: str):
         cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -117,11 +116,6 @@ class GameProfilesPage:
         self.target_dropdown.set_hexpand(True)
         self.target_dropdown.connect("notify::selected", self._target_changed)
         self.window._setting_row("Use profile", "", self.target_dropdown, body)
-        note = self.window._label(
-            "The selected profile is used for linked games and gaming sessions.",
-            "row-sub", wrap=True,
-        )
-        body.append(note)
         body.append(Gtk.Separator())
 
         linked = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -129,6 +123,7 @@ class GameProfilesPage:
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_hexpand(True)
         self.linked_title = self.window._label("Linked games", "row-title")
+        self.linked_title.set_tooltip_text("Links organize games. They don’t detect launches.")
         self.linked_subtitle = self.window._label("", "row-sub", wrap=True)
         text.append(self.linked_title)
         text.append(self.linked_subtitle)
@@ -213,26 +208,10 @@ class GameProfilesPage:
         self.auto_switch.connect("notify::active", self._auto_switch_changed)
         self.window._setting_row(
             "Switch automatically with GameMode",
-            "Opt-in and off by default. Uses the selected profile for a session.",
+            "Any app using GameMode can trigger this profile, even if it isn’t linked.",
             self.auto_switch,
             body,
         )
-        warning = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        warning.add_css_class("notice")
-        warning_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
-        warning_icon.set_valign(Gtk.Align.START)
-        warning.append(warning_icon)
-        warning_label = self.window._label(
-            "Shared signal, not title detection. GameMode cannot identify the "
-            "running game, and any GameMode-enabled app — including launchers "
-            "and non-game tools — can set it. The starting profile is restored "
-            "when the signal ends; if the signal is lost, switching pauses and "
-            "waits for review.",
-            "row-sub", wrap=True,
-        )
-        warning_label.set_hexpand(True)
-        warning.append(warning_label)
-        body.append(warning)
         self.session_status = self.window._label(
             "No gaming session active.", "row-title", wrap=True
         )
@@ -260,20 +239,6 @@ class GameProfilesPage:
         self.session_card = card
         self.root.append(card)
 
-    def _build_footer(self) -> None:
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.footer_note = self.window._label(
-            "Beta · Links, previews and sessions stay local. Profile switches "
-            "are guarded and happen only when you start a session or enable "
-            "automatic switching.",
-            "row-sub", wrap=True,
-        )
-        self.footer_note.set_hexpand(True)
-        footer.append(self.footer_note)
-        self.footer_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        footer.append(self.footer_actions)
-        self.root.append(footer)
-
     # -- helpers -----------------------------------------------------------
     def _icon_loader_if_needed(self) -> GameIconLoader:
         if self._icon_loader is None:
@@ -283,6 +248,9 @@ class GameProfilesPage:
     def _effective_target(self) -> int | None:
         if self.service is None or self.service.active_id is None:
             return None
+        view = self._session_view()
+        if self._target_locked(view) and view.target is not None:
+            return view.target
         stored = self.service.target_slot()
         state = self.window._state
         current = state.profile if state is not None else None
@@ -343,7 +311,7 @@ class GameProfilesPage:
             return "the selected profile"
 
         baseline = slot_name(getattr(view, "baseline", None))
-        target = slot_name(getattr(view, "target", None))
+        target = slot_name(view.target or view.auto_target)
         phase = getattr(view, "phase", "idle")
         source = getattr(view, "source", None)
         observer = getattr(view, "observer_state", "off")
@@ -459,8 +427,8 @@ class GameProfilesPage:
         return (
             "OFF",
             "offline",
-            "No gaming session active",
-            "Use Start for a manual session or enable automatic switching.",
+            "",
+            "Start switches profiles. End returns to your previous profile.",
         )
 
     def _refresh_session(self, view) -> None:
@@ -478,6 +446,7 @@ class GameProfilesPage:
                 "The session controller is not attached to this window."
             )
             self._set_session_pill("OFF", "offline")
+            self.session_status.set_visible(True)
             self.session_status.set_text("Gaming sessions unavailable")
             self.session_detail.set_text(
                 "The session controller is not attached to this window."
@@ -492,6 +461,7 @@ class GameProfilesPage:
         pill, css, status, fallback = self._session_texts(view, names)
         self._set_session_pill(pill, css)
         self.session_status.set_text(status)
+        self.session_status.set_visible(bool(status))
         detail = getattr(view, "message", "") or fallback
         self.session_detail.set_text(detail)
         self.session_detail.set_visible(bool(detail))
@@ -501,16 +471,23 @@ class GameProfilesPage:
             self.auto_switch.set_active(bool(view.auto_enabled))
         finally:
             self._auto_updating = False
+        identity = self.service.identity
+        can_identify = identity is not None and identity.has_strong
         can_toggle = bool(
             self.service.active_id is not None
             and self.service.store.writable
             and not view.auto_locked
+            and (view.auto_enabled or (can_identify and self.window.worker.can_switch_profiles))
         )
         self.auto_switch.set_sensitive(can_toggle)
         if view.auto_locked:
             toggle_tip = "End the active gaming session before changing automatic switching."
         elif self.service.active_id is None:
             toggle_tip = "Confirm or save this mouse before enabling automatic switching."
+        elif not can_identify:
+            toggle_tip = "Automatic switching needs a unique mouse identity. Use Start instead."
+        elif not self.window.worker.can_switch_profiles:
+            toggle_tip = "Profile switching is unavailable on this mouse."
         elif not self.service.store.writable:
             toggle_tip = "The local game-profile store is read-only."
         else:
@@ -827,12 +804,21 @@ class GameProfilesPage:
     ) -> None:
         connected = bool(self.window._connected and state is not None)
         current = state.profile if connected and state.profile else None
+        view = self._session_view()
+        returning = self._target_locked(view) and view.baseline is not None
+        self.current_caption.set_text("Return to" if returning else "Current")
+        self.target_caption.set_text("In game" if returning else "Gaming profile")
+        if returning:
+            current = view.baseline
         current_label = profile_name(names, current) if current else "—"
         self.current_name.set_text(current_label)
         self.current_name.set_tooltip_text(
             profile_choice_label(names, current) if current else ""
         )
-        if current and not state.telemetry_only:
+        if returning:
+            snapshot = self.service.snapshot(current)
+            self.current_summary.set_text(summary_line(snapshot["values"]) if snapshot else "")
+        elif current and not state.telemetry_only:
             self.current_summary.set_text(summary_line(values_from_state(state)))
         else:
             self.current_summary.set_text("—")
@@ -841,7 +827,7 @@ class GameProfilesPage:
             target_name = profile_name(names, target)
             self.target_name.set_text(target_name)
             self.target_name.set_tooltip_text(profile_choice_label(names, target))
-            live = bool(connected and current == target and not state.telemetry_only)
+            live = bool(connected and state.profile == target and not state.telemetry_only)
             if live:
                 target_summary = summary_line(values_from_state(state))
             else:

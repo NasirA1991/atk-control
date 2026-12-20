@@ -76,7 +76,7 @@ def _dialog(title: str) -> Gtk.Window | None:
 def _seed(worker: DemoWorker, service: GameProfileService) -> None:
     service.observe(worker.state, worker.device_info, generation=worker.generation)
     assert service.active_id is not None
-    assert service.save_names(("Everyday", "Competitive", "Adventure", "Creative"))
+    assert service.save_names(("Competitive", "Everyday", "Adventure", "Creative"))
     assert service.merge_scan([
         GameCandidate(
             id="steam:demo:101", title="Amber Summit", source="Steam",
@@ -100,7 +100,7 @@ def _seed(worker: DemoWorker, service: GameProfileService) -> None:
     assert service.set_target_slot(1)
     assert service.set_game_links(1, ["steam:demo:101", "desktop:demo:blue"])
     assert service.capture_snapshot(
-        replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=1000),
+        replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=4000),
         now=time.time() - 180,
     )
 
@@ -193,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         step(capture_library, 500)
 
     def capture_library() -> None:
-        dialog = _dialog("Games for Everyday")
+        dialog = _dialog("Games for Competitive")
         if dialog is None:
             raise RuntimeError("Games dialog did not appear")
         holder["library_window"] = dialog
@@ -228,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         step(capture_preview, 500)
 
     def capture_preview() -> None:
-        dialog = _dialog("Everyday")
+        dialog = _dialog("Competitive")
         if dialog is None:
             raise RuntimeError("Profile preview did not appear")
         holder["preview_window"] = dialog

@@ -27,8 +27,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from atk_control import config  # noqa: E402
-from atk_control import session_recovery  # noqa: E402
+from atk_control import config, session_recovery  # noqa: E402
 from atk_control.game_profiles import (  # noqa: E402
     GameProfileService,
     GameProfileStore,
@@ -331,6 +330,11 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert not page.start_button.get_visible()
         assert not page.target_dropdown.get_sensitive()
         assert page.session_pill.get_text() == "ACTIVE"
+        assert page.current_caption.get_text() == "Return to"
+        assert page.current_name.get_text() == "Competitive"
+        assert page.target_name.get_text() == "Everyday"
+        with patch.object(service, "target_slot", return_value=None):
+            assert page._effective_target() == manager.view.target
 
         assert manager.end_session()
         window.on_state(worker.state, set(), caps=worker.capabilities)
