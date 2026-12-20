@@ -312,3 +312,30 @@ Only the polling field was written. This test did not switch profiles, run the
 CLI auto-save sequence, power-cycle the device or measure actual USB report
 intervals. Persistence across power loss and V2 hardware behavior remain
 untested.
+
+## Physical edit and profile validation on the MAD R+
+
+With owner permission, I followed up on the same receiver and firmware at
+`c97db2c`. I tested one setting at a time on profile 1, checked each change
+with a full read and restored the original value before continuing.
+
+| Setting | Test value | Setter time | Restored value | Restore time |
+| --- | --- | ---: | --- | ---: |
+| DPI, stage 1 of 1 | 1,700 × 1,700 | 121.85 ms | 1,600 × 1,600 | 122.86 ms |
+| Debounce | 2 ms | 167.82 ms | 0 ms | 167.91 ms |
+| Motion Sync | On | 167.81 ms | Off | 167.92 ms |
+
+Each time is one controller call including its internal checks. Separate full
+reads and saves are excluded. The intermediate snapshots changed only the
+expected setting fields, excluding battery telemetry.
+
+The Compx save operation switched from profile 1 to 2 and back, verifying both
+banks. Motion Sync remained on after the first save (669.77 ms). I restored it
+to off, repeated the save (673.89 ms) and confirmed it remained off. No edits
+were made on profile 2. Only Motion Sync was tested at its temporary value
+across a profile cycle.
+
+I closed the connection, waited one second and reopened it. All reported
+fields matched the initial snapshot, including profile 1 and 1,000 Hz.
+This checks profile cycling and reconnecting the software. Persistence
+after a power cycle, physical V2 behavior and other models remain untested.
