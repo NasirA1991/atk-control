@@ -9,6 +9,9 @@ gate is listed first.
 
 - [Pre-release engineering review](pre-release-0.10.0.md) — consolidated
   findings, implemented fixes, measurements, feature parity and release plan.
+- [Owner acceptance checklist](owner-acceptance-0.10.0-rc1.md) — the short
+  read-only and optional write checks for the locally testable 0.10.0
+  candidate.
 - [0.10 release-readiness review](release-readiness-0.10.md) — receiver, HID
   traffic, tray UI and release blockers.
 - [Confirmed-edits review](confirmed-edits-review-0.10.md) — post-write

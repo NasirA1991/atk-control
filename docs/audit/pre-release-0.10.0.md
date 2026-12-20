@@ -1,5 +1,62 @@
 # ATK Control 0.10.0 pre-release engineering report
 
+> **Versioned release candidate:** `release/0.10.0-rc1` is the local,
+> owner-testable 0.10.0 candidate. See [Release candidate
+> 0.10.0-rc1](#release-candidate-0100-rc1) and the [owner acceptance
+> checklist](owner-acceptance-0.10.0-rc1.md). The sections below record the
+> earlier review stages.
+
+## Release candidate 0.10.0-rc1
+
+This candidate starts from `integration/0.10.0-rc-prep` at `f20ea8b` and adds
+the issue #29 save-confirmation hardening, the 0.10.0 version and AppStream
+metadata, refreshed screenshots and release validation. No merge, tag, release
+or package publication was performed.
+
+### Issue #29: VXE R1 SE+ CID/MID 2,32
+
+The attached report decoded as the existing experimental `2,32` profile
+(PAW3395SE, firmware 3.15, one 1300 DPI stage, lighting and six button
+records). The contributor's later owner-sequence feedback reported broad
+success with one intermittent error while saving a sensor sampling mode change.
+The reporting version and exact error text were not included, and the final
+status' 1200 DPI differs from the report's 1300 DPI.
+
+The write path now retries one incomplete profile or sensor-mode readback
+without repeating the setting write, checks the receiver identity again before
+a retry, and reports an unconfirmed persistence separately from a rejected or
+confirmed-unsaved change. New tests use the raw issue report registers and
+cover delayed sensor readback, transient profile replies, persistent reply
+loss, and a receiver identity change during retry. `2,32` remains experimental
+until the targeted sensor-mode/power-cycle retest and clearer per-control
+evidence arrive.
+
+### Validation
+
+- 481 tests pass; Ruff, mypy, documentation links, version sources, generated
+  device list, AppStream, desktop entry, shell syntax and workflow YAML checks
+  pass.
+- GTK smoke passes on X11, Wayland and Broadway, and the installed Flatpak runs
+  the same smoke test without device access.
+- The local AppImage (executed at 0.10.0), Arch package and rendered stable AUR
+  package build successfully. The isolated GNOME 50 Flatpak builds, installs
+  and runs its CLI and packaged GTK smoke test; the host AppStream media worker
+  lacks JPEG-XL, so local AppStream compose was skipped while the source
+  metadata passed `appstreamcli validate`. The release workflow remains the
+  authoritative compose check.
+- The screenshot gallery is regenerated at 0.10.0 with the new
+  `scripts/generate_screenshots.py`; the README and screenshot documentation no
+  longer call them development previews.
+
+### Remaining acceptance gates
+
+The owner must evaluate the candidate, and the maintainer must decide whether
+to accept the documented linked-axis restriction on verified `2,67` and `2,22`.
+The targeted `2,32` retest is still open. Physical Bitmouse V2/power-cycle
+persistence, B1 captures and real desktop panel scaling remain hardware
+evidence gaps. The known no-P0 status, known limitations and compatibility
+notes are documented in the changelog and the owner acceptance checklist.
+
 ## Integration decision
 
 **Proceed with candidate evaluation. Hold publication.** This check covers
