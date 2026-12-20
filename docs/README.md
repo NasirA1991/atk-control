@@ -25,16 +25,8 @@
 | [Contributing](../CONTRIBUTING.md) | Run from source, test a change and prepare a pull request |
 | [Hardware testing](TESTING.md) | Collect evidence and verify a model without losing existing settings |
 | [Hardware capabilities](CAPABILITIES.md) | Feature access, firmware checks and catalog generation |
-| [Web driver comparison](audit/hub.md) | Feature gates, protocol findings and offline tools |
-| [Identity inventory](audit/catalog.md) | Look up HUB models by protocol, CID/MID or USB ID |
-| [Technical review](audit/technical-review.md) | Reproductions, hardware checks and recommendations |
-| [HUB follow-up review](audit/hub-followup-review.md) | Readback verification, capability conflicts and release readiness |
-| [0.10.0 technical review](audit/technical-review-0.10.md) | Capability audit, HUB 3.2.37 evidence, defects and roadmap |
-| [Hardware-safety review](audit/hardware-safety-review-0.10.md) | Independent review of the 0.10 safety follow-up and remaining blockers |
-| [Receiver safety follow-up](audit/receiver-review-0.10.md) | Simulated pairing changes during edits, saves and live reads |
-| [Tray picker review](audit/tray-picker-review-0.10.md) | Feature review, chooser redesign, icon comparison and validation |
-| [0.10 release-readiness review](audit/release-readiness-0.10.md) | Independent receiver, HID-traffic, UI and release-gate review |
-| [Confirmed-edits review](audit/confirmed-edits-review-0.10.md) | Independent review of post-write confirmation and stale-session handling |
+| [Feature parity](FEATURE_PARITY.md) | Compare HUB features and local support before proposing a change |
+| [Engineering review archive](audit/README.md) | Technical reviews, HUB research, safety evidence and historical decisions |
 | [Protocol reference](PROTOCOL.md) | Identify transports, decode registers and review owner observations |
 | [Security](../SECURITY.md) | Understand device access and report privacy |
 | [Release checklist](RELEASING.md) | Prepare a version, publish packages and verify the result |

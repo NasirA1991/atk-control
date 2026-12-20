@@ -1,0 +1,46 @@
+# Engineering review archive
+
+This directory keeps the technical evidence and independent reviews behind ATK
+Control. Older reports describe the branch and commit they reviewed; they are
+historical evidence, not current release instructions. The latest pre-release
+gate is listed first.
+
+## 0.10.0 review series
+
+- [Pre-release engineering review](pre-release-0.10.0.md) — consolidated
+  findings, implemented fixes, measurements, feature parity and release plan.
+- [0.10 release-readiness review](release-readiness-0.10.md) — receiver, HID
+  traffic, tray UI and release blockers.
+- [Confirmed-edits review](confirmed-edits-review-0.10.md) — post-write
+  confirmation, stale-session handling and physical MAD R+ evidence.
+- [Receiver safety follow-up](receiver-review-0.10.md) — simulated pairing
+  changes during edits, saves and live reads.
+- [Hardware-safety review](hardware-safety-review-0.10.md) — independent review
+  of the 0.10 safety follow-up and remaining blockers.
+- [0.10 technical review](technical-review-0.10.md) — capability audit, HUB
+  3.2.37 evidence, defects and roadmap.
+- [Tray picker review](tray-picker-review-0.10.md) — chooser redesign, icon
+  comparison, monochrome contrast and validation.
+
+## ATK HUB research and inventory
+
+- [ATK HUB Web protocol notes](hub.md) — feature gates, protocol findings and
+  offline research tools.
+- [HUB follow-up review](hub-followup-review.md) — readback verification,
+  capability conflicts and outstanding owner questions.
+- [Identity inventory](catalog.md) — generated comparison of HUB identities
+  with the local model tables.
+- [Feature-parity matrix](../FEATURE_PARITY.md) — prioritized parity status and
+  read-only opportunities.
+
+## Earlier reviews
+
+- [0.9.22 technical review](technical-review.md)
+- [0.9.22 finding resolutions](resolution.md)
+
+## Research tools
+
+- [HUB catalog generator](hub_catalog.py)
+- [Offline audit probes](probes.py)
+
+[Back to all guides](../README.md) · [Back to the project](../../README.md)

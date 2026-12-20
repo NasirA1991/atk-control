@@ -35,6 +35,10 @@ The [safety regression tests](../tests/test_hardware_safety.py) and the [indepen
 
 The [hardware-safety follow-up review](audit/hardware-safety-review-0.10.md) records the independent reproductions, the remaining release blockers and the measured HID-query cost of these guards.
 
+The [feature-parity matrix](FEATURE_PARITY.md) classifies implemented, read-only,
+vendor-identified and evidence-gated features and lists the next safe read-only
+work.
+
 ## Read-only research
 
 The [original HUB audit](audit/hub.md) records the public sources and discovery hypotheses. On 2026-12-20 the [HUB entry point](https://hub.atk.pro/) referenced 3.2.37. Fresh downloads matched the two pinned filter digests. The generator also checks the shared UI and utility module digests. Only static declarations and controller logic were inspected. The app runs no vendor JavaScript.
