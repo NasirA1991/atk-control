@@ -57,6 +57,8 @@ class AtkApplication(Adw.Application):
     def _on_startup(self, _app) -> None:
         self._install_icon_path()
         self._add_actions()
+        if not self.demo:
+            config.migrate_autostart()
         preferences = config.load()
         live = float(preferences.get("live_refresh_seconds", 3.0))
         full = float(preferences.get("full_refresh_seconds", 30.0))
@@ -150,6 +152,7 @@ class AtkApplication(Adw.Application):
             None,
             GLib.Variant.new_boolean(config.is_autostart_enabled()),
         )
+        autostart.set_enabled(config.autostart_supported())
         autostart.connect("activate", self._on_autostart_action)
         self.add_action(autostart)
         self.set_accels_for_action("app.quit", ["<Control>q"])
@@ -394,12 +397,16 @@ class AtkApplication(Adw.Application):
         self._tray_style(value.get_string())
 
     def _on_autostart_action(self, action, _value) -> None:
+        if not config.autostart_supported():
+            return
         current = config.is_autostart_enabled()
         enabled = not current
         if config.set_autostart(enabled):
             action.set_state(GLib.Variant.new_boolean(enabled))
             if self.window is not None:
                 self.window.autostart.set_active(enabled)
+        elif self.window is not None:
+            self._toast_from_thread("Could not update autostart.")
 
     # -- app actions -------------------------------------------------------
     def _show_window(self) -> None:

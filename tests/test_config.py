@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from atk_control import config
@@ -102,6 +103,12 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(data["tray_icon_style"], "ring")
                 self.assertEqual(data["low_battery_threshold"], 15)
 
+    def test_deeply_nested_json_cannot_crash_startup(self) -> None:
+        path = config.config_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("[" * 1100 + "0" + "]" * 1100, encoding="utf-8")
+        self.assertEqual(config.load(), config.DEFAULTS)
+
     def test_atomic_save_uses_safe_permissions(self) -> None:
         self.assertTrue(config.save({"tray_icon_style": "hex", "live_refresh_seconds": 4}))
         mode = config.config_path().stat().st_mode & 0o777
@@ -121,6 +128,61 @@ class ConfigTests(unittest.TestCase):
     def test_autostart_normal_file_is_enabled(self) -> None:
         self.write_autostart(config.AUTOSTART_CONTENT)
         self.assertTrue(config.is_autostart_enabled())
+
+    def test_autostart_uses_the_running_launcher(self) -> None:
+        with patch.dict(os.environ, {"APPIMAGE": "/tmp/My App.AppImage"}):
+            self.assertIn(
+                'Exec="/tmp/My App.AppImage" --tray',
+                config.autostart_content(),
+            )
+        with patch.dict(os.environ, {"ATK_CONTROL_LAUNCHER": "/opt/atk/bin/atk-control"}):
+            self.assertIn(
+                "Exec=/opt/atk/bin/atk-control --tray",
+                config.autostart_content(),
+            )
+        with patch.dict(os.environ, {"ATK_CONTROL_LAUNCHER": "/opt/100% ready/atk-control"}):
+            self.assertIn(
+                'Exec="/opt/100%% ready/atk-control" --tray',
+                config.autostart_content(),
+            )
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "user home"
+            launcher = home / ".local" / "bin" / "atk-control"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            with patch.dict(
+                os.environ,
+                {"HOME": str(home), "APPIMAGE": "", "ATK_CONTROL_LAUNCHER": ""},
+            ), patch("atk_control.config.shutil.which", return_value=None):
+                self.assertIn(
+                    f'Exec="{launcher}" --tray',
+                    config.autostart_content(),
+                )
+
+    def test_flatpak_cannot_write_a_host_autostart_entry(self) -> None:
+        with patch.dict(os.environ, {"FLATPAK_ID": "io.github.atkcontrol.AtkControl"}):
+            self.assertFalse(config.autostart_supported())
+            self.assertFalse(config.set_autostart(True))
+            self.assertFalse(config.is_autostart_enabled())
+            self.assertFalse(config.autostart_path().exists())
+
+    def test_legacy_autostart_entry_is_migrated_without_touching_custom_files(self) -> None:
+        self.write_autostart(config.AUTOSTART_CONTENT)
+        with patch.dict(os.environ, {"APPIMAGE": "/tmp/My App.AppImage"}):
+            self.assertTrue(config.migrate_autostart())
+            self.assertIn(
+                'Exec="/tmp/My App.AppImage" --tray',
+                config.autostart_path().read_text(encoding="utf-8"),
+            )
+            self.assertFalse(config.migrate_autostart())
+        custom = "[Desktop Entry]\nExec=/custom/launcher --tray\n"
+        self.write_autostart(custom)
+        with patch.dict(os.environ, {"APPIMAGE": "/tmp/My App.AppImage"}):
+            self.assertFalse(config.migrate_autostart())
+            self.assertEqual(
+                config.autostart_path().read_text(encoding="utf-8"),
+                custom,
+            )
 
     def test_autostart_disabled_by_desktop_entry_fields(self) -> None:
         self.write_autostart("[Desktop Entry]\nHidden=true\n")
@@ -146,6 +208,16 @@ class ConfigTests(unittest.TestCase):
         os.chmod(directory, 0o755)
         self.assertTrue(config.save({}))
         self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+
+    def test_read_only_config_directory_is_not_made_writable(self) -> None:
+        directory = config.config_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, 0o500)
+        try:
+            self.assertFalse(config.save({}))
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o500)
+        finally:
+            os.chmod(directory, 0o700)
 
 
 if __name__ == "__main__":

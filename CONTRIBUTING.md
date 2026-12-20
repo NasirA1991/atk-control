@@ -46,6 +46,7 @@ ruff check .
 mypy atk_control
 python3 scripts/check_docs.py
 python3 scripts/check_versions.py
+python3 scripts/device_list.py --check
 ```
 
 For interface changes, run the GTK smoke test in a graphical session with temporary preferences.

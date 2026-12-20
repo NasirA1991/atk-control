@@ -153,6 +153,8 @@ if [ "$USER_INSTALL" -eq 0 ] && [ -z "$DESTDIR" ] && [ "$(id -u)" -ne 0 ]; then
     die "a system install needs root; use sudo or pass --user"
 fi
 
+RUNTIME_LAUNCHER="$PREFIX/bin/atk-control"
+
 package_guard
 
 # Check dependencies before copying anything. Packagers set DESTDIR and own the
@@ -216,7 +218,7 @@ chmod -R u=rwX,go=rX "$DATA_ROOT"
 
 cat > "$BIN_DIR/atk-control" <<EOF
 #!/bin/sh
-PYTHONPATH="$INSTALL_DATA_ROOT\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
+ATK_CONTROL_LAUNCHER="$RUNTIME_LAUNCHER" PYTHONPATH="$INSTALL_DATA_ROOT\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
 EOF
 cat > "$BIN_DIR/atkctl" <<EOF
 #!/bin/sh
@@ -237,14 +239,14 @@ install -Dm644 "$ROOT/data/icons/hicolor/scalable/apps/atk-control.svg" \
     "$ICON_ROOT/scalable/apps/io.github.atkcontrol.AtkControl.svg"
 install -Dm644 "$ROOT/data/applications/io.github.atkcontrol.AtkControl.desktop" \
     "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop"
-if [ "$USER_INSTALL" -eq 1 ]; then
-    python3 - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$BIN_DIR/atk-control" <<'PY'
+if [ "$USER_INSTALL" -eq 1 ] || [ "$PREFIX" != "/usr" ]; then
+    python3 - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$RUNTIME_LAUNCHER" <<'PY'
 import sys
 from pathlib import Path
 
 desktop_file = Path(sys.argv[1])
 executable = sys.argv[2]
-escaped = executable.replace("\\", "\\\\")
+escaped = executable.replace("\\", "\\\\").replace("%", "%%")
 for special in ('"', "`", "$"):
     escaped = escaped.replace(special, "\\" + special)
 

@@ -8,7 +8,6 @@ preferences layout of RAWM Control.
 from __future__ import annotations
 
 import math
-import os
 import shutil
 import subprocess
 import threading
@@ -1942,7 +1941,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.autostart,
             body,
         )
-        if os.environ.get("FLATPAK_ID"):
+        if not config.autostart_supported():
             self.autostart.set_sensitive(False)
             self.autostart.set_tooltip_text(
                 "Flatpak applications cannot edit host autostart entries. "

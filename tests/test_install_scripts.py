@@ -31,7 +31,79 @@ class UserInstallTests(unittest.TestCase):
             desktop = home / ".local/share/applications/io.github.atkcontrol.AtkControl.desktop"
             launcher = home / ".local/bin/atk-control"
             self.assertIn(f'Exec="{launcher}"', desktop.read_text(encoding="utf-8"))
+            self.assertIn(
+                f'ATK_CONTROL_LAUNCHER="{launcher}"',
+                launcher.read_text(encoding="utf-8"),
+            )
             self.assertTrue(launcher.is_file())
+
+    def test_staged_system_install_contains_runtime_modules_and_integration_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "home"
+            home.mkdir()
+            destdir = Path(temp) / "staging"
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env["DESTDIR"] = str(destdir)
+            env["XDG_CONFIG_HOME"] = str(home / ".config")
+
+            subprocess.run(
+                ["bash", str(ROOT / "install.sh")],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+
+            installed = destdir / "usr" / "share" / "atk-control"
+            for name in ("capabilities.py", "hub_data.py", "tray_icons.py"):
+                self.assertTrue((installed / "atk_control" / name).is_file(), name)
+            self.assertTrue((installed / "data" / "udev" / "71-atk-control.rules").is_file())
+            self.assertTrue(
+                (destdir / "usr" / "lib" / "udev" / "rules.d" / "71-atk-control.rules").is_file()
+            )
+            self.assertTrue((destdir / "usr" / "share" / "licenses" / "atk-control" / "LICENSE").is_file())
+            self.assertTrue(
+                (destdir / "usr" / "share" / "icons" / "hicolor" / "16x16" / "apps" / "atk-control.png").is_file()
+            )
+            self.assertTrue(
+                (destdir / "usr" / "share" / "applications" / "io.github.atkcontrol.AtkControl.desktop").is_file()
+            )
+            self.assertTrue(
+                (destdir / "usr" / "share" / "metainfo" / "io.github.atkcontrol.AtkControl.metainfo.xml").is_file()
+            )
+            launcher = destdir / "usr" / "bin" / "atk-control"
+            self.assertIn(
+                'ATK_CONTROL_LAUNCHER="/usr/bin/atk-control"',
+                launcher.read_text(encoding="utf-8"),
+            )
+            self.assertFalse(
+                any(path.name == "__pycache__" for path in installed.rglob("__pycache__"))
+            )
+
+    def test_staged_custom_prefix_desktop_uses_the_runtime_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            destdir = Path(temp) / "staging"
+            env = os.environ.copy()
+            env["HOME"] = str(Path(temp) / "home")
+            env["DESTDIR"] = str(destdir)
+            subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--prefix", "/opt/atk"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            desktop = destdir / "opt" / "atk" / "share" / "applications" / \
+                "io.github.atkcontrol.AtkControl.desktop"
+            launcher = destdir / "opt" / "atk" / "bin" / "atk-control"
+            self.assertIn('Exec="/opt/atk/bin/atk-control"', desktop.read_text(encoding="utf-8"))
+            self.assertIn(
+                'ATK_CONTROL_LAUNCHER="/opt/atk/bin/atk-control"',
+                launcher.read_text(encoding="utf-8"),
+            )
 
 
 class UninstallScriptTests(unittest.TestCase):
@@ -182,7 +254,8 @@ class VerifyDeviceScriptTests(unittest.TestCase):
 
 
 class GetShAurVersionTests(unittest.TestCase):
-    def _run_aur(self, installed_version: str, requested: str):
+    def _run_aur(self, installed_version: str, requested: str,
+                 aur_version: str | None = None):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
             os_release = base / "os-release"
@@ -203,6 +276,14 @@ class GetShAurVersionTests(unittest.TestCase):
             )
             paru.chmod(0o755)
             pacman.chmod(0o755)
+            curl = stub_bin / "curl"
+            available = requested if aur_version is None else aur_version
+            curl.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s\\n' '{{\"resultcount\":1,\"results\":[{{\"Name\":\"atk-control\",\"Version\":\"{available}-1\"}}]}}'\n",
+                encoding="utf-8",
+            )
+            curl.chmod(0o755)
             env = os.environ.copy()
             env["HOME"] = str(base / "home")
             env["XDG_STATE_HOME"] = str(base / "state")
@@ -228,6 +309,12 @@ class GetShAurVersionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("AUR package installed 0.9.21", result.stderr)
         self.assertIn("0.9.22 was requested", result.stderr)
+        self.assertIsNone(state_text)
+
+    def test_aur_preflight_rejects_a_different_available_version(self) -> None:
+        result, state_text = self._run_aur("0.9.21", "0.9.22", aur_version="0.9.21")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AUR package is 0.9.21", result.stderr)
         self.assertIsNone(state_text)
 
     def test_matching_aur_version_is_recorded(self) -> None:
@@ -261,6 +348,64 @@ class GetShReleaseTests(unittest.TestCase):
             self.assertIn("version : 0.9.5", result.stdout)
             self.assertIn("method  : tarball", result.stdout)
             self.assertNotIn("older than the installer requires", result.stderr)
+
+    def test_flatpak_plan_reports_the_user_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            for tool in ("sudo", "curl", "tar", "sha256sum"):
+                stub = bin_dir / tool
+                stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                stub.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = temp
+            env["XDG_STATE_HOME"] = str(Path(temp) / "state")
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+            result = subprocess.run(
+                [
+                    "/bin/bash", str(ROOT / "get.sh"),
+                    "--version", "0.9.22", "--method", "flatpak",
+                    "--dry-run", "--yes",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("scope   : user (Flatpak)", result.stdout)
+            self.assertFalse((Path(temp) / "state" / "atk-control" / "get-sh.state").exists())
+
+    def test_failed_host_udev_step_keeps_install_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            release = self._make_legacy_release(base, "0.9.5")
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            sudo = bin_dir / "sudo"
+            sudo.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            sudo.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(base / "home")
+            env["XDG_STATE_HOME"] = str(base / "state")
+            env["GET_SH_BASE_URL"] = release.as_uri()
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+            result = subprocess.run(
+                [
+                    "/bin/bash", str(ROOT / "get.sh"),
+                    "--version", "0.9.5", "--method", "tarball",
+                    "--user", "--yes",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue((base / "home" / ".local" / "bin" / "atkctl").is_file())
+            self.assertTrue((base / "state" / "atk-control" / "get-sh.state").is_file())
 
     def _make_legacy_release(self, base: Path, version: str) -> Path:
         release = base / "release"

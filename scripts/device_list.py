@@ -1,4 +1,5 @@
 """Generate the searchable GitHub device list from ATK Control's model tables."""
+import argparse
 import csv
 import io
 import sys
@@ -40,5 +41,31 @@ def render() -> str:
     return output.getvalue()
 
 
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="fail if docs/devices.csv differs instead of rewriting it",
+    )
+    args = parser.parse_args(argv)
+    content = render()
+    if args.check:
+        try:
+            current = OUTPUT.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"device_list.py: cannot read {OUTPUT}: {exc}", file=sys.stderr)
+            return 1
+        if current != content:
+            print(
+                "docs/devices.csv is out of date; run python3 scripts/device_list.py",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+    OUTPUT.write_text(content, encoding="utf-8")
+    return 0
+
+
 if __name__ == "__main__":
-    OUTPUT.write_text(render(), encoding="utf-8")
+    raise SystemExit(main())

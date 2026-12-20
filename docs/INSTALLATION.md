@@ -79,6 +79,10 @@ A manually installed bundle needs [host device permissions](#hid-permissions). T
 flatpak run --command=atkctl io.github.atkcontrol.AtkControl status
 ```
 
+Flatpak cannot edit host autostart entries. The **Start at login** switch is
+therefore disabled; add ATK Control to your desktop's autostart settings
+manually, using `flatpak run io.github.atkcontrol.AtkControl --tray`.
+
 ## AppImage
 
 This x86-64 build uses your system's Python and GTK libraries. Install the [host dependencies](#requirements) and [device rule](#hid-permissions), then run:

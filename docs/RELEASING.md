@@ -28,6 +28,7 @@ Use one bullet per change, state the model's support level and link detailed evi
 ## Check the candidate
 
 - Run the [contributor checks](../CONTRIBUTING.md#code-changes), including GTK smoke tests for interface changes.
+- Run `python3 scripts/device_list.py --check` and review the generated device list.
 - Review model changes against [promotion criteria](TESTING.md#promotion-criteria) and check the [device list](devices.csv).
 - Review the rendered release notes, including the installation and full changelog links.
 - Commit the release changes and confirm the intended commit and passing CI before tagging.
