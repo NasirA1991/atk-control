@@ -837,6 +837,48 @@ class DemoWorkerTests(unittest.TestCase):
         self.assertEqual(self.worker.device_path, "/dev/hidraw-demo")
         self.worker.select_device("/dev/hidraw-demo")
 
+    def test_demo_guarded_transition_matches_the_worker_contract(self) -> None:
+        outcomes = []
+        self.assertTrue(self.worker.can_switch_profiles)
+        self.assertTrue(self.worker.request_profile_transition(
+            session_id="demo-start",
+            action="start",
+            target=4,
+            generation=self.worker.generation,
+            source="manual",
+            callback=outcomes.append,
+        ))
+        self.assertEqual(self.worker.state.profile, 4)
+        self.assertEqual(outcomes[-1].status, "applied")
+        self.assertEqual(outcomes[-1].baseline_profile, 2)
+        self.assertTrue(outcomes[-1].write_attempted)
+        self.assertTrue(self.worker.request_profile_transition(
+            session_id="demo-start",
+            action="restore",
+            target=2,
+            expected_current=4,
+            generation=self.worker.generation,
+            source="manual",
+            callback=outcomes.append,
+        ))
+        self.assertEqual(self.worker.state.profile, 2)
+        self.assertEqual(outcomes[-1].status, "applied")
+        self.assertFalse(self.worker.request_profile_transition(
+            session_id="demo-bad",
+            action="restore",
+            target=1,
+            expected_current=None,
+            generation=self.worker.generation,
+            source="manual",
+            callback=outcomes.append,
+        ))
+
+    def test_demo_submit_reports_manual_intent(self) -> None:
+        methods = []
+        self.worker.on_manual_intent = methods.append
+        self.worker.submit("polling", 4000)
+        self.assertEqual(methods, ["polling"])
+
     def test_support_report(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "report.md"

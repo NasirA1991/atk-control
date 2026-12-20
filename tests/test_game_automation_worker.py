@@ -1,0 +1,261 @@
+from __future__ import annotations
+
+import unittest
+import os
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from atk_control import devices
+from atk_control import session_recovery
+from atk_control.state import MouseState
+from atk_control.worker import AutomationOutcome, DeviceWorker
+
+
+class _AutomationController:
+    def __init__(self) -> None:
+        self.path = "/dev/hidraw-auto"
+        self.info = SimpleNamespace(is_receiver=False)
+        self.read_only = False
+        self.caps = devices.default_capabilities()
+        self.profile = 1
+        self._state_profile = 1
+        self.banks = {
+            1: MouseState(profile=1, polling_rate=1000, stages=[(800, 800)], stage_count=1),
+            2: MouseState(profile=2, polling_rate=2000, stages=[(800, 800), (1600, 1600)], stage_count=2),
+            3: MouseState(profile=3, polling_rate=4000, stages=[(400, 400)], stage_count=1),
+        }
+        self.calls: list[tuple] = []
+        self.next_profile: int | None = None
+        self.read_hook = None
+
+    @property
+    def state(self) -> MouseState:
+        return self.banks[self._state_profile]
+
+    @state.setter
+    def state(self, value: MouseState) -> None:
+        self.banks[self._state_profile] = value
+
+    def read_full(self) -> MouseState:
+        self.calls.append(("read", self.profile))
+        self._state_profile = self.profile
+        state = self.state
+        if self.read_hook is not None:
+            self.read_hook(self)
+        return state
+
+    def read_live(self) -> MouseState:
+        return self.state
+
+    def _confirm_profile(self) -> int:
+        self.calls.append(("confirm", self.profile))
+        return self.profile
+
+    def set_profile(self, profile: int) -> int:
+        self.calls.append(("set_profile", profile))
+        self.profile = profile
+        self._state_profile = profile
+        return profile
+
+    def set_polling(self, hertz: int) -> int:
+        self.calls.append(("polling", hertz))
+        return hertz
+
+    def commit_settings(self) -> None:
+        self.calls.append(("commit", self.profile))
+
+    def close(self) -> None:
+        self.calls.append(("close",))
+
+
+class AutomationWorkerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": self.temp.name})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.controller = _AutomationController()
+        self.worker = DeviceWorker(
+            lambda *_: None,
+            lambda *_: None,
+        )
+        self.worker._controller = self.controller
+        self.worker._store_state(self.controller.state)
+        self.outcomes: list[AutomationOutcome] = []
+        self.manual: list[str] = []
+        self.worker.on_manual_intent = lambda method: self.manual.append(method)
+
+    def _request(self, action: str, target: int, expected_current: int | None = None) -> bool:
+        return self.worker.request_profile_transition(
+            session_id="session",
+            action=action,
+            target=target,
+            expected_current=expected_current,
+            generation=self.worker.generation,
+            callback=self.outcomes.append,
+        )
+
+    def test_start_switches_and_reports_the_actual_baseline(self) -> None:
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        outcome = self.outcomes[-1]
+        self.assertEqual(outcome.status, "applied")
+        self.assertEqual((outcome.baseline_profile, outcome.target_profile, outcome.current_profile), (1, 2, 2))
+        self.assertTrue(outcome.write_attempted)
+        self.assertEqual(self.controller.profile, 2)
+        self.assertEqual(self.worker.state.profile, 2)
+        self.assertEqual([call for call in self.controller.calls if call[0] == "commit"], [])
+        self.assertEqual(self.manual, [])
+
+    def test_start_at_target_is_a_zero_write_noop(self) -> None:
+        self.controller.profile = 2
+        self.controller._state_profile = 2
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        outcome = self.outcomes[-1]
+        self.assertEqual(outcome.status, "already_active")
+        self.assertFalse(outcome.write_attempted)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+        self.assertEqual(self.controller.profile, 2)
+
+    def test_restore_returns_to_the_starting_bank(self) -> None:
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertTrue(self._request("restore", 1, expected_current=2))
+        self.worker._apply_automation()
+        outcome = self.outcomes[-1]
+        self.assertEqual(outcome.status, "applied")
+        self.assertEqual((outcome.baseline_profile, outcome.current_profile), (1, 1))
+        self.assertEqual(self.controller.profile, 1)
+        self.assertEqual([call for call in self.controller.calls if call[0] == "commit"], [])
+
+    def test_restore_after_manual_profile_change_does_not_write(self) -> None:
+        self.controller.profile = 3
+        self.controller._state_profile = 3
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("restore", 1, expected_current=2))
+        self.worker._apply_automation()
+        outcome = self.outcomes[-1]
+        self.assertEqual(outcome.status, "manual_override")
+        self.assertFalse(outcome.write_attempted)
+        self.assertNotIn(("set_profile", 1), self.controller.calls)
+        self.assertEqual(self.controller.profile, 3)
+
+    def test_restore_when_already_restored_is_a_zero_write_noop(self) -> None:
+        self.controller.profile = 1
+        self.controller._state_profile = 1
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("restore", 1, expected_current=2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "already_restored")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+        self.assertNotIn(("set_profile", 1), self.controller.calls)
+
+    def test_manual_submit_cancels_a_queued_request_without_a_write(self) -> None:
+        self.assertTrue(self._request("start", 2))
+        self.worker.submit("polling", 500)
+        self.assertEqual(self.outcomes[-1].status, "cancelled")
+        self.assertEqual(self.manual, ["polling"])
+        self.worker._apply_automation()
+        self.assertEqual(self.controller.profile, 1)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+        self.assertEqual(len(self.outcomes), 1)
+
+    def test_active_request_aborts_on_cancellation_before_switch(self) -> None:
+        def cancel(controller) -> None:
+            controller.read_hook = None
+            self.worker.cancel_automation()
+
+        self.controller.read_hook = cancel
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "cancelled")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+        self.assertEqual(self.controller.profile, 1)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_request_is_refused_while_manual_edits_are_queued(self) -> None:
+        self.worker.submit("polling", 500)
+        self.assertFalse(self._request("start", 2))
+        self.assertEqual(self.worker._pending[0].method, "polling")
+
+    def test_request_is_refused_when_read_only_profile_switch_is_unavailable(self) -> None:
+        self.controller.read_only = True
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "unavailable")
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_generation_change_is_reported_as_stale(self) -> None:
+        self.assertTrue(self._request("start", 2))
+        self.worker._generation += 1
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "stale")
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_start_records_the_baseline_before_the_write(self) -> None:
+        snapshots: list[tuple[dict, int, bool]] = []
+
+        def capture(**kwargs) -> bool:
+            snapshots.append((
+                kwargs,
+                self.controller.profile,
+                any(call[0] == "set_profile" for call in self.controller.calls),
+            ))
+            return True
+
+        with patch.object(session_recovery, "write_record", side_effect=capture):
+            self.assertTrue(self._request("start", 2))
+            self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "applied")
+        self.assertEqual(snapshots[0][0]["baseline"], 1)
+        self.assertEqual(snapshots[0][0]["target"], 2)
+        self.assertEqual(snapshots[0][1], 1)
+        self.assertFalse(snapshots[0][2])
+
+    def test_start_is_not_performed_if_the_recovery_record_cannot_be_written(self) -> None:
+        with patch.object(session_recovery, "write_record", return_value=False):
+            self.assertTrue(self._request("start", 2))
+            self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "failed")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+        self.assertEqual(self.controller.profile, 1)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_successful_restore_clears_the_recovery_record(self) -> None:
+        self.assertTrue(session_recovery.write_record(
+            session_id="session",
+            enrollment_id=None,
+            source="manual",
+            baseline=1,
+            target=2,
+            generation=0,
+        ))
+        self.controller.profile = 2
+        self.controller._state_profile = 2
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("restore", 1, expected_current=2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "applied")
+        self.assertIsNone(session_recovery.load_record())
+
+    def test_guard_failure_after_a_manual_physical_switch_does_not_write(self) -> None:
+        def change(controller) -> None:
+            controller.read_hook = None
+            controller.profile = 3
+
+        # Baseline read advances an external physical switch.  The guard must
+        # notice because _confirm_profile reports the new bank.
+        self.controller.read_hook = change
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "manual_override")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()
