@@ -190,6 +190,12 @@ window {
     border-color: #ff6b3d;
     color: #1b0d08;
 }
+.tray-sample-light, .tray-sample-dark {
+    border-radius: 6px;
+    padding: 3px;
+}
+.tray-sample-light { background-color: #262629; }
+.tray-sample-dark { background-color: #f2f2f4; }
 .tray-choice {
     border-radius: 14px;
     padding: 9px 7px;
@@ -322,6 +328,16 @@ def _theme_fg(widget, alpha: float = 1.0) -> tuple[float, float, float, float]:
 
 TRAY_PREVIEW_BATTERY = 76
 _TRAY_PREVIEW_STATE = MouseState(battery=TRAY_PREVIEW_BATTERY, charging=False)
+
+
+def _tray_sample_background(picture: Gtk.Picture, mode: str) -> None:
+    """Show monochrome artwork against its intended panel colour."""
+    for name in ("light", "dark"):
+        css = f"tray-sample-{name}"
+        if mode == name:
+            picture.add_css_class(css)
+        else:
+            picture.remove_css_class(css)
 
 
 def _tray_texture(
@@ -552,6 +568,7 @@ class TrayStyleChooser(Adw.Dialog):
             picture.set_can_shrink(False)
             picture.set_content_fit(Gtk.ContentFit.CONTAIN)
             picture.set_halign(Gtk.Align.CENTER)
+            _tray_sample_background(picture, color_mode)
             picture.set_can_target(False)
             if texture is not None:
                 picture.set_paintable(texture)
@@ -656,7 +673,7 @@ class TrayStyleChooser(Adw.Dialog):
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             focus = self.get_focus()
             if focus is not None and not (
-                focus is self.flow or self.flow.is_ancestor(focus)
+                focus is self.flow or focus.is_ancestor(self.flow)
             ):
                 return False
             selected = self.flow.get_selected_children()
@@ -2383,6 +2400,7 @@ class MainWindow(Adw.ApplicationWindow):
         styles = dict(config.TRAY_STYLES)
         label = styles.get(self._tray_style, styles[config.DEFAULT_TRAY_STYLE])
         self.tray_style_name.set_text(label)
+        _tray_sample_background(self.tray_style_preview, self._tray_color_mode)
         texture = _tray_texture(
             self._tray_style,
             32,

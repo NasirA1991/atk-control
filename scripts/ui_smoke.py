@@ -125,6 +125,10 @@ def check(window: MainWindow) -> None:
     light = list(dict(config.TRAY_COLOR_MODES)).index("light")
     window.tray_color_dropdown.set_selected(light)
     assert window._tray_color_mode == "light"
+    assert window.tray_style_preview.has_css_class("tray-sample-light")
+    window.tray_color_dropdown.set_selected(list(dict(config.TRAY_COLOR_MODES)).index("dark"))
+    assert window.tray_style_preview.has_css_class("tray-sample-dark")
+    assert not window.tray_style_preview.has_css_class("tray-sample-light")
     assert window.tray_status_row.get_sensitive()
     window.tray_status_switch.set_active(False)
     assert not window._tray_status_colors
@@ -211,6 +215,7 @@ def check(window: MainWindow) -> None:
     assert window.live_refresh.get_value() == persisted["live_refresh_seconds"]
     assert window.full_refresh.get_value() == persisted["full_refresh_seconds"]
 
+    assert not window.tray_style_preview.has_css_class("tray-sample-dark")
     window.open_tray_chooser()
     chooser = window._tray_chooser
     assert chooser is not None
@@ -237,7 +242,10 @@ def check(window: MainWindow) -> None:
     assert keyboard._on_key(None, Gdk.KEY_Escape, 0, 0)
     assert calls == []
     keyboard.flow.select_child(keyboard.choices[target])
-    assert keyboard._on_key(None, Gdk.KEY_Return, 0, 0)
+    with patch.object(keyboard, "get_focus", return_value=window.tray_change_button):
+        assert not keyboard._on_key(None, Gdk.KEY_Return, 0, 0)
+    with patch.object(keyboard, "get_focus", return_value=keyboard.choices[target]):
+        assert keyboard._on_key(None, Gdk.KEY_Return, 0, 0)
     assert calls == [target]
     chooser.close()
 

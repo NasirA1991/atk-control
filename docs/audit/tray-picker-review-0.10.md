@@ -160,3 +160,17 @@ charging and refreshed screenshots are ready for independent review on
 `review/tray-picker-0.10.0`. The branch is not release-ready because the
 separate receiver-safety blockers remain and the real tray hosts still need
 manual validation.
+
+## Independent integration review
+
+Reviewed `e4dafb0` on top of the consumer guides. The compact Preferences row and separate chooser keep 15 styles available without filling the page with duplicate previews. Quad Cell falls back to Hex gauge. The charging indicator uses colour without adding a glyph.
+
+Two issues appeared when opening the chooser in a running GTK window. Dark monochrome previews almost disappeared against the dark desktop. The custom Enter handler also checked the focus hierarchy backwards and returned false when an icon tile held focus. GTK could still process the key separately. The original smoke test exercised the handler without a focused tile.
+
+| Dark icons on a dark desktop | After adding a light preview background |
+| --- | --- |
+| ![Low contrast before the fix](tray-picker/mono-before.png) | ![Dark artwork on light samples](tray-picker/mono-after.png) |
+
+The integration branch gives monochrome previews a contrasting background in both Preferences and the chooser. The panel icon itself stays transparent. The Enter handler now accepts a focused tile and leaves unrelated controls alone. The updated smoke test covers both focus paths and colour-mode changes.
+
+The branch also includes the [receiver fix](receiver-review-0.10.md). The injected changes sent zero commands to the replacement identity and rejected both mixed live snapshots. All 432 unit tests passed, along with Wayland and X11 GTK smoke tests, Ruff, mypy, device catalog, version and documentation checks. Physical receiver latency, scaled tray rendering in desktop panels and owner verification remain open.
