@@ -536,6 +536,7 @@ class Controller:
             state.read_only = True
         self._observe_system(state, system)
         if self.model is None:
+            _check_receiver(self, state)
             self.state = state
             self.read_only = True
             self.caps = capabilities.resolve(state, self.model, self.receiver)
@@ -589,6 +590,7 @@ class Controller:
         state.profile = self._read_profile()
         if before != state.profile:
             raise StaleSession("Profile changed during refresh")
+        _check_receiver(self, state)
         self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         self.read_only = state.read_only
@@ -598,7 +600,7 @@ class Controller:
         """Cheap poll used between full refreshes."""
         if not self.state.feature_access:
             return self.read_full()
-        state = self.state
+        state = replace(self.state)
         try:
             battery = self.transport.read_battery()
             percent = battery.get("percent")
@@ -637,6 +639,8 @@ class Controller:
             state.rf_id = receiver_info["rf_id"]
         if self.model and self._read_profile() != state.profile:
             return self.read_full()
+        _check_receiver(self, state)
+        self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
@@ -1109,6 +1113,7 @@ class Controller:
         mouse is powered off and then revert to the last saved profile.
         """
         current = self._read_profile()
+        _check_receiver(self)
         if current is None:
             raise ProtocolError("The mouse did not report its active profile")
         self._require(self.caps.profiles, "This mouse does not expose onboard profiles")
@@ -1125,6 +1130,7 @@ class Controller:
             time.sleep(0.18)
             _check_target(self, check_profile=False)
             temporary = self._read_profile_strict()
+            _check_receiver(self)
             if temporary is None:
                 raise ProtocolError("The mouse did not report the temporary profile while saving")
             if temporary != other:
@@ -1132,6 +1138,7 @@ class Controller:
             self.transport.set_profile(current - 1)
             time.sleep(0.22)
             confirmed = self._read_profile()
+            _check_receiver(self)
             self._require(confirmed == current,
                           "The mouse did not return to its profile after saving")
             switched = False
@@ -1144,23 +1151,45 @@ class Controller:
                 logger.exception("profile commit interrupted; restoring profile %d", current)
                 try:
                     _check_target(self, check_profile=False)
-                    if self._read_profile() == other:
+                    bank = self._read_profile()
+                    _check_receiver(self)
+                    if bank == other:
                         self.transport.set_profile(current - 1)
+                except StaleSession:
+                    raise
                 except Exception:
                     logger.exception("could not restore profile %d after failed commit", current)
             raise
 
 
-def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True) -> None:
-    """Revalidate the bank and the mouse behind a shared receiver before writing."""
+def _check_receiver(ctl: Controller | V2Controller, snapshot: MouseState | None = None) -> None:
+    """Reject a changed pairing before publishing a snapshot or sending a write."""
+    if not ctl.info.is_receiver:
+        return
+    state = snapshot if snapshot is not None else ctl.state
+    if snapshot is not None and (state.cid is None or state.mid is None):
+        # Anonymous telemetry has no identity to confirm and cannot grant writes.
+        return
     try:
-        if ctl.info.is_receiver and ctl.transport.read_identity() != (ctl.state.cid, ctl.state.mid):
+        if None in (state.cid, state.mid) or ctl.transport.read_identity() != (state.cid, state.mid):
             raise StaleSession("Paired mouse changed. Refresh before editing settings.")
-        if check_profile and ctl._read_profile() != ctl.state.profile:
+    except (ProtocolError, OSError) as exc:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession(str(exc)) from exc
+
+
+def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True) -> None:
+    """Bracket the bank read so a pairing change during it blocks the write."""
+    _check_receiver(ctl)
+    if not check_profile:
+        return
+    try:
+        if ctl._read_profile() != ctl.state.profile:
             raise StaleSession("Active profile changed. Refresh before editing settings.")
     except (ProtocolError, OSError) as exc:
         ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
         raise StaleSession(str(exc)) from exc
+    _check_receiver(ctl)
 
 
 def _guard_read_only(method):
@@ -1486,6 +1515,7 @@ class V2Controller:
             state.read_only = True
         if self.model is None:
             self._apply_battery(state)
+            _check_receiver(self, state)
             self.state = state
             self.read_only = True
             self.caps = capabilities.resolve(state, self.model, self.receiver)
@@ -1518,6 +1548,7 @@ class V2Controller:
             state.receiver_online = None
         if state.profile is not None and self._read_profile() != state.profile:
             raise StaleSession("Profile changed during refresh")
+        _check_receiver(self, state)
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         self.read_only = state.read_only
         self.state = state
@@ -1551,9 +1582,11 @@ class V2Controller:
     def read_live(self) -> MouseState:
         if not self.state.feature_access:
             return self.read_full()
-        state = self.state
+        state = replace(self.state)
         self._apply_battery(state)
         if self.model is None:
+            _check_receiver(self, state)
+            self.state = state
             return state
         # The stage button on the mouse changes the active index without
         # touching the config block, so read the one byte and reload only when
@@ -1563,7 +1596,7 @@ class V2Controller:
             if not active:
                 state.stages_observed = False
             elif not state.stages_observed or active[0] != state.active_stage:
-                self._reload_dpi()
+                self._apply_dpi(state, self.transport.read_dpi())
         except ProtocolError:
             state.stages_observed = False
         if self.info.is_receiver:
@@ -1582,6 +1615,8 @@ class V2Controller:
             # config last also catches a switch during the stage read.
             return self.read_full()
         self._apply_config(state, config)
+        _check_receiver(self, state)
+        self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 

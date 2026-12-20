@@ -2,6 +2,14 @@
 
 Reviewed `85bbf90` against `ba24bf1`. Keep the improved profile checks and save recovery. Hold the release until the receiver cases below are covered. All experiments used fake transports. They demonstrate software behavior under an injected identity change. They do not measure how often a physical receiver can change pairing in this interval.
 
+## Follow-up on the receiver fix branch
+
+The controller now checks the paired identity on both sides of the bank read, after each Compx save or recovery bank read and at the end of identified full and live reads. A rejected poll disconnects the worker and clears pending edits. Live reads use a new snapshot so a discarded poll cannot change the previously published battery or DPI data.
+
+The [regression suite](../../tests/test_receiver_identity.py) injects changes and missing replies on fake transports. Run `python3 -m unittest discover -s tests -p test_receiver_identity.py`. A successful run covers the failures below. The earlier examples describe the parent revision.
+
+Each normal target check with a bank read adds one identity request on receivers. An identified live or full snapshot adds one final identity request. No extra identity requests are sent on direct USB links. Receiver latency, physical pairing behavior and same-model swaps still need evaluation.
+
 ## High priority – a write can reach a different paired mouse
 
 In [the controller](../../atk_control/controller.py), `_check_target` reads identity and then profile. If the receiver switches to another model with the same active bank during that second read, both checks pass. I observed a Compx EEPROM write and a Bitmouse rate command after changing the fake identity. Both setters reported success.
@@ -16,7 +24,7 @@ With a different identity on the same profile, both live paths return the earlie
 
 ## Reproduce without hardware
 
-Run from the reviewed checkout. The test fixture constructs only fake transports. The output records commands sent after the identity changes.
+Run from the original review checkout at `6dcf8ac`. The test fixture constructs only fake transports. The output records commands sent after the identity changes.
 
 ```bash
 PYTHONPATH=tests python3 - <<'PY'
@@ -55,8 +63,11 @@ for family in ("v1", "v2"):
     ctl = session(family)
     ctl.read_full()
     ctl.transport.read_identity = Mock(return_value=(9, 9))
-    state = ctl.read_live()
-    print("live", family, state.cid, state.mid, state.can_write("polling"))
+    try:
+        state = ctl.read_live()
+        print("live", family, state.cid, state.mid, state.can_write("polling"))
+    except StaleSession:
+        print("live", family, "snapshot rejected")
 for n in (1, 2):
     exercise("v1", "save", n)
 PY
