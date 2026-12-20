@@ -45,7 +45,54 @@ as a fresh start. Ask to join or wait for the next rising edge. Never infer
 that GameMode is installed merely from a false property. The [observer](observe.py)
 is a terminal probe, not a GTK implementation.
 
-### Intent and persistence
+## Launcher contract
+
+Treat the user bus as optional. A host launcher helper should depend on the
+smallest available stable bus client, never import GTK, open HID or start a
+resident service. [lease.py](lease.py) is a transport experiment only.
+[The D-Bus name rules](https://dbus.freedesktop.org/doc/dbus-specification.html#bus-messages-request-name)
+let the bus count overlapping lifetimes implicitly.
+
+1. Choose one fixed opaque name within the ATK application's permitted
+   namespace per enrolled rule. Avoid game titles, paths and device IDs in
+   public bus names. Accept only configured IDs. The lab's Research names
+   must never be watched in production.
+2. Give each invocation a distinct session-bus connection. RequestName
+   with flags zero allows queueing without replacement. Treat PRIMARY_OWNER
+   and IN_QUEUE as participating. Close the connection on child exit.
+   Releasing a queued name must not terminate the current owner's session.
+3. In ATK, subscribe to NameOwnerChanged from the bus daemon for the exact
+   name before taking an initial snapshot. No service activation. Empty →
+   owner means start, owner → owner means still active, owner → empty means
+   potential end. Validate current state after the grace interval. Handle
+   initial snapshot races with a generation counter and asynchronous re-read.
+   Do not block GTK like the diagnostic script. Distinguish bus disconnect
+   (unknown) from a reported release. Recreate observers after reconnection
+   and require fresh arming. Unsubscribe on disposal.
+4. Preserve argument boundaries, working directory, environment, exit status
+   and normal signal behavior. Do not invoke a shell. Launch once even when
+   ATK, Python GI or D-Bus is unavailable. A missing prefix executable itself
+   cannot fail open, so check installed paths before offering setup and
+   provide instructions for removing stale launch options.
+5. Prove the wrapper lives as long as the title for each supported launcher.
+   A name disappearing proves only helper exit, including crashes. A helper
+   crash with a surviving game can trigger early restoration. Prefer an
+   explicit completion confirmation for high-impact actions or require
+   review when exit is ambiguous. Keep detached launches manual.
+6. **Trust boundary.** A bus name is a signal, not authentication. A local
+   process can request a known name. Do not expose a method taking commands,
+   numeric hardware settings or arbitrary paths. Keep the pilot observation-only.
+   Before enabling automation, review sender trust, shared logins, opt-in,
+   a bounded transition rate and manual override. Where provenance is weak,
+   require a user confirmation in the window before a switch. Do not widen
+   Flatpak permissions to retrieve credentials. A rule ID is not a secret.
+
+For a stable portable baseline separate the observer from its deployment.
+Native packaging can ship an optional executable. A Flatpak-only installation
+can observe a compatible native helper but cannot assume one exists. Do not
+launch a full GTK application through a wrapper just to hold a bus name.
+
+## Intent and persistence
 
 Proposed local preference example for one enrolled device:
 
@@ -69,6 +116,19 @@ known baseline, inspect fresh state and ask before restoring. Never replay an
 old mutation on launch. Remove resolved records. Store no process history.
 
 ## State transitions
+
+The [executable intent model](session_policy.py) uses a synthetic monotonic
+clock. Its [tests](test_policy.py) cover startup, debounce, handoff, invalid
+signals, cancellation and repeated sessions. It has **no hardware ownership**.
+START and END are requests only. The worker acknowledges actual completion
+separately. An interrupted, failed or denied start must disarm pending return.
+Do not treat the intent model as a complete worker implementation.
+
+Use one source adapter at a time. Each provides the same tri-state observation
+and a disposable subscription. Use one outstanding GLib timeout at most.
+Recheck the current source, epoch, device and deadline before acting.
+Set deadlines with a monotonic clock. Cap failed attempts and oscillation,
+surface repeated failures and pause until the user explicitly resumes.
 
 1. **Off → ready.** User explicitly chooses the device, trigger and target.
    Observe only while enabled. Manual mode needs no D-Bus subscription.
@@ -114,9 +174,12 @@ an independent HID writer. A CLI in another process can contend for the lock.
 ## Delivery and acceptance
 
 **First PR — detection and simulation only.** Implement a Preferences row,
-manual preview and real portal status, off by default. Do not mutate hardware.
+manual preview, selected-launch signal and optional GameMode observation.
+Keep the exact hold probe diagnostic. Start off and do not mutate hardware.
 Use a fake clock and a private bus with a simulated service. Confirm unrelated
-processes are never read and no new periodic timers appear.
+processes are never read and no new periodic timers appear. Test packaged
+Flatpak and native observers. Keep developer tools under docs out of runtime
+imports. Do not add a mandatory dependency. See [lab evidence](lab.md).
 
 **Second PR — onboard profile pilot.** Start with the owner's MAD R+ on its
 known receiver after explicit approval for each physical test plan. Record
@@ -126,7 +189,7 @@ bank without approval. Require matching evidence before expanding eligibility.
 Keep normal manual configuration unchanged. Add rate-only later if justified.
 
 **Later — named exceptions.** Use launcher-bound rules only after proving a
-real user need, independent child-lifetime handling and a safe local API.
+real user need, verified child lifetimes and a reviewed trust model.
 Avoid a general rules engine. See [launcher design](detection.md).
 
 | Test | Acceptance condition |
