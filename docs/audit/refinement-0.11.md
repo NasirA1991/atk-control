@@ -26,8 +26,10 @@ Raw evidence is in [refinement-0.11/](refinement-0.11):
 - [30-minute UI/chooser trace](refinement-0.11/ui-30min.json)
 - [Fake-HID probe](refinement-0.11/hid.json)
 - [Lifetime probe](refinement-0.11/lifetime-probe.json)
-- [Flatpak verification notes](refinement-0.11/flatpak-verification.txt) and
-  [host AppStream reproduction](refinement-0.11/appstream-host-reproduction.txt)
+- [Flatpak verification notes](refinement-0.11/flatpak-verification.txt),
+  [AppStream diagnosis and resolution](refinement-0.11/appstream-verification.txt),
+  [full build log](refinement-0.11/flatpak-full-build.log) and
+  [packaged UI smoke](refinement-0.11/flatpak-ui-smoke.txt)
 
 ## Result
 
@@ -56,6 +58,12 @@ user presses **Use <profile>**. It **does not** perform title-specific
 automatic switching or automatic return on game exit, and it does not enable
 unattended hardware changes from this evidence. That remains a release blocker
 for the intended fully automatic experience.
+
+Packaging is verified end-to-end: the full Flatpak build now completes with
+AppStream metadata, and the installed AppStream bundle passes the packaged
+UI smoke. The earlier AppStream failure was a stale `VIPSHOME` in the build
+environment, not a libvips build without JPEG-XL; the build script and release
+notes now handle it.
 
 ## Scope and method
 
@@ -343,29 +351,40 @@ The combined module builds. The new modules are included in the Flatpak source
 tree, and the AppImage/install/AUR paths copy the full `atk_control` package,
 so no explicit module list was missed. The Flatpak permissions are unchanged.
 
-The previous AppStream finish failure was independently reproduced on this
-host: `appstreamcli compose` with `--image-format=png` still fails when the
-host `asc-mediaworker` starts, because the host libvips 8.19 lacks JPEG-XL
-support. `asc-mediaworker` probes JPEG-XL regardless of the requested output
-format. The metadata itself passes `appstreamcli validate --no-net`; removing
-screenshots does not change the failure. This is a host toolchain issue, not
-new Game Profiles code. A test build was finished without AppStream, using the
-manifest's existing finish arguments, exported to a temporary local repository
-and installed only under an isolated `HOME`. There, with `--nodevice=all`:
+An initial diagnosis attributed the AppStream failure to a host libvips build
+without JPEG-XL. That was wrong: the host has the JXL module at
+`/usr/lib/vips-modules-8.19/vips-jxl.so`, but the shell used for the local
+build exported `VIPSHOME=/target`. libvips uses `VIPSHOME` as its dynamic
+module prefix, so it searched `/target/lib/vips-modules-8.19` and did not load
+the host module. AppStream then reported that libvips lacked JPEG-XL support.
+With `VIPSHOME` unset, `vips -l` exposes the JXL load/save operations and
+`appstreamcli compose` succeeds. The remaining VIPS warnings are only for
+optional heif, ImageMagick and OpenSlide modules that are not installed.
 
-- the new modules import;
-- the page's detection source reports no host Steam log candidates and scanning
-  reports the expected Flatpak unavailability;
-- `atkctl --version` works;
-- `atkctl detect-games` exits with the expected no-linked-games message;
-- the demo app logs its normal startup line and stays running until timeout.
+`packaging/flatpak/build.sh` now clears an inherited `VIPSHOME` before
+invoking flatpak-builder, and [RELEASING.md](../RELEASING.md) documents the
+requirement. Running the script with `VIPSHOME=/target` deliberately set
+completed the full build, including AppStream composition (`Success!`), debug
+export and a bundle at
+`atk-control-0.10.0-x86_64.flatpak`. The generated catalog is present as
+`share/app-info/xmls/io.github.atkcontrol.AtkControl.xml.gz`; the source
+metadata also passes `appstreamcli validate --no-net`.
+
+The bundle was installed into the isolated HOME only, with `--nodevice=all`.
+The packaged client contains and imports the new modules, reports host title
+detection and library scanning as unavailable, passes the CI-style
+`atkctl version` and `atk-control --version` checks, starts in demo mode, and
+passes `scripts/ui_smoke.py` inside the sandbox. The packaged UI smoke exposed
+one test-only defect: it always expected detection to be enabled, while the
+Flatpak page correctly disables the switch. The smoke now exercises the
+suggestion path on native installs and asserts the disabled
+"unavailable inside Flatpak" state in the sandbox; it passes in both places.
 
 The production Flatpak installation and its branches were not touched. The
-test commit has no AppStream catalog data. A release host must build with a
-working AppStream media toolchain and verify the catalog before release. The
-SDK AppStream 1.0.6 alternative was also tried; it failed inside its sandboxed
-glycin media loader with a portal authorization error, so it is not a valid
-release substitute here.
+remaining packaging caveat is genuinely environmental: a host whose AppStream
+media worker still lacks JPEG-XL, or whose libvips modules are otherwise
+unavailable, would need the CI validation path or a different AppStream
+installation.
 
 ## Remaining hardware and real-launch verification
 
@@ -388,9 +407,11 @@ These are explicit gates, not claims:
 4. **Hardware profile/session tests.** Repeat the Game Profiles manual plan's
    controlled writes (manual start/end, GameMode overlap, review, restore and
    failure) with approval.
-5. **Flatpak on a release host.** Rebuild with AppStream on a toolchain with
-   JPEG-XL-capable libvips (or another validated compose path), validate the
-   catalog, then install and exercise native/Flatpak launcher combinations.
+5. **Release Flatpak artifact.** Rebuild the bundle after the version and
+   changelog are finalized, then run the CI-style bundle install and sandbox
+   UI smoke on the release runner. The local bundle verified the full
+   AppStream catalog and packaged UI at 0.10.0; native/Flatpak launcher
+   combinations still need the real-launch matrix above.
 6. **Long stable idle** with a connected physical mouse, hidden tray and
    receiver heartbeat; the measurements above use demo/source startup and
    fake HID.
@@ -429,9 +450,6 @@ consumer flow is:
 - **Real Steam and physical-mouse validation is absent.** All detection and
   identity safety claims are simulation-backed except for the harmless
   temporary systemd scope and the independent pre-fix reproduction.
-- **Flatpak AppStream is not proven on this host.** The release build/finish
-  must succeed on a host with working JPEG-XL/libvips AppStream tooling and
-  the resulting catalog must be checked.
 - **The version remains 0.10.0.** The branch has an `Unreleased` changelog
   section and is ready for owner review; no release metadata was advanced
   without an authorized release decision.
@@ -449,12 +467,12 @@ consumer flow is:
   widgets and no retained chooser references.
 - `ruff check atk_control scripts tests`: passed.
 - `mypy atk_control`: passed (31 source files).
-- Documentation validation: 45 files, 471 local links, 2 pinned versions.
+- Documentation validation: 45 files, 474 local links, 3 pinned versions.
 - Version-source validation: all still agree on 0.10.0.
 - Screenshot generators (main and Game Profiles dialogs): passed.
-- Flatpak: build-only succeeded; packaged imports, CLI, demo startup and
-  permission checks passed; AppStream finish remains blocked by the host
-  toolchain.
+- Flatpak: full AppStream build and bundle succeeded; packaged imports, CLI,
+  version checks, demo startup, AppStream catalog metadata, permissions and
+  sandboxed UI smoke passed.
 
 ## Operational incident
 

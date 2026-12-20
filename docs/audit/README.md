@@ -9,7 +9,8 @@ gate is listed first.
 
 - [0.11.0 integration, safety checks and next steps](integration-0.11.md)
 - [0.11.0 refinement review](refinement-0.11.md) — independent review fixes,
-  opt-in Steam launch observation, performance and Flatpak limits.
+  opt-in Steam launch observation, performance, full Flatpak/AppStream
+  validation and the remaining limits.
 
 ## Game Profiles (Beta) checks
 

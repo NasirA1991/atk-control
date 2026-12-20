@@ -1,22 +1,25 @@
-Flatpak verification (isolated test installation, not the production app)
+Flatpak verification (isolated user installations, not production)
 
 Environment:
-- Host flatpak-builder 1.4.12
+- Host flatpak-builder 1.4.12, Flatpak 1.18.6
+- Host appstreamcli 1.2.3, libvips 8.19
 - Isolated user installation: /tmp/atk-fp/home (HOME override)
-- Isolated build tree: /tmp/atk-refine-fp
 - Runtime/SDK: org.gnome.Platform / org.gnome.Sdk 50
-- Test branch: refinement, remote refine-test
+- Full bundle: atk-control-0.10.0-x86_64.flatpak, installed as branch master
+- A full repository build was also installed as branch refinement-full for
+  comparison.
 
 Build:
-- Command used --build-only with --state-dir=/tmp/atk-refine-fp/state
-  because /home and /tmp are different filesystems.
-- Both modules built. New Python modules were present in the staged tree:
-  game_detection.py, game_steam_log.py and the existing Game Profiles modules.
-- The full AppStream finish step was not used; see
-  appstream-host-reproduction.txt. The build tree was finalised with
-  flatpak build-finish using the manifest's existing finish arguments,
-  exported with flatpak build-export, and installed only in the isolated home.
-- Installed metadata and permissions:
+- `VIPSHOME=/target ./packaging/flatpak/build.sh 0.10.0 ...` succeeded after
+  the script cleared VIPSHOME. It ran the full finish phase, AppStream compose
+  printed "Success!", and flatpak build-bundle produced the bundle.
+- AppStream exported catalog branches; the installed app contains
+  share/app-info/xmls/io.github.atkcontrol.AtkControl.xml.gz.
+- The source metadata passes appstreamcli validate --no-net.
+- VIPS warnings for optional heif, ImageMagick and OpenSlide modules were
+  unrelated to the build result.
+- The new Python modules are included; no explicit module list was needed.
+- No new permissions. The manifest remains:
   [Context]
   shared=ipc;
   sockets=fallback-x11;wayland;
@@ -26,19 +29,17 @@ Build:
   io.github.atkcontrol.AtkControl.StatusNotifierItem.*=own
   io.github.atkcontrol.AtkControl.StatusNotifierItem=own
   org.freedesktop.Notifications=talk
-  This is unchanged from the branch manifest; no filesystem, system bus,
-  portal, systemd or home permission was added.
 
-Runtime checks (all with --nodevice=all):
-- Python import check: new modules loaded; FLATPAK_ID and /.flatpak-info
-  present; steam_log_candidates() returned 0; scan_installed_games()
-  reported "Installed-game scanning is unavailable inside Flatpak. Add games
-  manually."
-- atkctl --version -> atkctl 0.10.0.
-- atkctl detect-games --duration 1 -> exited 1 with the expected "no linked
-  Steam games" message because the isolated store has no library.
-- Demo app launch (8-second timeout): logged "starting ATK Control 0.10.0
-  (demo=True, tray=False)" and stayed running until the timeout check. The
-  test process was stopped afterwards and no test app remained. GPU/portal
-  warnings were environment noise; there was no Python traceback.
+Runtime checks (all with --nodevice=all unless noted):
+- Package import check: game_detection and game_steam_log load; FLATPAK_ID and
+  /.flatpak-info are present; steam_log_candidates() returns 0;
+  scan_installed_games() reports the expected Flatpak unavailability.
+- `atkctl version` and `atk-control --version` both report 0.10.0.
+- `atkctl detect-games --duration 1` exits 1 with the expected "no linked
+  Steam games" message in the fresh test store.
+- The demo app started (startup log recorded) and was killed after the
+  controlled 5-second check; no sandbox test process remained.
+- The packaged UI smoke passed for the bundle's master branch and for the
+  refinement-full repository build, using the host display and an isolated
+  HOME. See flatpak-ui-smoke.txt.
 - The production Flatpak installation and its branches were not modified.

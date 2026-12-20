@@ -1,0 +1,22 @@
+Packaged UI smoke
+
+The same script used by the Flatpak validation workflow, run with only demo
+data and --nodevice=all.
+
+Host:
+  python3 scripts/ui_smoke.py
+  exit 0
+
+Installed bundle (isolated HOME, branch master):
+  timeout 90s dbus-run-session -- flatpak --user run --branch=master \
+    --nodevice=all --socket=x11 --env=GDK_BACKEND=x11 --env=GTK_A11Y=none \
+    --env=GSK_RENDERER=cairo --env=PYTHONPATH=/app/share/atk-control \
+    --command=python3 io.github.atkcontrol.AtkControl - < scripts/ui_smoke.py
+  exit 0
+
+Full repository build (isolated HOME, branch refinement-full):
+  same command with --branch=refinement-full
+  exit 0
+
+The UI smoke now expects the detection suggestion on native installs and the
+disabled "unavailable inside Flatpak" state in the sandbox.
