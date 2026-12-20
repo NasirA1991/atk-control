@@ -28,6 +28,8 @@ gate is listed first.
 ## ATK HUB research and inventory
 
 - [Ultra Long Range Mode](ultra-range.md) and [model matrix](ultra-range.csv) — vendor evidence and read-only implementation plan.
+- [Ultra Long Range Mode implementation and hardware verification](ultra-long-range-hardware.md) — MAD R+ read/write check, scope and limits.
+- [Ultra Long Range Mode performance assessment](ultra-long-range-performance.md) — foreground probe cost and background-read checks.
 
 - [ATK HUB Web protocol notes](hub.md) — feature gates, protocol findings and
   offline research tools.

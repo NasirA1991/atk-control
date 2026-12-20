@@ -25,6 +25,12 @@ class ViewStateTests(unittest.TestCase):
         second = MouseState(wheel_guard_ms=0, dpi_toggle_enabled=False)
         self.assertNotEqual(state_signature(first), state_signature(second))
 
+    def test_range_switch_changes_trigger_redraw(self) -> None:
+        self.assertNotEqual(
+            state_signature(MouseState(ultra_long_range=False)),
+            state_signature(MouseState(ultra_long_range=True)),
+        )
+
     def test_access_reason_change_updates_tooltips(self) -> None:
         first = MouseState(feature_access={"angle": "read-only"},
                            feature_reasons={"angle": "firmware below minimum"})

@@ -90,6 +90,10 @@ def check(window: MainWindow) -> None:
     assert not window.feature_rows["Wheel guard"][0].get_visible()
     assert not window.extras_note.get_visible()
     assert window.dash_motion_row.get_visible()
+    window._select_page("performance")
+    assert window.range_card.get_visible()
+    assert window.range_switch.get_sensitive()
+    assert not window.range_switch.get_active()
 
     limited = replace(state, feature_access={"polling": "read-only", "motion_sync": "writable",
                                              "xy_dpi": "read-only", "dpi": "writable"})

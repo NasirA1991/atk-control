@@ -31,6 +31,7 @@ def state_signature(state: MouseState) -> tuple:
         state.motion_sync, state.sleep_seconds, state.ripple_control,
         state.straight_line, state.angle_degrees, state.angle_enabled,
         state.performance_mode, state.sensor_mode,
+        state.ultra_long_range,
         state.led_mode, state.led_brightness, state.led_speed, state.profile,
         tuple((button.name, button.action, button.action_id) for button in state.buttons),
         state.supports_angle, state.supports_performance_mode,

@@ -702,6 +702,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._connected = False
         self._link_known = False
         self._loading = False
+        self._range_probe_key: tuple[object, ...] | None = None
         self._reverting_switch: Gtk.Switch | None = None
         self._angle_timer = 0
         self._angle_pending: tuple[int, bool, RequestGuard | None] | None = None
@@ -1215,6 +1216,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         if not self.nav_buttons[page].get_sensitive():
             return
+        previous = self.stack.get_visible_child_name()
         if remember:
             self._last_page = page
         if page == "overview" and not self._connected and self._link_known:
@@ -1226,6 +1228,41 @@ class MainWindow(Adw.ApplicationWindow):
                 button.add_css_class("active")
             else:
                 button.remove_css_class("active")
+        if page == "performance" and previous != "performance" and not self._loading:
+            self._request_range_probe(force=True)
+
+    def _request_range_probe(self, *, force: bool = False) -> None:
+        """Read the V1 range switch only when its page is actually on screen."""
+        state = self._state
+        if (
+            state is None
+            or not self._connected
+            or self._loading
+            or self.stack.get_visible_child_name() != "performance"
+            or state.read_only
+            or state.telemetry_only
+        ):
+            return
+        access = state.feature_access.get("ultra_long_range")
+        reason = state.feature_reasons.get("ultra_long_range")
+        if access in ("read-only", "writable"):
+            eligible = True
+        elif access == "unavailable" and reason in ("not probed yet", "no valid response"):
+            eligible = True
+        else:
+            eligible = False
+        if not eligible:
+            return
+        if not force and state.ultra_long_range_checked:
+            return
+        generation = self._worker_generation()
+        if generation is None or not hasattr(self.worker, "submit"):
+            return
+        key = (generation, state.cid, state.mid, state.profile, state.firmware)
+        if not force and key == self._range_probe_key:
+            return
+        self._range_probe_key = key
+        self.worker.submit("probe_ultra_long_range", key="ultra_long_range_probe")
 
     # -------------------------------------------------------------- overview
     def _build_overview(self) -> Gtk.Widget:
@@ -1491,7 +1528,10 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ----------------------------------------------------------- performance
     def _build_performance(self) -> Gtk.Widget:
-        page, root = self._page("Performance", "Tune the polling link and the sensor's motion processing.")
+        page, root = self._page(
+            "Performance",
+            "Tune the polling link, wireless range and the sensor's motion processing.",
+        )
         rate_card, rate_body = self._card(
             "Report rate",
             "Higher rates deliver fresher input; the 8K dongle makes them worthwhile.",
@@ -1502,6 +1542,23 @@ class MainWindow(Adw.ApplicationWindow):
         self.rate_hint = self._label("Waiting for a mouse…", "row-sub")
         rate_body.append(self.rate_hint)
         root.append(rate_card)
+
+        self.range_card, range_body = self._card(
+            "Wireless",
+            "Settings for the wireless link.",
+        )
+        self.range_switch = Gtk.Switch()
+        self.range_switch.connect(
+            "notify::active",
+            lambda w, _p: self._toggle("ultra_long_range", w, "perf"),
+        )
+        self.range_row = self._setting_row(
+            "Ultra Long Range Mode",
+            "Improves wireless performance at longer distances. Increases battery consumption.",
+            self.range_switch,
+            range_body,
+        )
+        root.append(self.range_card)
 
         self.sensor_mode_card, sensor_body = self._card(
             "Sensor sampling rate",
@@ -2544,6 +2601,7 @@ class MainWindow(Adw.ApplicationWindow):
         signature = state_signature(state)
         if signature == self._last_state_signature:
             self._refresh_devices_if_changed(state)
+            self._request_range_probe()
             return
         self._last_state_signature = signature
         telemetry = bool(state.telemetry_only)
@@ -2594,6 +2652,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._last_device_signature = self._device_signature()
         finally:
             self._loading = False
+        self._request_range_probe()
 
     def _apply_access(self, state: MouseState) -> None:
         controls = {
@@ -2606,6 +2665,7 @@ class MainWindow(Adw.ApplicationWindow):
             "debounce": (self.debounce_dd,), "sleep": (self.sleep_dd,),
             "profile": (self.metric_buttons["profile"], self.profile_card),
             "lighting": (self.lighting_card,),
+            "ultra_long_range": (self.range_switch,),
         }
         for feature, widgets in controls.items():
             for widget in widgets:
@@ -2732,6 +2792,9 @@ class MainWindow(Adw.ApplicationWindow):
         self._set_switch(self.perf_sync, state.motion_sync, self.perf_sync_row)
         self._set_switch(self.perf_ripple, state.ripple_control, self.perf_ripple_row)
         self._set_switch(self.perf_line, state.straight_line, self.perf_line_row)
+        range_access = state.feature_access.get("ultra_long_range")
+        self.range_card.set_visible(range_access in ("read-only", "writable"))
+        self._set_switch(self.range_switch, state.ultra_long_range, self.range_row)
         self.sensor_mode_card.set_visible(bool(state.supports_performance_mode))
         if state.supports_performance_mode:
             current_mode = state.sensor_mode if state.sensor_mode is not None else 0

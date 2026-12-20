@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,17 @@ class MouseState:
         return (not self.read_only and not self.telemetry_only
                 and self.feature_access.get(feature) == "writable")
 
+    def without_feature_access(self) -> "MouseState":
+        """Return a snapshot with observations and write permissions cleared."""
+        return replace(
+            self,
+            feature_access={},
+            feature_reasons={},
+            ultra_long_range=None,
+            ultra_long_range_checked=False,
+            ultra_long_range_reply_length=None,
+        )
+
     # Telemetry
     battery: int | None = None
     charging: bool | None = None
@@ -85,6 +96,11 @@ class MouseState:
     angle_degrees: int | None = None
     performance_mode: bool | None = None
     sensor_mode: int | None = None
+    # ATK HUB's FarDistance / Ultra Long Range Mode.  `checked` separates an
+    # unprobed feature from a probe that failed or returned an unknown value.
+    ultra_long_range: bool | None = None
+    ultra_long_range_checked: bool = False
+    ultra_long_range_reply_length: int | None = None
 
     # Read-only observations from the existing V1 system block.
     wheel_guard_ms: int | None = None

@@ -20,6 +20,7 @@ from .controller import (
     StaleSession,
     V2Controller,
     controller_for,
+    probe_range_for_report,
 )
 from .protocol import DeviceInfo, DeviceNotFound, PermissionDenied, ProtocolError, discover
 from .state import Button, MouseState, read_only_reason
@@ -32,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 _BARRIER_METHODS = frozenset({"profile", "buttons_reset", "add_stage", "remove_stage"})
 _ORDER_BARRIER_METHODS = frozenset({"buttons_reset", "add_stage", "remove_stage"})
+_READ_ONLY_METHODS = frozenset({"probe_ultra_long_range"})
+# Worker operation names corresponding to capabilities.NO_PROFILE_COMMIT.
+_NO_COMMIT_METHODS = frozenset({"ultra_long_range"})
 _METHOD_LABELS = {
     "active_stage": "active DPI stage",
     "add_stage": "DPI stages",
@@ -52,6 +56,8 @@ _METHOD_LABELS = {
     "stage_dpi": "DPI stage",
     "stage_dpi_active": "active DPI stage",
     "straight_line": "straight-line correction",
+    "ultra_long_range": "Ultra Long Range Mode",
+    "probe_ultra_long_range": "Ultra Long Range Mode detection",
 }
 
 
@@ -489,7 +495,10 @@ class DeviceWorker:
             if status == "fatal":
                 return
             if status == "ok":
-                if queued.method != "profile":
+                if (
+                    queued.method not in _READ_ONLY_METHODS
+                    and queued.method not in _NO_COMMIT_METHODS
+                ):
                     wrote = True
             elif queued.method in _ORDER_BARRIER_METHODS:
                 skipped = pending[index:]
@@ -563,13 +572,17 @@ class DeviceWorker:
         if operation is None:
             return "ok"
         try:
-            operation(controller, *queued.args)
+            result = operation(controller, *queued.args)
             full_refresh = queued.method in ("add_stage", "remove_stage")
             state = self._verified_refresh(controller) if full_refresh else controller.state
             if full_refresh:
                 self._last_full = time.monotonic()
             self._store_state(state)
             self._emit_state(state, set())
+            if queued.method == "probe_ultra_long_range" and result is False:
+                self._toast(
+                    "Could not read Ultra Long Range Mode. The current state is unknown."
+                )
             return "ok"
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
@@ -761,6 +774,7 @@ class DeviceWorker:
                 return
             except ProtocolError:
                 state = controller.state
+            state = probe_range_for_report(controller)
             raw = controller.collect_raw_registers() if include_raw else None
             saved = diagnostics.write_report(
                 target,
@@ -1039,6 +1053,8 @@ OPERATIONS: dict[str, Callable[..., Any]] = {
     "remove_stage": lambda c: c.remove_last_stage(),
     "led": _set_led,
     "profile": lambda c, profile: c.set_profile(int(profile)),
+    "ultra_long_range": lambda c, enabled: c.set_ultra_long_range(bool(enabled)),
+    "probe_ultra_long_range": lambda c: c.probe_features(strict=False),
 }
 
 
@@ -1113,6 +1129,9 @@ class DemoWorker:
             supports_button_remap=True,
             supports_lighting=True,
             supports_stage_colors=True,
+            ultra_long_range=False,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
         )
         model = devices.MODEL_BY_CIDMID.get((2, 54))
         receiver = devices.receiver_for(0x1040)
@@ -1274,6 +1293,12 @@ class DemoWorker:
                 state.led_mode, state.led_brightness, state.led_speed = map(int, args[:3])
             elif method == "profile":
                 state.profile = int(args[0])
+            elif method == "ultra_long_range":
+                state.ultra_long_range = bool(args[0])
+                state.ultra_long_range_checked = True
+                state.ultra_long_range_reply_length = 10
+            elif method == "probe_ultra_long_range":
+                state.ultra_long_range_checked = True
         except (IndexError, TypeError, ValueError):
             return
         self._state = state

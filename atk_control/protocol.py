@@ -80,6 +80,11 @@ CMD_CURRENT_PROFILE = 0x0E
 CMD_SET_PROFILE = 0x0F
 CMD_RECEIVER_ONLINE = 0x03
 CMD_RECEIVER_PAIR_STATUS = 0x06
+# ATK HUB calls this feature FarDistance ("Ultra Long Range Mode").  The
+# Compx filter uses command 23 to read one state byte and command 22 to set
+# it.  The Bitmouse V2 command table uses different meanings for these IDs.
+CMD_FAR_DISTANCE = 0x17
+CMD_SET_FAR_DISTANCE = 0x16
 
 # EEPROM map shared by the family.
 ADDR_SYSTEM = 0x0000
@@ -316,6 +321,39 @@ def decode_report(raw: bytes) -> bytes | None:
         payload = bytes(raw[:PAYLOAD_SIZE])
         return payload if report_is_valid(REPORT_ID, payload) else None
     return None
+
+
+def far_distance_from_reply(reply: bytes) -> tuple[bool, int]:
+    """Decode the provisional Compx Ultra Long Range reply.
+
+    The HUB getter reads the first data byte and the setter advertises a
+    ten-byte data area.  The first MAD R+ capture declared ten; accept the
+    reviewed 1-10 range until more V1 models are captured, and record the
+    declared width.  A zero declared length is missing data, not "off"; an
+    explicit first byte of 0 or 1 is the only accepted switch value.
+    """
+    if len(reply) < PAYLOAD_SIZE or reply[0] != CMD_FAR_DISTANCE or reply[1] != 0:
+        raise ProtocolError("unexpected Ultra Long Range reply")
+    length = reply[4]
+    if not 1 <= length <= MAX_EEPROM_CHUNK:
+        raise ProtocolError(
+            f"invalid Ultra Long Range reply length {length}"
+        )
+    value = reply[5]
+    if value not in (0, 1):
+        raise ProtocolError(f"unexpected Ultra Long Range value {value}")
+    return bool(value), length
+
+
+def build_far_distance(enabled: bool) -> bytes:
+    """Build the vendor SetFarDistanceMode frame.
+
+    The HUB declares a ten-byte data area and writes only its first byte.
+    """
+    body = bytes(
+        (0, 0, 0, MAX_EEPROM_CHUNK, 1 if enabled else 0)
+    ) + bytes(MAX_EEPROM_CHUNK - 1)
+    return build_frame(CMD_SET_FAR_DISTANCE, body)
 
 
 def decode_pair(value: int, check: int) -> int | None:
@@ -818,6 +856,18 @@ class CompxTransport:
             return reply[0] == cmd and reply[1] == 0
 
         return self._exchange(build_frame(cmd), matches, retries=attempts)
+
+    def read_far_distance(self) -> tuple[bool, int]:
+        """Read Ultra Long Range Mode without retrying an unverified command."""
+        reply = self._simple_command(CMD_FAR_DISTANCE, attempts=1)
+        return far_distance_from_reply(reply)
+
+    def set_far_distance(self, enabled: bool) -> None:
+        """Set Ultra Long Range Mode once and require the device acknowledgement."""
+        def matches(reply: bytes) -> bool:
+            return reply[0] == CMD_SET_FAR_DISTANCE and reply[1] == 0
+
+        self._exchange(build_far_distance(bool(enabled)), matches, retries=1)
 
     def read_battery(self) -> dict[str, int | bool | None]:
         reply = self._simple_command(CMD_BATTERY)

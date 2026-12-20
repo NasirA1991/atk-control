@@ -10,6 +10,14 @@ reports seeing the option in HUB. The vendor code agrees. No hardware state
 or write has been verified in this review. The running client held the
 receiver lock, so the probe stopped before sending a command.
 
+> **Implementation follow-up (2026-12-20).** The feature was subsequently
+> implemented on the Compx V1 path. The MAD R+ read-only probe and an
+> owner-approved write/readback/HUB/restore check are recorded in
+> [implementation and hardware verification](ultra-long-range-hardware.md);
+> timing and background-read checks are in the
+> [performance assessment](ultra-long-range-performance.md). The original
+> research text below is retained as the vendor-evidence record.
+
 ## Which mice qualify?
 
 | Vendor family | Named candidates | Explicitly excluded | Anonymous filters |

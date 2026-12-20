@@ -507,8 +507,9 @@ class Controller:
     def read_full(self) -> MouseState:
         """Read identity and all readable settings.  Missing optional rows are OK."""
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
+        previous = self.state
         # Invalidate the session before I/O without changing a published snapshot.
-        self.state = replace(self.state, feature_access={}, feature_reasons={})
+        self.state = self.state.without_feature_access()
         cid, mid, firmware = self._identify()
         self.model = (devices.model_for(cid, mid, self.info.vendor_id, self.info.product_id)
                       if cid is not None and mid is not None else None)
@@ -638,6 +639,14 @@ class Controller:
         if before != state.profile:
             raise StaleSession("Profile changed during refresh")
         _check_receiver(self, state)
+        if (previous.ultra_long_range_checked
+                and (previous.vendor_id, previous.product_id, previous.cid,
+                     previous.mid, previous.profile, previous.firmware)
+                == (state.vendor_id, state.product_id, state.cid,
+                    state.mid, state.profile, state.firmware)):
+            state.ultra_long_range = previous.ultra_long_range
+            state.ultra_long_range_checked = True
+            state.ultra_long_range_reply_length = previous.ultra_long_range_reply_length
         self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         self.read_only = state.read_only
@@ -690,6 +699,50 @@ class Controller:
         self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
+
+    def probe_features(self, *, strict: bool = True) -> bool:
+        """Read the reviewed V1 Ultra Long Range state without changing it."""
+        state = self.state
+        allowed, reason = capabilities.ultra_long_range_availability(state, self.model)
+        if not allowed:
+            raise ProtocolError(f"Ultra Long Range Mode is unavailable: {reason}")
+        if (not self.info.supported or self.info.protocol != "v1"
+                or self.model is None or state.telemetry_only
+                or not state.feature_access or state.receiver_online is False
+                or state.vendor_id not in protocol.SUPPORTED_VIDS):
+            raise ProtocolError("Ultra Long Range Mode requires a known, online V1 device")
+        _check_target(self)
+        try:
+            try:
+                enabled, reply_length = self.transport.read_far_distance()
+            except (ProtocolError, OSError):
+                self.state = replace(
+                    state,
+                    feature_access={},
+                    feature_reasons={},
+                    ultra_long_range=None,
+                    ultra_long_range_checked=True,
+                    ultra_long_range_reply_length=None,
+                )
+                self.caps = capabilities.resolve(
+                    self.state, self.model, self.receiver
+                )
+                if strict:
+                    raise
+                return False
+            _check_target(self)
+        except StaleSession:
+            self.state = self.state.without_feature_access()
+            self.caps = capabilities.resolve(self.state, self.model, self.receiver)
+            raise
+        self.state = replace(
+            state,
+            ultra_long_range=enabled,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=reply_length,
+        )
+        self.caps = capabilities.resolve(self.state, self.model, self.receiver)
+        return True
 
     def collect_raw_registers(self, start: int = 0x0000, end: int = 0x00C0,
                               chunk: int = 10) -> dict[int, bytes | None]:
@@ -924,6 +977,31 @@ class Controller:
         mode = self.set_sensor_mode(1 if enabled else 0)
         return mode != 0
 
+    def set_ultra_long_range(self, enabled: bool) -> bool:
+        self._require(
+            self.state.ultra_long_range is not None,
+            "Ultra Long Range Mode has not been read",
+        )
+        self._require(
+            self.state.vendor_flags.get("FarDistance", True) is not False,
+            "HUB excludes Ultra Long Range Mode on this model",
+        )
+        value = bool(enabled)
+        self.transport.set_far_distance(value)
+        time.sleep(0.04)
+        confirmed, reply_length = self.transport.read_far_distance()
+        self._require(
+            confirmed == value,
+            "The mouse did not retain Ultra Long Range Mode",
+        )
+        self.state = replace(
+            self.state,
+            ultra_long_range=confirmed,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=reply_length,
+        )
+        return confirmed
+
     def set_button_action(self, index: int, action: str, force: bool = False) -> str:
         self._require(
             self.state.supports_button_remap,
@@ -1147,7 +1225,7 @@ class Controller:
         time.sleep(0.08)
         confirmed = self._confirm_profile()
         self._require(confirmed == profile, f"The mouse kept profile {confirmed or '?'}")
-        self.state = replace(self.state, profile=profile, feature_access={}, feature_reasons={})
+        self.state = replace(self.state, profile=profile).without_feature_access()
         return profile
 
     def commit_settings(self) -> None:
@@ -1167,7 +1245,7 @@ class Controller:
         if current != self.state.profile:
             # A hardware switch already left the edited bank. Never bounce
             # an unrelated bank or continue with the prior bank's records.
-            self.state = replace(self.state, profile=current, feature_access={}, feature_reasons={})
+            self.state = replace(self.state, profile=current).without_feature_access()
             return
         other = 2 if current == 1 else 1
         switched = False
@@ -1229,7 +1307,7 @@ def _check_receiver(ctl: Controller | V2Controller, snapshot: MouseState | None 
         if None in (state.cid, state.mid) or ctl.transport.read_identity() != (state.cid, state.mid):
             raise StaleSession("Paired mouse changed. Refresh before editing settings.")
     except (ProtocolError, OSError) as exc:
-        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        ctl.state = ctl.state.without_feature_access()
         raise StaleSession(str(exc)) from exc
 
 
@@ -1241,15 +1319,15 @@ def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True)
     try:
         confirmed = ctl._confirm_profile()
     except (ProtocolError, OSError) as exc:
-        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        ctl.state = ctl.state.without_feature_access()
         raise StaleSession(str(exc)) from exc
     if confirmed is None:
-        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        ctl.state = ctl.state.without_feature_access()
         raise StaleSession(
             "The mouse did not confirm its active profile. Refresh before editing settings."
         )
     if confirmed != ctl.state.profile:
-        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        ctl.state = ctl.state.without_feature_access()
         raise StaleSession("Active profile changed. Refresh before editing settings.")
     _check_receiver(ctl)
 
@@ -1291,7 +1369,7 @@ def _guard_read_only(method):
                     ) from exc
             return result
         except StaleSession:
-            self.state = replace(previous, feature_access={}, feature_reasons={})
+            self.state = previous.without_feature_access()
             self.caps = previous_caps
             raise
         except Exception:
@@ -1457,7 +1535,7 @@ class V2Controller:
     def _confirmed_config(self) -> bytes:
         config = self.transport.read_config()
         if self._config_profile(config) != self.state.profile:
-            self.state = replace(self.state, feature_access={}, feature_reasons={})
+            self.state = self.state.without_feature_access()
             raise StaleSession("Cannot verify the active profile after the write")
         return config
 
@@ -1594,7 +1672,7 @@ class V2Controller:
 
     def read_full(self) -> MouseState:
         # Invalidate the session before I/O without changing a published snapshot.
-        self.state = replace(self.state, feature_access={}, feature_reasons={})
+        self.state = self.state.without_feature_access()
         cid, mid, firmware = self._identity()
         self._set_model(cid, mid)
         state = MouseState(
@@ -1920,6 +1998,9 @@ class V2Controller:
     def set_performance_mode(self, enabled: bool) -> bool:
         return self.set_sensor_mode(1 if enabled else 0) != 0
 
+    def set_ultra_long_range(self, enabled: bool) -> bool:
+        raise ProtocolError("Ultra Long Range Mode is not supported on Bitmouse V2")
+
     def set_button_action(self, index: int, action: str, force: bool = False) -> str:
         self._require(not self.read_only, "Button remapping is read-only on this mouse")
         self._require(self.state.supports_button_remap, "Button remapping has not been verified for this model")
@@ -2020,7 +2101,7 @@ class V2Controller:
         self.transport.set_profile(profile)
         actual = self._confirm_profile()
         self._require(actual == profile, f"The mouse kept profile {actual}")
-        self.state = replace(self.state, profile=actual, feature_access={}, feature_reasons={})
+        self.state = replace(self.state, profile=actual).without_feature_access()
         return profile
 
     def commit_settings(self) -> None:
@@ -2051,6 +2132,30 @@ class V2Controller:
             except ProtocolError:
                 result[address] = None
         return result
+
+
+def probe_range_for_report(controller: Controller | V2Controller) -> MouseState:
+    """Let explicit support reports include the current V1 range observation.
+
+    This is intentionally not part of read_full/read_live. The normal report
+    path already performs an explicit read-only refresh; a report is the one
+    diagnostic where an unknown range value would defeat its purpose.
+    """
+    if isinstance(controller, V2Controller):
+        return controller.state
+    state = controller.state
+    if state.feature_reasons.get("ultra_long_range") not in (
+        "not probed yet",
+        "no valid response",
+    ):
+        return state
+    try:
+        controller.probe_features(strict=False)
+    except StaleSession:
+        raise
+    except (ProtocolError, OSError):
+        logger.debug("optional Ultra Long Range probe for report failed", exc_info=True)
+    return controller.state
 
 
 for _controller in (Controller, V2Controller):

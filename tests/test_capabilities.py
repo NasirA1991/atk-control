@@ -297,6 +297,280 @@ class BitmouseTests(unittest.TestCase):
         ctl.transport.set_dpi.assert_not_called()
 
 
+class UltraLongRangeTests(unittest.TestCase):
+    @staticmethod
+    def _range_state(model, protocol, vendor_flags=None):
+        return MouseState(
+            protocol=protocol,
+            cid=model.cid if model else 1,
+            mid=model.mid if model else 1,
+            vendor_id=0x373B,
+            vendor_flags=dict(vendor_flags or {}),
+        )
+
+    def test_local_v1_feature_map_is_data_driven(self):
+        allowed = []
+        excluded = []
+        for model in devices.MODELS + devices.EXPERIMENTAL_MODELS:
+            with self.subTest(cid=model.cid, mid=model.mid):
+                hub = HUB[("v1", model.cid, model.mid)]
+                state = self._range_state(model, "v1")
+                available, _reason = capabilities.ultra_long_range_availability(state, model)
+                expected = hub[2].get("FarDistance") is not False
+                self.assertEqual(available, expected)
+                (allowed if available else excluded).append((model.cid, model.mid))
+        self.assertEqual(len(allowed), 45)
+        self.assertEqual(set(excluded), {(2, 67), (2, 72), (2, 73), (2, 83)})
+        self.assertIn((2, 54), allowed)
+        self.assertIn((1, 3), allowed)
+        self.assertIn((2, 8), allowed)
+
+    def test_v2_profiles_are_all_explicitly_excluded(self):
+        for model in devices.V2_MODELS:
+            with self.subTest(cid=model.cid, mid=model.mid):
+                hub = HUB[("v2", model.cid, model.mid)]
+                self.assertIs(hub[2].get("FarDistance"), False)
+                state = self._range_state(model, "v2")
+                available, reason = capabilities.ultra_long_range_availability(state, model)
+                self.assertFalse(available)
+                self.assertIn("HUB excludes", reason)
+
+    def test_protocol_collision_and_label_only_rows_do_not_grant_access(self):
+        v1_model = devices.MODEL_BY_CIDMID[(2, 8)]
+        v2_model = devices.V2_MODEL_BY_CIDMID[(2, 8)]
+        v1_state = self._range_state(v1_model, "v1")
+        v2_state = self._range_state(v2_model, "v2")
+        self.assertTrue(capabilities.ultra_long_range_availability(v1_state, v1_model)[0])
+        self.assertFalse(capabilities.ultra_long_range_availability(v2_state, v2_model)[0])
+
+        label_only = MouseState(
+            protocol="v1", cid=1, mid=21, vendor_id=0x373B,
+            vendor_flags=dict(HUB[("v1", 1, 21)][2]),
+        )
+        available, reason = capabilities.ultra_long_range_availability(label_only, None)
+        self.assertFalse(available)
+        self.assertIn("local model profile", reason)
+
+        anonymous_v2 = MouseState(
+            protocol="v2", cid=2, mid=37, vendor_id=0x373B,
+            vendor_flags={"FarDistance": True},
+        )
+        available, reason = capabilities.ultra_long_range_availability(anonymous_v2, None)
+        self.assertFalse(available)
+        self.assertIn("no matching HUB identity", reason)
+
+    def test_range_is_not_probed_during_full_refresh(self):
+        ctl = session()
+        state = ctl.read_full()
+        self.assertEqual(state.feature_access["ultra_long_range"], "unavailable")
+        self.assertEqual(state.feature_reasons["ultra_long_range"], "not probed yet")
+        self.assertEqual(ctl.transport.far_distance_reads, 0)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_full_refresh_preserves_a_same_target_observation(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.ultra_long_range = True
+        ctl.probe_features()
+        reads = ctl.transport.far_distance_reads
+        state = ctl.read_full()
+        self.assertTrue(state.ultra_long_range)
+        self.assertTrue(state.ultra_long_range_checked)
+        self.assertEqual(state.ultra_long_range_reply_length, 1)
+        self.assertEqual(state.feature_access["ultra_long_range"], "writable")
+        self.assertEqual(ctl.transport.far_distance_reads, reads)
+
+    def test_full_refresh_clears_the_observation_on_identity_change(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.probe_features()
+        ctl.transport.read_identity = Mock(return_value=(2, 36))
+        state = ctl.read_full()
+        self.assertIsNone(state.ultra_long_range)
+        self.assertFalse(state.ultra_long_range_checked)
+
+    def test_probe_is_read_only_and_records_reply_width(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.ultra_long_range = True
+        ctl.probe_features()
+        self.assertTrue(ctl.state.ultra_long_range)
+        self.assertTrue(ctl.state.ultra_long_range_checked)
+        self.assertEqual(ctl.state.ultra_long_range_reply_length, 1)
+        self.assertEqual(ctl.state.feature_access["ultra_long_range"], "writable")
+        self.assertEqual(ctl.transport.far_distance_reads, 1)
+        self.assertFalse(ctl.transport.writes)
+        self.assertEqual(ctl.transport.profile, 1)
+
+    def test_probe_failure_leaves_unknown_without_writing(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.read_far_distance = Mock(
+            side_effect=protocol.ProtocolError("simulated invalid range reply")
+        )
+        with self.assertRaises(protocol.ProtocolError):
+            ctl.probe_features()
+        self.assertIsNone(ctl.state.ultra_long_range)
+        self.assertTrue(ctl.state.ultra_long_range_checked)
+        self.assertEqual(ctl.state.feature_access["ultra_long_range"], "unavailable")
+        self.assertEqual(ctl.state.feature_reasons["ultra_long_range"], "no valid response")
+        self.assertFalse(ctl.transport.writes)
+        self.assertEqual(ctl.transport.profile, 1)
+
+    def test_worker_probe_failure_returns_unknown_without_raising(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.read_far_distance = Mock(
+            side_effect=protocol.ProtocolError("simulated short range reply")
+        )
+        self.assertFalse(ctl.probe_features(strict=False))
+        self.assertIsNone(ctl.state.ultra_long_range)
+        self.assertTrue(ctl.state.ultra_long_range_checked)
+        self.assertEqual(
+            ctl.state.feature_reasons["ultra_long_range"], "no valid response"
+        )
+        self.assertFalse(ctl.transport.writes)
+
+    def test_probe_discards_value_when_receiver_changes(self):
+        ctl = session()
+        ctl.read_full()
+        original = ctl.transport.read_far_distance
+
+        def read_then_swap():
+            result = original()
+            ctl.transport.read_identity = Mock(return_value=(9, 99))
+            return result
+
+        ctl.transport.read_far_distance = read_then_swap
+        with self.assertRaises(controller.StaleSession):
+            ctl.probe_features()
+        self.assertIsNone(ctl.state.ultra_long_range)
+        self.assertFalse(ctl.state.ultra_long_range_checked)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_profile_change_clears_range_observation(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.probe_features()
+        self.assertTrue(ctl.state.ultra_long_range_checked)
+        ctl.set_profile(2)
+        self.assertIsNone(ctl.state.ultra_long_range)
+        self.assertFalse(ctl.state.ultra_long_range_checked)
+
+    def test_toggle_requires_observation_and_verifies_readback(self):
+        ctl = session()
+        ctl.read_full()
+        with self.assertRaises(ProtocolError):
+            ctl.set_ultra_long_range(True)
+        ctl.probe_features()
+        self.assertTrue(ctl.set_ultra_long_range(True))
+        self.assertTrue(ctl.state.ultra_long_range)
+        self.assertEqual(ctl.transport.far_distance_writes, [True])
+        self.assertTrue(ctl.state.feature_access["ultra_long_range"] == "writable")
+        self.assertNotIn("set_ultra_long_range", cli._PersistingController.WRITE_METHODS)
+
+    def test_failed_readback_restores_the_previous_snapshot(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.probe_features()
+        ctl.transport.read_far_distance = Mock(return_value=(False, 1))
+        with self.assertRaises(ProtocolError):
+            ctl.set_ultra_long_range(True)
+        self.assertFalse(ctl.state.ultra_long_range)
+        self.assertTrue(ctl.state.ultra_long_range_checked)
+        self.assertEqual(ctl.transport.far_distance_writes, [True])
+
+    def test_excluded_and_v2_models_reject_the_toggle(self):
+        for cid, mid in ((2, 67), (2, 83)):
+            with self.subTest(cid=cid, mid=mid):
+                ctl = session("v1", (cid, mid))
+                ctl.read_full()
+                with self.assertRaises(ProtocolError):
+                    ctl.probe_features()
+                with self.assertRaises(ProtocolError):
+                    ctl.set_ultra_long_range(True)
+                self.assertFalse(ctl.transport.far_distance_writes)
+        ctl = session("v2")
+        ctl.read_full()
+        with self.assertRaises(ProtocolError):
+            ctl.set_ultra_long_range(True)
+
+    def test_recognised_model_is_detected_but_never_writable(self):
+        ctl = session("v1", (2, 36))
+        state = ctl.read_full()
+        self.assertTrue(state.read_only)
+        ctl.probe_features()
+        self.assertEqual(ctl.state.feature_access["ultra_long_range"], "read-only")
+        with self.assertRaises(ProtocolError):
+            ctl.set_ultra_long_range(True)
+        self.assertFalse(ctl.transport.far_distance_writes)
+
+    def test_cli_caps_probe_exposes_v1_range(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.ultra_long_range = False
+        ctl = cli._PersistingController(ctl)
+        out = io.StringIO()
+        with patch.object(cli, "_open", return_value=ctl), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["caps", "--probe"]), 0)
+        text = out.getvalue()
+        self.assertIn("Ultra Long Range Mode: off", text)
+        self.assertIn("ultra_long_range: writable", text)
+
+    def test_cli_toggle_probes_and_does_not_commit(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.commit_settings = Mock()
+        out = io.StringIO()
+        with patch.object(cli, "_open", return_value=cli._PersistingController(ctl)), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["ultra-long-range", "on"]), 0)
+        self.assertTrue(ctl.state.ultra_long_range)
+        self.assertIn("Ultra Long Range Mode: on", out.getvalue())
+        ctl.commit_settings.assert_not_called()
+
+    def test_cli_toggle_rejects_v2_before_probing(self):
+        ctl = session("v2")
+        ctl.read_full()
+        ctl.probe_features = Mock()
+        with patch.object(cli, "_open", return_value=cli._PersistingController(ctl)), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["ultra-long-range", "on"]), 1)
+        ctl.probe_features.assert_not_called()
+
+    def test_cli_report_probes_the_range_for_diagnostics(self):
+        ctl = session()
+        ctl.transport.ultra_long_range = True
+        out = io.StringIO()
+        with patch.object(cli, "_open", return_value=cli._PersistingController(ctl)), \
+                patch.object(diagnostics, "_interface_lines", return_value=[]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["report"]), 0)
+        text = out.getvalue()
+        self.assertIn("Ultra Long Range Mode: on", text)
+        self.assertIn("Ultra Long Range reply length: 1", text)
+        self.assertEqual(ctl.transport.far_distance_reads, 1)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_diagnostics_include_range_value_width_and_exclusion(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.ultra_long_range = True
+        ctl.probe_features()
+        with patch.object(diagnostics, "_interface_lines", return_value=[]):
+            report = diagnostics.report_text(ctl.state, caps=ctl.caps)
+        self.assertIn("Ultra Long Range Mode: on", report)
+        self.assertIn("Ultra Long Range reply length: 1", report)
+        self.assertIn("ultra_long_range: writable", report)
+
+        excluded = session("v1", (2, 67))
+        excluded.read_full()
+        with patch.object(diagnostics, "_interface_lines", return_value=[]):
+            report = diagnostics.report_text(excluded.state, caps=excluded.caps)
+        self.assertIn("Ultra Long Range Mode: unknown", report)
+        self.assertIn("HUB excludes this feature for this model", report)
+
+
 class SurfaceTests(unittest.TestCase):
     def test_unmapped_lift_off_level_cannot_be_overwritten(self):
         ctl = session("v2")

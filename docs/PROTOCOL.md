@@ -13,7 +13,7 @@ Use this guide to trace a setting from the Linux HID interface to the owner repo
 | Bytes including ID | 17 | 64 |
 | Mouse identity command | `0x10` | `0x4a` |
 | Settings | EEPROM register blocks | Commands and memory reads |
-| Save behaviour | [Profile round trip](#onboard-profile-commit) | Direct to the active profile |
+| Save behaviour | [Profile round trip](#onboard-profile-commit); Ultra Long Range uses its own direct command | Direct to the active profile |
 
 The descriptor identifies the protocol. The protocol plus CID/MID identifies the mouse variant. For example, `2,8` is the R1 Pro on V1 and the R1 NK on V2. The receiver alone cannot distinguish them.
 
@@ -49,7 +49,7 @@ Linux exposes the `0xFF02`, usage `0x0002` collection through hidraw. The comple
 08 <cmd> <status> <addr_hi> <addr_lo> <len> <data...> <checksum>
 ```
 
-The V1 decoder checks that the 17 bytes sum to `0x55` modulo 256. The main commands are receiver status (`0x03`), battery (`0x04`), EEPROM write (`0x07`), EEPROM read (`0x08`), identity (`0x10`) and firmware (`0x12`).
+The V1 decoder checks that the 17 bytes sum to `0x55` modulo 256. The main commands are receiver status (`0x03`), battery (`0x04`), EEPROM write (`0x07`), EEPROM read (`0x08`), identity (`0x10`), firmware (`0x12`), Ultra Long Range setter (`0x16`) and getter (`0x17`).
 
 ## Registers used
 
@@ -84,6 +84,40 @@ tested mice:
 - MAD R +, profile 1, stage 2: 1200 DPI survived a full power cycle.
 
 The test values were restored to the original 1600 DPI afterward.
+
+## Ultra Long Range Mode (V1)
+
+ATK HUB calls this feature `FarDistance`; it is not lift-off distance. Eligible
+Compx V1 mice use command `0x17` to read a single first data byte and command
+`0x16` to set it. The setter declares a ten-byte data area and writes only its
+first byte. The [hardware verification](audit/ultra-long-range-hardware.md)
+contains the owner-approved frames and restored state.
+
+```text
+request   08 17 00 00 00 00 00 00 00 00 00 00 00 00 00 00 36
+reply     08 17 00 00 00 0a 00 00 00 00 00 00 00 00 00 00 2c
+setter    08 16 00 00 00 0a 01 00 00 00 00 00 00 00 00 2c
+```
+
+- The getter reply uses status 0, a declared length of 10 on the tested MAD R+
+  and the first data byte at offset 5. The provisional decoder accepts declared
+  lengths 1-10 and only the explicit values 0 or 1. A zero declared length is
+  never treated as off.
+- The HUB setter is a direct command. HUB does not pair it with a profile-save
+  command, and the local controller does not perform the EEPROM profile bounce
+  used by other V1 settings. The hardware check confirmed the value across a
+  HID close/reopen; a power-cycle check remains a separate step.
+- HUB's Compx feature map defaults `FarDistance` to true when the model does not
+  explicitly set it false. The local resolver requires a matching HUB identity
+  and local profile, rejects explicit false values and keeps every local
+  Bitmouse V2 profile disabled. Recognised local profiles remain read-only.
+- The app does not add this setting to the normal full/live, battery or
+  hidden/tray loops. `atkctl caps --probe`, the GTK Performance page and
+  explicit support reports request it when a current value is needed. Each
+  request and setter attempt is sent once; identity and active profile are
+  checked before and after the operation.
+- Bitmouse V2 has different meanings for these command IDs and a separate memory
+  read; those are not used here. See [the range research](audit/ultra-range.md).
 
 ## 0xFF05 / 64-byte protocol
 

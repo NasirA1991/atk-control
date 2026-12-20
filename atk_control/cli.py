@@ -12,7 +12,13 @@ import time
 from datetime import datetime
 
 from . import capabilities, config, devices, diagnostics
-from .controller import BUTTON_ACTION_ORDER, Controller, V2Controller, controller_for
+from .controller import (
+    BUTTON_ACTION_ORDER,
+    Controller,
+    V2Controller,
+    controller_for,
+    probe_range_for_report,
+)
 from .logging_setup import configure as configure_logging
 from .protocol import (
     DeviceNotFound,
@@ -38,7 +44,11 @@ class _PersistingController:
 
     # Keep this facade in step with the controller's write map.  Selecting a
     # profile is a bank switch, not a setting, so it does not need a commit.
-    WRITE_METHODS = set(capabilities.WRITE_FEATURE) - {"commit_settings", "set_profile"}
+    WRITE_METHODS = (
+        set(capabilities.WRITE_FEATURE)
+        - {"commit_settings", "set_profile"}
+        - set(capabilities.NO_PROFILE_COMMIT)
+    )
 
     def __init__(self, inner: Controller | V2Controller) -> None:
         self._inner = inner
@@ -164,6 +174,8 @@ def _caps_text(caps: devices.Capabilities) -> str:
 
 
 def _print_discovery(state: MouseState) -> None:
+    if state.ultra_long_range is not None:
+        print(f"Ultra Long Range Mode: {_onoff(state.ultra_long_range)}")
     if state.wheel_guard_ms is not None:
         guard = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "off"
         print(f"Wheel guard: {guard} (experimental readback)")
@@ -344,7 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="include interfaces that do not match the supported protocol")
     caps_parser = sub.add_parser("caps", help="show supported features and ranges")
     caps_parser.add_argument("--probe", action="store_true",
-                             help="read Bitmouse feature advertisements (known V2 only)")
+                             help="read V1 Ultra Long Range Mode or known V2 advertisements")
 
     p = sub.add_parser("battery", help="show battery level and charging state")
     p.add_argument("--json", action="store_true")
@@ -367,6 +379,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("number", type=int)
 
     p = sub.add_parser("motion-sync", help="toggle Motion Sync")
+    p.add_argument("value", type=_parse_onoff)
+
+    p = sub.add_parser("ultra-long-range", help="toggle Ultra Long Range Mode")
     p.add_argument("value", type=_parse_onoff)
 
     p = sub.add_parser("ripple", help="toggle ripple control")
@@ -467,6 +482,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ProtocolError("no controller was opened")
         if args.command in ("report", "support"):
             state = controller.read_full()
+            report_target: Controller | V2Controller = getattr(
+                controller, "_inner", controller
+            )
+            state = probe_range_for_report(report_target)
             raw = controller.collect_raw_registers() if getattr(args, "raw", False) else None
             text = diagnostics.report_text(
                 state, controller.path, controller.caps, raw_registers=raw
@@ -520,10 +539,10 @@ def main(argv: list[str] | None = None) -> int:
             return _status(controller, bool(getattr(args, "json", False)))
         if args.command == "caps":
             if args.probe:
-                target: object = getattr(controller, "_inner", controller)
-                if not isinstance(target, V2Controller):
-                    raise ProtocolError("Feature probe requires Bitmouse V2")
-                target.probe_features()
+                caps_target: Controller | V2Controller = getattr(
+                    controller, "_inner", controller
+                )
+                caps_target.probe_features()
             state = controller.state
             if state.telemetry_only:
                 print(f"{state.model_name} · {state.sensor} (read-only)")
@@ -543,6 +562,19 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.command == "polling":
             return _set_and_print("Polling", f"{controller.set_polling(args.hz)} Hz")
+        if args.command == "ultra-long-range":
+            if controller.state.feature_reasons.get("ultra_long_range") in (
+                "not probed yet",
+                "no valid response",
+            ):
+                range_target: Controller | V2Controller = getattr(
+                    controller, "_inner", controller
+                )
+                range_target.probe_features()
+            return _set_and_print(
+                "Ultra Long Range Mode",
+                _onoff(controller.set_ultra_long_range(args.value)),
+            )
         if args.command == "dpi":
             # 0 is a valid stage index, so test for None rather than truthiness.
             stage = (args.stage - 1) if args.stage is not None else controller.state.active_stage

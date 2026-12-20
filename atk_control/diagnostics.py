@@ -265,6 +265,12 @@ def report_text(state: MouseState, device_path: str | None = None,
         ("Wheel guard (experimental, ms)", state.wheel_guard_ms),
         ("Fast trigger (left, right)", state.fast_trigger),
         ("DPI toggle (experimental)", state.dpi_toggle_enabled),
+        (
+            "Ultra Long Range Mode",
+            "on" if state.ultra_long_range is True else
+            "off" if state.ultra_long_range is False else None,
+        ),
+        ("Ultra Long Range reply length", state.ultra_long_range_reply_length),
         ("Motion Sync", state.motion_sync),
         ("Ripple control", state.ripple_control),
         ("Straight-line correction", state.straight_line),

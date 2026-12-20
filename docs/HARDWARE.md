@@ -52,7 +52,7 @@ The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants c
 | --- | --- |
 | **Overview** | Battery, charging, active DPI, polling rate and profile |
 | **DPI** | A stage is a saved sensitivity. Set X and Y together or separately, select the active stage and adjust stage colours where available. |
-| **Performance** | Polling rate, debounce, sleep timer, Motion Sync, ripple control, straight-line correction, rotation and lift-off distance |
+| **Performance** | Polling rate, Ultra Long Range Mode, debounce, sleep timer, Motion Sync, ripple control, straight-line correction, rotation and lift-off distance |
 | **Buttons** | Standard clicks, back and forward, DPI actions and disabled buttons. Some mice have a sixth button underneath. |
 | **Lighting** | Turn the DPI indicator off or choose steady or breathing effects. |
 | **Device** | Select the active cable or receiver, inspect firmware, switch among up to four profiles or save a support report. |
@@ -64,7 +64,7 @@ The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz,
 
 Open **Device** to see available experimental readings. Wheel guard is the delay used to prevent unintended scrolling. Some Compx mice also expose DPI toggle and left or right fast trigger. Off is a valid reading. A missing row means the app could not establish a value.
 
-For locally profiled Bitmouse devices, `atkctl caps --probe` can query advertised features. It does not change settings. Normal startup skips this request. See the [feature rules and hardware checks](CAPABILITIES.md#read-only-research) and [vendor inventory](audit/catalog.md).
+For locally profiled Bitmouse V2 devices, `atkctl caps --probe` can query advertised features. For eligible Compx V1 devices it reads Ultra Long Range Mode. Neither probe changes settings, and normal startup skips them. The Performance page reads the range value when you open it. See the [feature rules and hardware checks](CAPABILITIES.md#ultra-long-range-mode-fardistance) and [vendor inventory](audit/catalog.md).
 
 ## Limitations
 

@@ -46,7 +46,7 @@ atkctl --device /dev/hidraw22 status
 
 ### Feature discovery
 
-Use `atkctl caps --probe` on a locally profiled Bitmouse V2 device to query advertised features. This optional read may also show DPI toggle state. An advertised feature can be off or locked. Other protocols and catalog-only models skip the query and return an error. See [discovery details](CAPABILITIES.md).
+Use `atkctl caps --probe` on a locally profiled Bitmouse V2 device to query advertised features. This optional read may also show DPI toggle state. On an eligible Compx V1 device it reads Ultra Long Range Mode. An advertised feature can be off or locked. Catalog-only and excluded models return an error instead of guessing. See [discovery details](CAPABILITIES.md) and the [range-mode rules](CAPABILITIES.md#ultra-long-range-mode-fardistance).
 
 ### JSON and monitoring
 
@@ -66,6 +66,10 @@ Catalog-only devices return `null` for unverified DPI and polling ranges.
 
 The experimental fields `wheel_guard_ms`, `fast_trigger` (left and right) and `dpi_toggle_enabled` are
 `null` when unavailable. Zero and `false` mean off. See [eligible models](HARDWARE.md#experimental-readings).
+`ultra_long_range` is also `null` until a range probe has run; `ultra_long_range_checked`
+distinguishes "not probed" from a failed reply, and `ultra_long_range_reply_length`
+records the declared width. Use `atkctl caps --probe` or the toggle command for
+a current CLI reading. `status` does not add a range request to every invocation.
 
 ### Saving a report
 
@@ -75,7 +79,7 @@ Both `report` and `support` accept `-o PATH` or `--output PATH`. Choose an unuse
 atkctl support -o ~/atk-receiver.md
 ```
 
-Both commands accept `--raw` for private investigation. Read the [report privacy guide](DEVICE_REPORTS.md) first.
+Both commands accept `--raw` for private investigation. Read the [report privacy guide](DEVICE_REPORTS.md) first. When the range value has not been observed, an explicit report performs the same read-only Compx range probe so the report records the current state and reply width. It does not change a setting.
 
 ## Write commands
 
@@ -110,6 +114,20 @@ Stage numbers start at 1. Sensor limits determine valid DPI steps. The `0xFF05` 
 | `atkctl angle 0 --off` | Store zero degrees and disable rotation |
 
 In-range distances snap to the nearest supported choice. The app rejects out-of-range values and locks unmapped lift-off levels. Rotation requires a readable angle row and any applicable firmware minimum. Competitive MAX 13K can be read but cannot be selected.
+
+### Wireless
+
+| Example | Effect |
+| --- | --- |
+| `atkctl ultra-long-range on` | Read the current value, then enable Ultra Long Range Mode |
+| `atkctl ultra-long-range off` | Read the current value, then disable it |
+
+The command first reads the feature and then sends the direct Compx V1 setter.
+It verifies the acknowledgement and readback. HUB does not pair this setter with
+a profile-save command, so the app does not perform an inferred profile bounce.
+Eligible verified and experimental local profiles are writable; recognised
+profiles, the four HUB exclusions and all seven local Bitmouse V2 profiles are
+not. The current read is available through `atkctl caps --probe`.
 
 ### Buttons
 
