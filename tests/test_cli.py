@@ -11,7 +11,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atk_control import cli, devices
-from atk_control.protocol import DeviceInfo, DeviceNotFound, ProtocolError
+from atk_control.protocol import (
+    DeviceInfo,
+    DeviceNotFound,
+    PermissionDenied,
+    ProtocolError,
+)
 from atk_control.state import MouseState
 
 
@@ -28,6 +33,50 @@ class _FakeController:
 
     def close(self):
         pass
+
+
+class _LiftOffRecordingController:
+    path = "/dev/null"
+    state = MouseState(model_name="MAD R", cid=2, mid=54)
+    caps = devices.default_capabilities()
+    caps.lift_off_choices = [(1, 1.0), (2, 2.0)]
+
+    def __init__(self) -> None:
+        self.calls = []
+        self.closed = False
+
+    def read_full(self):
+        return self.state
+
+    def set_lift_off_code(self, code):
+        self.calls.append(code)
+        return code
+
+    def close(self):
+        self.closed = True
+
+
+class _OpenController:
+    def __init__(self, fail=None, state=None):
+        self.fail = fail
+        self.state = state or MouseState(model_name="MAD R", cid=2, mid=54)
+        self.caps = devices.default_capabilities()
+        self.path = "/dev/hidraw-test"
+        self.closed = False
+
+    def open(self):
+        if self.fail is not None:
+            raise self.fail
+        return self.state
+
+    def read_full(self):
+        return self.state
+
+    def read_live(self):
+        return self.state
+
+    def close(self):
+        self.closed = True
 
 
 class _StageRecordingController:
@@ -99,6 +148,195 @@ class ButtonCommandTests(unittest.TestCase):
     def test_button_force_flag_is_passed_through(self) -> None:
         ctl = self._run(["button", "1", "disabled", "--force"])
         self.assertEqual(ctl.calls, [(0, "disabled", True)])
+
+
+class LiftOffTests(unittest.TestCase):
+    def test_nonfinite_values_are_rejected_before_any_write(self) -> None:
+        for value in ("nan", "inf", "-inf", "Infinity"):
+            with self.subTest(value=value):
+                ctl = _LiftOffRecordingController()
+                with self.assertRaises(ProtocolError):
+                    cli._set_lod(ctl, value)
+                self.assertEqual(ctl.calls, [])
+
+    def test_out_of_range_values_are_rejected(self) -> None:
+        for value in ("0", "3", "-1"):
+            with self.subTest(value=value):
+                ctl = _LiftOffRecordingController()
+                with self.assertRaises(ProtocolError):
+                    cli._set_lod(ctl, value)
+                self.assertEqual(ctl.calls, [])
+
+    def test_in_range_value_maps_to_nearest_supported_choice(self) -> None:
+        ctl = _LiftOffRecordingController()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli._set_lod(ctl, "1.4"), 0)
+        self.assertEqual(ctl.calls, [1])
+
+
+class PermissionErrorTests(unittest.TestCase):
+    def _denied_info(self):
+        return DeviceInfo(
+            "/dev/hidraw-denied", 0x373B, 0x1040, "MAD 8K", "0215", True
+        )
+
+    def _success_info(self):
+        return DeviceInfo(
+            "/dev/hidraw-ok", 0x373B, 0x1040, "MAD 8K", "0215", True
+        )
+
+    def test_all_denied_reports_permission_exit_code_and_hint(self) -> None:
+        info = self._denied_info()
+        denied = _OpenController(PermissionDenied("mock denied"))
+        with patch("atk_control.cli.discover", return_value=[info]), \
+                patch("atk_control.cli.controller_for", return_value=denied):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["status"]), 3)
+        self.assertIn("udev rule", err.getvalue())
+
+    def test_denied_candidate_then_usable_candidate_succeeds(self) -> None:
+        denied_info = self._denied_info()
+        ok_info = self._success_info()
+        controllers = {
+            denied_info.path: _OpenController(PermissionDenied("mock denied")),
+            ok_info.path: _OpenController(),
+        }
+        with patch(
+            "atk_control.cli.discover", return_value=[denied_info, ok_info]
+        ), patch(
+            "atk_control.cli.controller_for",
+            side_effect=lambda info, debug=False: controllers[info.path],
+        ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["status"]), 0)
+        self.assertTrue(controllers[ok_info.path].closed)
+
+    def test_mixed_failures_use_permission_precedence(self) -> None:
+        denied_info = self._denied_info()
+        error_info = self._success_info()
+        controllers = {
+            denied_info.path: _OpenController(PermissionDenied("mock denied")),
+            error_info.path: _OpenController(ProtocolError("mock protocol error")),
+        }
+        with patch(
+            "atk_control.cli.discover", return_value=[denied_info, error_info]
+        ), patch(
+            "atk_control.cli.controller_for",
+            side_effect=lambda info, debug=False: controllers[info.path],
+        ):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["status"]), 3)
+        self.assertIn("udev rule", err.getvalue())
+
+
+class ReadOnlyHelpTests(unittest.TestCase):
+    def _run(self, state):
+        ctl = _OpenController(state=state)
+        with patch("atk_control.cli._open", return_value=ctl):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = cli.main(["polling", "500"])
+        return code, err.getvalue()
+
+    def test_telemetry_only_has_its_own_message(self) -> None:
+        code, err = self._run(
+            MouseState(model_name="X", protocol="v2", read_only=True,
+                       telemetry_only=True, support="unknown")
+        )
+        self.assertEqual(code, 4)
+        self.assertIn("Battery-only support", err)
+        self.assertIn("Run `atkctl report`", err)
+
+    def test_recognised_models_get_the_verified_reason(self) -> None:
+        code, err = self._run(
+            MouseState(model_name="F1 Pro", read_only=True,
+                       experimental=True, support="recognised")
+        )
+        self.assertEqual(code, 4)
+        self.assertIn("recognized, but its settings are not verified", err)
+        self.assertIn("open a device support issue", err)
+
+    def test_status_reports_battery_only_support(self) -> None:
+        ctl = _OpenController(state=MouseState(
+            model_name="X", protocol="v2", read_only=True,
+            telemetry_only=True, support="unknown",
+        ))
+        out = io.StringIO()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["status"]), 0)
+        self.assertIn("Battery-only support", out.getvalue())
+        self.assertIn("Settings   : unavailable", out.getvalue())
+
+    def test_status_shows_experimental_readbacks(self) -> None:
+        ctl = _OpenController(state=MouseState(
+            model_name="ATK F1 V3 Ultimate+", cid=1, mid=62,
+            wheel_guard_ms=30, dpi_toggle_enabled=False,
+        ))
+        out = io.StringIO()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["status"]), 0)
+        self.assertIn("Wheel guard: 30 ms (experimental readback)", out.getvalue())
+        self.assertIn("DPI toggle : off (experimental readback)", out.getvalue())
+
+        out = io.StringIO()
+        with patch("atk_control.cli._open", return_value=ctl):
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["status", "--json"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["wheel_guard_ms"], 30)
+        self.assertIs(payload["dpi_toggle_enabled"], False)
+
+    def test_unknown_models_get_the_missing_model_reason(self) -> None:
+        code, err = self._run(
+            MouseState(model_name="Unknown", read_only=True,
+                       support="unknown")
+        )
+        self.assertEqual(code, 4)
+        self.assertIn("not in the supported model database", err)
+
+
+class ReportErrorTests(unittest.TestCase):
+    def test_report_output_directory_fails_cleanly(self) -> None:
+        ctl = _OpenController()
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("atk_control.cli._open", return_value=ctl):
+                err = io.StringIO()
+                out = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                    self.assertEqual(cli.main(["report", "-o", folder]), 1)
+            self.assertIn("could not write support report", err.getvalue())
+            self.assertIn(folder, err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            self.assertTrue(ctl.closed)
+
+    def test_discovery_output_directory_fails_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("atk_control.cli._open", side_effect=DeviceNotFound("no device")), \
+                    patch("atk_control.cli.discover_all", return_value=[]):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(["support", "-o", folder]), 1)
+            self.assertIn("could not write discovery report", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+
+    def test_simulated_disk_full_closes_the_controller(self) -> None:
+        ctl = _OpenController()
+        with tempfile.TemporaryDirectory() as folder:
+            target = str(Path(folder) / "report.md")
+            with patch("atk_control.cli._open", return_value=ctl), \
+                    patch(
+                        "atk_control.diagnostics.write_report",
+                        side_effect=OSError("disk full"),
+                    ):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(["support", "-o", target]), 1)
+            self.assertIn("disk full", err.getvalue())
+            self.assertTrue(ctl.closed)
 
 
 class CliTests(unittest.TestCase):
@@ -222,6 +460,26 @@ class CliTests(unittest.TestCase):
         self.assertIn("Discovery report saved", out.getvalue())
 
 
+    def test_automatic_support_names_do_not_overwrite_same_minute(self) -> None:
+        ctl = _FakeController()
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder) / "atk-control-report-test.md"
+            with patch("atk_control.cli._open", return_value=ctl), \
+                    patch(
+                        "atk_control.diagnostics.default_filename",
+                        return_value=str(base),
+                    ):
+                out1 = io.StringIO()
+                out2 = io.StringIO()
+                with contextlib.redirect_stdout(out1):
+                    self.assertEqual(cli.main(["support"]), 0)
+                with contextlib.redirect_stdout(out2):
+                    self.assertEqual(cli.main(["support"]), 0)
+            self.assertTrue(base.exists())
+            self.assertTrue(base.with_name("atk-control-report-test-2.md").exists())
+            self.assertIn("(sanitized)", out1.getvalue())
+            self.assertIn("atk-control-report-test-2.md", out2.getvalue())
+
     def test_read_only_wrapper_rejects_writes(self) -> None:
         inner = _FakeController()
         inner.read_only = True
@@ -240,7 +498,7 @@ class CliTests(unittest.TestCase):
         with patch("atk_control.cli._open", return_value=ctl):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(cli.main(["status"]), 0)
-        self.assertIn("recognised / read-only", out.getvalue())
+        self.assertIn("recognized, but its settings are not verified yet", out.getvalue())
 
 
 if __name__ == "__main__":

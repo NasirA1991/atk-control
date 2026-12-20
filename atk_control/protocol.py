@@ -17,6 +17,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import re
 import select
 import time
 from dataclasses import dataclass
@@ -68,6 +69,7 @@ V2_CMD_READ_FIRMWARE = 0x1C
 V2_CMD_SET_SENSOR_MODE = 0x1F
 V2_CMD_READ_DONGLE_VERSION = 0x88
 V2_CMD_READ_ONLINE = 0x81
+V2_CMD_READ_FEATURES = 0xB1
 
 CMD_READ_EEPROM = 0x08
 CMD_WRITE_EEPROM = 0x07
@@ -269,6 +271,12 @@ def build_v2_frame(command: int, param_length: int, command_length: int,
     return bytes((V2_REPORT_ID,)) + bytes(frame)
 
 
+def feature_bits(mask: int) -> dict[str, bool]:
+    names = ("DPI toggle", "Reverse scrolling", "Sensor offset V2", "13K sensor mode",
+             "Turn around", "Glass mode", "LOD 26", "Frame sync")
+    return {name: bool(mask & (1 << bit)) for bit, name in enumerate(names)}
+
+
 def decode_v2_reply(raw: bytes, command: int) -> bytes | None:
     """Return the data bytes of a matching 0xff05 reply, or None."""
     if not raw:
@@ -288,7 +296,11 @@ def decode_v2_reply(raw: bytes, command: int) -> bytes | None:
         return None
     if data[1] == 0xFF:
         raise ProtocolError(f"device rejected command 0x{command:02x}")
-    length = min(data[5], len(data) - 6)
+    if data[1] != 0 or data[5] > len(data) - 6:
+        return None
+    if command == V2_CMD_READ_FEATURES and (data[5] != 1 or data[3] not in (0, 1)):
+        return None
+    length = data[5]
     return bytes(data[6:6 + length])
 
 
@@ -906,7 +918,9 @@ class V2Transport(CompxTransport):
                     break
                 payload = decode_v2_reply(raw, command)
                 if payload is not None:
-                    return payload
+                    header = raw[1:] if raw.startswith(bytes([V2_REPORT_ID])) else raw
+                    if header[3] == target:
+                        return payload
             last = ProtocolError(
                 f"the mouse did not answer v2 command 0x{command:02x} "
                 "(asleep, out of range, or another app owns it)"
@@ -947,13 +961,12 @@ class V2Transport(CompxTransport):
 
     def read_identity(self) -> tuple[int, int]:
         payload = self._command(V2_CMD_READ_IDENTITY, 8, 6)
-        if len(payload) < 3:
-            raise ProtocolError("short v2 identity reply")
-        cid = payload[1]
-        # The firmware returns a u32 LE here, but only the low byte is used
-        # by the model table.
-        mid = payload[2]
-        return cid, mid
+        if len(payload) != 6 or payload[0] != 0:
+            raise ProtocolError("invalid v2 identity reply")
+        return payload[1], int.from_bytes(payload[2:6], "little")
+
+    def read_features(self) -> dict[str, bool]:
+        return feature_bits(self._command(V2_CMD_READ_FEATURES, 3, 1)[0])
 
     def read_version(self) -> str:
         payload = self._command(V2_CMD_READ_FIRMWARE, 5, 3)
@@ -972,7 +985,9 @@ class V2Transport(CompxTransport):
 
     def read_sensor_mode(self) -> int:
         payload = self.read_memory(74, 1)
-        return payload[0] if payload else 0
+        if not payload:
+            raise ProtocolError("Missing sensor mode")
+        return payload[0]
 
     def read_lighting(self) -> bytes:
         payload = self.read_memory(76, 3)
@@ -1025,17 +1040,16 @@ class V2Transport(CompxTransport):
             raise ValueError("unsupported v2 polling rate")
         self._command(V2_CMD_SET_RATE, 3, 1, bytes((code,)))
         config = self.read_config()
-        return V2_CODE_TO_RATE.get(config[2], hertz)
+        if len(config) < 18 or config[2] not in V2_CODE_TO_RATE:
+            raise ProtocolError("Invalid polling rate confirmation")
+        return V2_CODE_TO_RATE[config[2]]
 
     def set_dpi(self, stage: int, x: int, y: int, color: str, active: bool) -> None:
         if not 0 <= stage <= 7:
             raise ValueError("stage out of range")
-        rgb = (255, 255, 255)
-        if color.startswith("#") and len(color) == 7:
-            try:
-                rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))  # type: ignore[assignment]
-            except ValueError:
-                rgb = (255, 255, 255)
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ProtocolError("Colour must be #rrggbb")
+        rgb = bytes.fromhex(color[1:])
         data = bytes((stage,)) + x.to_bytes(2, "little") + y.to_bytes(2, "little")
         data += bytes((rgb[2], rgb[1], rgb[0], 0, 1 if active else 0))
         self._command(V2_CMD_SET_DPI, 12, 10, data)

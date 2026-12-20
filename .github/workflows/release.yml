@@ -31,6 +31,9 @@ jobs:
           python3 scripts/check_versions.py --tag "$REF_NAME"
           echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Check release notes section
+        run: python3 scripts/release_notes.py "${{ steps.version.outputs.version }}" >/dev/null
+
       - name: Build source tarball
         id: package
         run: |
@@ -53,6 +56,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Install AppStream validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils
       - name: Build AppImage
         run: ./packaging/appimage/build.sh "${{ needs.source.outputs.version }}" dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -70,7 +77,7 @@ jobs:
       - name: Install Flatpak tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
       - name: Build Flatpak bundle

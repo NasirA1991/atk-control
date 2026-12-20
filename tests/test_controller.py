@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from atk_control import controller, devices, protocol
 from atk_control.protocol import DeviceInfo, PermissionDenied, pack_pair, pack_rgb
@@ -64,7 +65,7 @@ class FakeTransport:
         return 2, 54
 
     def read_firmware(self, attempts=1):
-        return "1.24"
+        return "3.00"  # MAD R+ rotation minimum in HUB 3.2.37
 
     def read_profile(self):
         return self.profile
@@ -183,6 +184,70 @@ class _FirstDPIWriteIgnored(FakeTransport):
 
 
 class ControllerTests(unittest.TestCase):
+    def test_reported_system_rows(self) -> None:
+        # Only the system block from issues #11, #19 and #29, respectively.
+        for cid, mid, firmware, row, guard, toggle in (
+            (1, 3, "3.03", "20 35 04 51 02 53 00 55 00 55", 0, None),
+            (1, 62, "1.21", "40 15 05 50 01 54 00 55 00 55", 0, False),
+            (2, 32, "3.15", "01 54 01 54 00 55 00 55 00 55", None, None),
+        ):
+            with self.subTest(cid=cid, mid=mid):
+                self.fake.read_identity = lambda: (cid, mid)
+                self.fake.read_firmware = lambda attempts=1: firmware
+                self.fake.mem[:10] = bytes.fromhex(row)
+                # F1 reports five stages. The base fake only provides four.
+                self.fake.mem[0x1C:0x20] = protocol.pack_dpi_stage(1600, 1600, "ultra")
+                state = self.ctl.read_full()
+                self.assertEqual((state.wheel_guard_ms, state.dpi_toggle_enabled), (guard, toggle))
+        self.assertFalse(self.fake.writes)
+
+    def test_read_only_system_extras_by_identity(self) -> None:
+        for cid, mid, delay, toggle in (
+            (1, 3, 30, None), (1, 37, 30, None), (1, 62, 30, True),
+            (2, 54, None, None), (1, 26, None, None), (1, 250, None, None),
+        ):
+            with self.subTest(cid=cid, mid=mid):
+                self.fake.read_identity = lambda: (cid, mid)
+                self.fake.mem[6:10] = pack_pair(3) + pack_pair(0x81)
+                state = self.ctl.read_full()
+                self.assertEqual((state.wheel_guard_ms, state.dpi_toggle_enabled), (delay, toggle))
+        self.assertFalse(self.fake.writes)
+
+    def test_system_extras_distinguish_off_from_unavailable(self) -> None:
+        self.fake.read_identity = lambda: (1, 62)
+        self.fake.mem[6:10] = pack_pair(0) + pack_pair(3)
+        state = self.ctl.read_full()
+        self.assertEqual(state.wheel_guard_ms, 0)
+        self.assertIs(state.dpi_toggle_enabled, False)
+        self.fake.mem[6:10] = bytes(4)
+        state = self.ctl.read_live()
+        self.assertIsNone(state.wheel_guard_ms)
+        self.assertIsNone(state.dpi_toggle_enabled)
+        self.ctl._read_system_extras(state, b"")
+        self.assertIsNone(state.wheel_guard_ms)
+        self.assertFalse(self.fake.writes)
+
+    def test_read_live_clears_extras_when_the_system_read_fails(self) -> None:
+        self.fake.read_identity = lambda: (1, 62)
+        self.fake.mem[6:10] = pack_pair(3) + pack_pair(0x81)
+        self.ctl.read_full()
+        with patch.object(self.ctl, "_read_optional", return_value=None):
+            state = self.ctl.read_live()
+        self.assertIsNone(state.wheel_guard_ms)
+        self.assertIsNone(state.dpi_toggle_enabled)
+        self.assertFalse(self.fake.writes)
+
+    def test_rotation_requires_model_and_valid_row(self) -> None:
+        for mid, row in ((67, pack_pair(0) + pack_pair(0)), (54, bytes(4))):
+            self.fake.read_identity = lambda: (2, mid)
+            self.fake.mem[0xBD:0xC1] = row
+            state = self.ctl.read_full()
+            self.assertFalse(state.supports_angle)
+            self.assertFalse(self.ctl.caps.angle)
+            with self.assertRaises(protocol.ProtocolError):
+                self.ctl.set_angle(5, True)
+        self.assertFalse(self.fake.writes)
+
     def setUp(self) -> None:
         info = DeviceInfo(
             path="/dev/hidraw-test",
@@ -213,7 +278,7 @@ class ControllerTests(unittest.TestCase):
         state = self.state
         self.assertEqual(state.model_name, "MAD R +")
         self.assertEqual(state.sensor, "PAW3395")
-        self.assertEqual(state.firmware, "1.24")
+        self.assertEqual(state.firmware, "3.00")
         self.assertEqual(state.identity, "2, 54")
         self.assertTrue(state.via_receiver)
         self.assertEqual(state.receiver_name, "MAD 8K Dongle")
@@ -238,6 +303,16 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(state.profile, 2)
         self.assertEqual(len(state.buttons), 5)
         self.assertEqual(state.buttons[0].action, "Left click")
+
+    def test_stage_colour_groups_are_read_once(self) -> None:
+        base = protocol.ADDR_STAGE_COLOR_BASE
+        with patch.object(self.fake, "read_eeprom", wraps=self.fake.read_eeprom) as read:
+            self.ctl.read_full()
+        groups = [
+            call.args[0] for call in read.call_args_list
+            if call.args[0] in (base, base + 8)
+        ]
+        self.assertEqual(groups, [base, base + 8])
 
     def test_corrupt_button_record_preserves_slots_and_addresses(self) -> None:
         # Middle is slot 2.  Its bad checksum must not hide Back/Forward or
@@ -936,7 +1011,8 @@ class V2ControllerTests(unittest.TestCase):
         session = self._controller()
         session.transport.identity = (2, 19)
         state = session.read_full()
-        self.assertEqual(state.model_name, "VXE Dragonfly R2")
+        self.assertEqual(state.model_name, "VXE R2 SE NK")
+        self.assertEqual(state.sensor, "PAW3315")
         self.assertEqual(state.support, devices.SUPPORT_RECOGNISED)
         self.assertTrue(state.read_only)
         self.assertTrue(state.experimental)
@@ -1491,5 +1567,93 @@ class F1V3ControllerTests(unittest.TestCase):
         self.assertEqual(session.set_active_stage(1), 1)
 
 
+class VxeR1ProV1Tests(unittest.TestCase):
+    def _controller(self):
+        class Transport(FakeTransport):
+            def read_identity(self):
+                return 2, 8
+
+            def read_firmware(self, attempts=1):
+                return "1.0.20"
+
+        transport = Transport()
+        put(transport.mem, 0x0000, pack_pair(0x20) + pack_pair(4) + pack_pair(2) + b"\0" * 4)
+        info = DeviceInfo(
+            "/dev/hidraw-r1pro", 0x3554, 0xF505, "VGN/VXE 4K Dongle",
+            "0501", "0109", True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = transport
+        return session
+
+    def test_verified_identity_and_four_kilohertz_ceiling(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE R1 Pro")
+        self.assertEqual(state.sensor, "PAW3395")
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
+        self.assertEqual(session.caps.link_ceiling, 4000)
+        self.assertEqual(session.caps.polling_rates, [125, 250, 500, 1000, 2000, 4000])
+        self.assertTrue(state.dpi_writable)
+        self.assertTrue(state.supports_button_remap)
+        self.assertEqual(session.set_polling(4000), 4000)
+
+
+class VxeR1NkV1Tests(unittest.TestCase):
+    def _controller(self):
+        class Transport(FakeTransport):
+            def read_identity(self):
+                return 2, 67
+
+            def read_firmware(self, attempts=1):
+                return "1.27"
+
+        transport = Transport()
+        put(transport.mem, 0x0000, pack_pair(0x01) + pack_pair(4) + pack_pair(1) + b"\0" * 4)
+        for index, dpi in enumerate((250, 950, 3100, 4750)):
+            put(transport.mem, 0x000C + index * 4,
+                protocol.pack_dpi_stage(dpi, dpi, "step50"))
+        info = DeviceInfo(
+            "/dev/hidraw-r1nk", 0x373B, 0x10C9, "ATK NearLink Dongle",
+            "0119", "0100", True, b"", "v1", True,
+        )
+        session = controller.Controller(info)
+        session.transport = transport
+        return session
+
+    def test_verified_nearlink_identity_and_one_kilohertz_ceiling(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE R1 NK")
+        self.assertEqual(state.sensor, "PAW3395SE")
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
+        self.assertEqual(state.stages, [(250, 250), (950, 950), (3100, 3100), (4750, 4750)])
+        self.assertEqual(session.caps.link_ceiling, 1000)
+        self.assertEqual(len(state.buttons), 6)
+        self.assertFalse(state.supports_angle)
+        self.assertTrue(state.supports_lighting)
+        self.assertTrue(state.supports_stage_colors)
+        self.assertEqual(session.set_polling(500), 500)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadOnlyWriteGuardTests(unittest.TestCase):
+    def test_every_v1_write_method_rejects_a_read_only_model(self) -> None:
+        ctl = controller.Controller(
+            DeviceInfo("/dev/hidraw-ro", 0x373B, 0x1040, "MAD 8K", "0215")
+        )
+        ctl.read_only = True
+        for name in controller._WRITE_METHODS:
+            with self.subTest(method=name):
+                with self.assertRaises(protocol.ProtocolError):
+                    getattr(ctl, name)()
+
+    def test_v2_active_stage_write_rejects_a_read_only_model(self) -> None:
+        session = V2ControllerTests()._controller()
+        session.read_full()
+        session.read_only = True
+        with self.assertRaises(protocol.ProtocolError):
+            session.set_active_stage_dpi(1600, 1600)

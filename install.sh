@@ -153,6 +153,8 @@ if [ "$USER_INSTALL" -eq 0 ] && [ -z "$DESTDIR" ] && [ "$(id -u)" -ne 0 ]; then
     die "a system install needs root; use sudo or pass --user"
 fi
 
+RUNTIME_LAUNCHER="$PREFIX/bin/atk-control"
+
 package_guard
 
 # Check dependencies before copying anything. Packagers set DESTDIR and own the
@@ -214,13 +216,20 @@ rm -rf "$DATA_ROOT/data"
 cp -r "$ROOT/data" "$DATA_ROOT/data"
 chmod -R u=rwX,go=rX "$DATA_ROOT"
 
+# Quote literal paths for the generated /bin/sh scripts. Only the inherited
+# PYTHONPATH expansion should be evaluated when a launcher runs.
+quote_for_launcher() {
+    printf '%s' "$1" | sed 's/["`$\\]/\\&/g'
+}
+launcher_path="$(quote_for_launcher "$RUNTIME_LAUNCHER")"
+data_path="$(quote_for_launcher "$INSTALL_DATA_ROOT")"
 cat > "$BIN_DIR/atk-control" <<EOF
 #!/bin/sh
-PYTHONPATH="$INSTALL_DATA_ROOT\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
+ATK_CONTROL_LAUNCHER="$launcher_path" PYTHONPATH="$data_path\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
 EOF
 cat > "$BIN_DIR/atkctl" <<EOF
 #!/bin/sh
-PYTHONPATH="$INSTALL_DATA_ROOT\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control.cli "\$@"
+PYTHONPATH="$data_path\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control.cli "\$@"
 EOF
 chmod 755 "$BIN_DIR/atk-control" "$BIN_DIR/atkctl"
 
@@ -237,17 +246,18 @@ install -Dm644 "$ROOT/data/icons/hicolor/scalable/apps/atk-control.svg" \
     "$ICON_ROOT/scalable/apps/io.github.atkcontrol.AtkControl.svg"
 install -Dm644 "$ROOT/data/applications/io.github.atkcontrol.AtkControl.desktop" \
     "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop"
-if [ "$USER_INSTALL" -eq 1 ]; then
-    python3 - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$BIN_DIR/atk-control" <<'PY'
+if [ "$USER_INSTALL" -eq 1 ] || [ "$PREFIX" != "/usr" ]; then
+    python3 - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$RUNTIME_LAUNCHER" <<'PY'
 import sys
 from pathlib import Path
 
 desktop_file = Path(sys.argv[1])
 executable = sys.argv[2]
-escaped = executable.replace("\\", "\\\\")
+escaped = executable.replace("\\", "\\\\").replace("%", "%%")
 for special in ('"', "`", "$"):
     escaped = escaped.replace(special, "\\" + special)
 
+escaped = escaped.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
 content = desktop_file.read_text(encoding="utf-8")
 if content.count("Exec=atk-control\n") != 1:
     raise SystemExit("install.sh: desktop entry has no unique launcher command")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,6 +14,7 @@ except (ImportError, ValueError) as exc:  # GTK/Adwaita not installed
     main = None
     _IMPORT_ERROR = exc
 
+from atk_control import config
 from atk_control.state import MouseState
 
 
@@ -70,7 +73,7 @@ class TrayLifecycleTests(unittest.TestCase):
         app._tray_fallback_shown = False
         app._latest_state = None
         app._latest_link = (False, None)
-        app._low_battery_notified = False
+        app._low_battery_notified = set()
         app.send_notification = Mock()
         return app
 
@@ -103,6 +106,40 @@ class TrayLifecycleTests(unittest.TestCase):
             app._apply_state(MouseState(model_name="MAD R+", battery=30), set())
             app.send_notification.assert_called_once()
 
+    def test_low_battery_latch_is_per_device_and_hysteretic(self) -> None:
+        app = self._notification_app()
+        with patch("atk_control.app.config.load", return_value={
+            "low_battery_notifications": True,
+            "low_battery_threshold": 30,
+        }):
+            def a(battery, charging=False):
+                return MouseState(
+                    model_name="MAD R+", cid=2, mid=54,
+                    battery=battery, charging=charging,
+                )
+
+            def b(battery, charging=False):
+                return MouseState(
+                    model_name="VXE R1", cid=2, mid=12,
+                    battery=battery, charging=charging,
+                )
+
+            app._apply_state(a(10), set())
+            self.assertEqual(app.send_notification.call_count, 1)
+            app._apply_state(a(None), set())
+            app._apply_state(a(10), set())
+            self.assertEqual(app.send_notification.call_count, 1)
+            app._apply_state(b(8), set())
+            self.assertEqual(app.send_notification.call_count, 2)
+            app._apply_state(b(None), set())
+            app._apply_state(b(8), set())
+            self.assertEqual(app.send_notification.call_count, 2)
+            app._apply_state(b(8, charging=True), set())
+            app._apply_state(b(8), set())
+            self.assertEqual(app.send_notification.call_count, 3)
+            app._apply_state(a(10), set())
+            self.assertEqual(app.send_notification.call_count, 3)
+
     def test_low_battery_notification_can_be_disabled(self) -> None:
         app = self._notification_app()
         with patch("atk_control.app.config.load", return_value={
@@ -111,6 +148,32 @@ class TrayLifecycleTests(unittest.TestCase):
         }):
             app._apply_state(MouseState(model_name="MAD R+", battery=10), set())
             app.send_notification.assert_not_called()
+
+    def test_preferences_cache_reloads_after_config_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": folder}
+        ), patch("atk_control.app.config.load", wraps=config.load) as load:
+            config.save({"tray_icon_style": "ring"})
+            app = AtkApplication.__new__(AtkApplication)
+            app._preferences_cache = None
+            self.assertEqual(app._preferences()["tray_icon_style"], "ring")
+            self.assertEqual(load.call_count, 1)
+            self.assertEqual(app._preferences()["tray_icon_style"], "ring")
+            self.assertEqual(load.call_count, 1)
+            config.save({"tray_icon_style": "number"})
+            self.assertEqual(app._preferences()["tray_icon_style"], "number")
+            self.assertEqual(load.call_count, 2)
+
+    def test_unknown_or_retired_tray_style_is_not_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": folder}
+        ):
+            config.save({"tray_icon_style": "ring"})
+            app = AtkApplication.__new__(AtkApplication)
+            app.tray = None
+            app.window = None
+            app._tray_style("quad")
+            self.assertEqual(config.load()["tray_icon_style"], "ring")
 
     def test_start_minimized_config_is_passed_to_the_application(self) -> None:
         with patch("atk_control.app.config.load", return_value={
@@ -128,6 +191,20 @@ class TrayLifecycleTests(unittest.TestCase):
         app.worker.submit.assert_called_once_with(
             "stage_dpi_active", 1600, 1600, key="tray-dpi"
         )
+
+    def test_stale_state_and_link_callbacks_are_ignored(self) -> None:
+        app = self._notification_app()
+        app.worker.generation = 2
+        stale_state = MouseState(model_name="Stale", battery=80)
+        self.assertFalse(app._apply_state(stale_state, set(), generation=1))
+        self.assertIsNone(app._latest_state)
+        fresh_state = MouseState(model_name="Fresh", battery=80)
+        with patch("atk_control.app.config.load", return_value={}):
+            self.assertFalse(app._apply_state(fresh_state, set(), generation=2))
+        self.assertEqual(app._latest_state.model_name, "Fresh")
+        app._latest_link = (False, None)
+        self.assertFalse(app._apply_link(True, None, generation=1))
+        self.assertEqual(app._latest_link, (False, None))
 
     def test_disconnect_keeps_the_tray_item_registered(self) -> None:
         tray = _FakeTray()

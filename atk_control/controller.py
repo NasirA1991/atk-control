@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import logging
 import time
+from dataclasses import replace
 
-from . import devices, protocol
+from . import capabilities, devices, protocol
 from .protocol import (
     ADDR_ADVANCED,
     ADDR_ANGLE,
@@ -87,6 +89,10 @@ DEFAULT_BUTTON_ACTIONS = (
     "left", "right", "middle", "back", "forward", "dpi_cycle",
 )
 LOD_MM_BY_CODE = {1: 1.0, 2: 2.0, 3: 0.7}
+PROFILE_CONFIRM_ATTEMPTS = 2
+PROFILE_CONFIRM_DELAY = 0.05
+SENSOR_MODE_CONFIRM_ATTEMPTS = 2
+SENSOR_MODE_CONFIRM_DELAY = 0.05
 
 
 def button_action_key(key_class: int, value1: int, value2: int) -> str:
@@ -111,6 +117,14 @@ def pack_button_record(key_class: int, value1: int, value2: int) -> bytes:
     total = (key_class + value1 + value2) & 0xFF
     return bytes((key_class & 0xFF, value1 & 0xFF, value2 & 0xFF,
                   (0x55 - total) & 0xFF))
+
+
+class StaleSession(ProtocolError):
+    """A queued edit no longer has a confirmed device and profile."""
+
+
+class PersistenceUncertain(ProtocolError):
+    """A write was applied, but its saved state could not be confirmed."""
 
 
 class LeftClickLockout(ProtocolError):
@@ -245,6 +259,19 @@ class Controller:
                 pass
         return cid, mid, firmware
 
+    def _read_system_extras(self, state: MouseState, system: bytes) -> None:
+        capabilities.system_extras(state, system)
+
+    def _observe_system(self, state: MouseState, system: bytes) -> None:
+        self._read_system_extras(state, system)
+        state.polling_observed = (len(system) >= 2 and
+                                  decode_pair(*system[:2]) in protocol.POLLING_FROM_CODE)
+        count = decode_pair(*system[2:4]) if len(system) >= 4 else None
+        active = decode_pair(*system[4:6]) if len(system) >= 6 else None
+        state.stages_observed = (count is not None and active is not None
+                                 and 0 <= active < count <= 8 and count == len(state.stages)
+                                 and active == state.active_stage)
+
     def _decode_system(self, system: bytes) -> tuple[int, int, int]:
         rate_code = system[0] if system else 0
         polling = protocol.POLLING_FROM_CODE.get(rate_code, self.state.polling_rate)
@@ -273,9 +300,12 @@ class Controller:
 
     def _read_colors(self, count: int) -> list[str]:
         colors: list[str] = []
+        groups: dict[int, bytes | None] = {}
         for index in range(max(1, min(count, 8))):
             group_address = ADDR_STAGE_COLOR_BASE + (index // 2) * 8
-            raw = self._read_optional(group_address, 8)
+            if group_address not in groups:
+                groups[group_address] = self._read_optional(group_address, 8)
+            raw = groups[group_address]
             if raw is None:
                 return []
             color = unpack_rgb(raw[(index % 2) * 4:(index % 2) * 4 + 4])
@@ -325,14 +355,37 @@ class Controller:
             return None, None
         return signed, bool(enabled)
 
+    def _decode_sensor_mode(self, raw: bytes | None) -> int | None:
+        if raw is None or len(raw) != 6:
+            return None
+        enabled = decode_pair(*raw[:2])
+        delay = decode_pair(*raw[2:4])
+        mode = decode_pair(*raw[4:6])
+        # HUB stores sleep enable and delay here, not a fixed signature.
+        # The zero-delay layout was captured on MAD R+ firmware 3.00.
+        if enabled not in (0, 1) or delay is None or mode not in (0, 1, 2, 3):
+            return None
+        if delay == 6 or (enabled == delay == 0 and self.model == devices.MODEL_BY_CIDMID[2, 54]):
+            return mode
+        return None
+
     def _read_sensor_mode(self) -> int | None:
-        raw = self._read_optional(ADDR_SENSOR_MODE, 6)
-        if raw is None or len(raw) < 6:
-            return None
-        if raw[2] != 0x06 or raw[3] != 0x4F:
-            return None
-        mode = decode_pair(raw[4], raw[5])
-        return mode if mode in (0, 1, 2, 3) else None
+        return self._decode_sensor_mode(self._read_optional(ADDR_SENSOR_MODE, 6))
+
+    def _confirm_sensor_mode(self, expected: int) -> int | None:
+        """Read back a sensor-mode change without repeating the write."""
+        last: int | None = None
+        for attempt in range(SENSOR_MODE_CONFIRM_ATTEMPTS):
+            if attempt:
+                _check_receiver(self)
+            mode = self._read_sensor_mode()
+            if mode is not None:
+                last = mode
+            if mode == expected:
+                return mode
+            if attempt + 1 < SENSOR_MODE_CONFIRM_ATTEMPTS:
+                time.sleep(SENSOR_MODE_CONFIRM_DELAY)
+        return last
 
     def _read_lighting(self) -> tuple[int | None, int | None, int | None]:
         raw = self._read_optional(ADDR_DPI_LIGHT, 8)
@@ -355,11 +408,37 @@ class Controller:
             speed_index = 1
         return mode, brightness, speed_index
 
-    def _read_profile(self) -> int | None:
+    def _read_profile_strict(self) -> int | None:
         profile = self.transport.read_profile()
         if profile is None:
             return None
         return profile + 1
+
+    def _read_profile(self) -> int | None:
+        try:
+            return self._read_profile_strict()
+        except ProtocolError:
+            return None
+
+    def _confirm_profile(self) -> int | None:
+        """Retry an incomplete profile read, never a profile switch.
+
+        A valid but different bank is returned immediately for the caller to
+        classify as stale.  The receiver identity is checked again before a
+        retry so a transient read can never confirm another mouse.
+        """
+        for attempt in range(PROFILE_CONFIRM_ATTEMPTS):
+            if attempt:
+                _check_receiver(self)
+            try:
+                profile = self._read_profile_strict()
+            except (ProtocolError, OSError):
+                profile = None
+            if profile is not None:
+                return profile
+            if attempt + 1 < PROFILE_CONFIRM_ATTEMPTS:
+                time.sleep(PROFILE_CONFIRM_DELAY)
+        return None
 
     def _read_buttons(self, include_bottom: bool = True) -> list[Button]:
         """Return all button slots without collapsing unreadable records.
@@ -428,16 +507,11 @@ class Controller:
     def read_full(self) -> MouseState:
         """Read identity and all readable settings.  Missing optional rows are OK."""
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
+        # Invalidate the session before I/O without changing a published snapshot.
+        self.state = replace(self.state, feature_access={}, feature_reasons={})
         cid, mid, firmware = self._identify()
-        if cid is not None and mid is not None:
-            # The mouse answered its identity, so trust only the identity
-            # table.  Falling back to the USB id here would grant writes to a
-            # model this app never actually identified, and shared receivers
-            # make that a real risk.
-            self.model = devices.MODEL_BY_CIDMID.get((cid, mid))
-        else:
-            self.model = devices.MODEL_BY_USB.get((self.info.vendor_id, self.info.product_id))
-        self.read_only = self.model is None or self.model.read_only
+        self.model = (devices.model_for(cid, mid, self.info.vendor_id, self.info.product_id)
+                      if cid is not None and mid is not None else None)
         # Use the identified sensor's DPI family while decoding stages.  The
         # conservative default would decode a PAW3950 Ultra stage incorrectly.
         self.caps = devices.capabilities_for(
@@ -447,9 +521,14 @@ class Controller:
             usb_name=self.info.product_name,
         )
 
-        system = self._read_with_retries(ADDR_SYSTEM, 10)
+        # Bracket the settings reads so a bank switch cannot publish a
+        # mixture of rows from two profiles.
+        before = self._read_profile() if self.model else None
+        # A catalog label is still useful when the firmware omits the system row.
+        system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model is not None
+                  else self._read_optional(ADDR_SYSTEM, 10) or b"")
         polling, count, active = self._decode_system(system)
-        stages = self._read_stages(count)
+        stages = self._read_stages(count) if self.model else []
         if self.model is not None:
             model_name = self.model.name
         elif self.info.is_receiver:
@@ -472,18 +551,12 @@ class Controller:
             receiver_name=self.receiver.name if self.receiver else "",
             receiver_pid=self.receiver.product_id if self.receiver else None,
             wired=not self.info.is_receiver,
-            read_only=self.read_only,
-            experimental=bool(self.model and self.model.experimental),
-            support=self.model.support if self.model else "unknown",
-            dpi=stages[active][0],
-            dpi_y=stages[active][1],
+            dpi=stages[active][0] if stages else 0,
+            dpi_y=stages[active][1] if stages else 0,
             stages=stages,
             active_stage=active,
             stage_count=count,
-            dpi_writable=bool(self.model and self.model.dpi_writable),
             polling_rate=polling,
-            supports_sensor_max=bool(self.model and self.model.sensor_max),
-            supports_button_remap=bool(self.model and self.model.button_remap),
         )
 
         try:
@@ -505,6 +578,16 @@ class Controller:
         except ProtocolError:
             pass
 
+        capabilities.identify(state, self.model)
+        if not self.info.supported or self.info.protocol != state.protocol:
+            state.read_only = True
+        self._observe_system(state, system)
+        if self.model is None:
+            _check_receiver(self, state)
+            self.state = state
+            self.read_only = True
+            self.caps = capabilities.resolve(state, self.model, self.receiver)
+            return state
         advanced = self._read_advanced()
         state.debounce_ms = advanced["debounce"] if isinstance(advanced["debounce"], int) else None
         state.motion_sync = advanced["motion_sync"] if isinstance(advanced["motion_sync"], bool) else None
@@ -520,35 +603,26 @@ class Controller:
                 state.lod_mm = lod_mm(code)
 
         angle, angle_enabled = self._read_angle()
-        if angle is not None:
+        if angle is not None and self.model is not None and self.model.angle_supported:
             state.angle_degrees = angle
             state.angle_enabled = angle_enabled
-            state.supports_angle = True
 
         sensor_mode = self._read_sensor_mode()
         if sensor_mode is not None:
             state.sensor_mode = sensor_mode
             state.performance_mode = sensor_mode != 0
-            state.supports_performance_mode = True
 
         led_mode, led_brightness, led_speed = self._read_lighting()
         if led_mode is not None:
             state.led_mode = led_mode
             state.led_brightness = led_brightness
             state.led_speed = led_speed
-            state.supports_lighting = True
 
         colors = self._read_colors(count)
         if colors:
             state.stage_colors = colors
-            state.supports_stage_colors = True
 
-        try:
-            state.profile = self._read_profile()
-        except ProtocolError:
-            state.profile = None
-
-        state.buttons = self._read_buttons(self.model.bottom_button if self.model else True)
+        state.buttons = self._read_buttons(self.caps.bottom_button and state.vendor_flags.get("BottomButton", True))
 
         receiver_info = self._read_receiver()
         if receiver_info is not None:
@@ -560,32 +634,20 @@ class Controller:
             # mouse answered means the link is up.
             state.receiver_online = True
 
+        state.profile = self._read_profile()
+        if before != state.profile:
+            raise StaleSession("Profile changed during refresh")
+        _check_receiver(self, state)
         self.state = state
-        self.caps = devices.capabilities_for(
-            model=self.model,
-            receiver=self.receiver,
-            sensor_name=state.sensor,
-            active_polling=state.polling_rate,
-            debounce=state.debounce_ms,
-            sleep=state.sleep_seconds,
-            usb_name=state.usb_name,
-        )
-        # Discovered rows take precedence over the conservative model table.
-        self.caps.performance_mode = self.caps.performance_mode or state.supports_performance_mode
-        self.caps.dpi_lighting = self.caps.dpi_lighting and state.supports_lighting
-        self.caps.stage_colors = self.caps.stage_colors and state.supports_stage_colors
-        # The model capability is authoritative for the window and support
-        # report too.  A readable register row alone must not expose controls
-        # the vendor disables (for example DPI RGB on the A9 Ultra Max 2.0).
-        state.supports_lighting = self.caps.dpi_lighting
-        state.supports_stage_colors = self.caps.stage_colors
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
+        self.read_only = state.read_only
         return state
 
     def read_live(self) -> MouseState:
         """Cheap poll used between full refreshes."""
-        if not self.state.model_name:
+        if not self.state.feature_access:
             return self.read_full()
-        state = self.state
+        state = replace(self.state)
         try:
             battery = self.transport.read_battery()
             percent = battery.get("percent")
@@ -608,7 +670,7 @@ class Controller:
         if system is not None:
             polling, count, active = self._decode_system(system)
             state.polling_rate = polling
-            if count != state.stage_count or active != state.active_stage:
+            if self.model and (count != state.stage_count or active != state.active_stage):
                 try:
                     stages = self._read_stages(count)
                     state.stages = stages
@@ -617,10 +679,16 @@ class Controller:
                     state.dpi, state.dpi_y = stages[active]
                 except ProtocolError:
                     pass
+        self._observe_system(state, system or b"")
         receiver_info = self._read_receiver()
         if receiver_info is not None:
             state.receiver_online = bool(receiver_info["online"])
             state.rf_id = receiver_info["rf_id"]
+        if self.model and self._read_profile() != state.profile:
+            return self.read_full()
+        _check_receiver(self, state)
+        self.state = state
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
     def collect_raw_registers(self, start: int = 0x0000, end: int = 0x00C0,
@@ -671,7 +739,8 @@ class Controller:
         self.transport.write_eeprom(ADDR_SYSTEM, pack_pair(code))
         time.sleep(0.12)
         confirmed = self.transport.read_eeprom(ADDR_SYSTEM, 10)
-        actual = protocol.POLLING_FROM_CODE.get(confirmed[0])
+        code = decode_pair(*confirmed[:2]) if len(confirmed) >= 2 else None
+        actual = protocol.POLLING_FROM_CODE.get(code) if code is not None else None
         self._require(actual == hertz, f"The mouse kept {actual or 'an unknown'} Hz")
         self.state.polling_rate = hertz
         return hertz
@@ -706,6 +775,8 @@ class Controller:
         for attempt in range(3):
             try:
                 return self.set_stage_dpi(active, x, y)
+            except StaleSession:
+                raise
             except ProtocolError as exc:
                 last_error = exc
                 if attempt < 2:
@@ -718,9 +789,10 @@ class Controller:
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         y = x if y is None else y
+        restriction = capabilities.dpi_restriction(self.state, self.caps, x, y)
+        if restriction:
+            raise ProtocolError(restriction)
         family = self.caps.sensor.family
-        if x not in self.caps.dpi_options or y not in self.caps.dpi_options:
-            raise ProtocolError(f"{x}×{y} DPI is not supported by {self.caps.sensor.name}")
         packed = pack_dpi_stage(x, y, family)
         address = ADDR_DPI_BASE + index * 4
         self.transport.write_eeprom(address, packed)
@@ -746,7 +818,9 @@ class Controller:
             raise ProtocolError("Colour must be #rrggbb")
         group_address = ADDR_STAGE_COLOR_BASE + (index // 2) * 8
         group = bytearray(self.transport.read_eeprom(group_address, 8))
+        self._require(len(group) == 8, "Incomplete stage colour group")
         group[(index % 2) * 4:(index % 2) * 4 + 4] = packed
+        _check_target(self)
         self.transport.write_eeprom(group_address, bytes(group))
         time.sleep(0.03)
         confirmed_raw = self.transport.read_eeprom(group_address, 8)
@@ -771,7 +845,9 @@ class Controller:
 
     def _write_advanced_pair(self, offset: int, value: int, label: str) -> int:
         block = bytearray(self.transport.read_eeprom(ADDR_ADVANCED, 10))
+        self._require(len(block) == 10, "Incomplete advanced settings row")
         block[offset:offset + 2] = pack_pair(value)
+        _check_target(self)
         self.transport.write_eeprom(ADDR_ADVANCED, bytes(block))
         time.sleep(0.04)
         confirmed = self.transport.read_eeprom(ADDR_ADVANCED, 10)
@@ -833,10 +909,12 @@ class Controller:
                 "Competitive MAX has not been verified for this model; use ATK HUB for it",
             )
         row = bytearray(self.transport.read_eeprom(ADDR_SENSOR_MODE, 6))
+        self._require(self._decode_sensor_mode(bytes(row)) is not None, "Invalid sensor mode row")
         row[4:6] = pack_pair(mode)
+        _check_target(self)
         self.transport.write_eeprom(ADDR_SENSOR_MODE, bytes(row))
         time.sleep(0.04)
-        confirmed = self._read_sensor_mode()
+        confirmed = self._confirm_sensor_mode(mode)
         self._require(confirmed == mode, "The mouse did not retain the sensor sampling mode")
         self.state.sensor_mode = mode
         self.state.performance_mode = mode != 0
@@ -853,20 +931,24 @@ class Controller:
         )
         self._require(0 <= index < len(BUTTON_NAMES), "Button index out of range")
         self._require(action in BUTTON_ACTIONS, "Unsupported button action")
-        if index == 5 and self.model is not None and not self.model.bottom_button:
+        if index == 5 and not self.caps.bottom_button:
             raise ProtocolError("This mouse has no bottom button")
         if not self.state.buttons:
             raise ProtocolError("Button assignments are not readable on this mouse")
+        self.state.buttons = self._read_buttons(self.caps.bottom_button)
         if index < len(self.state.buttons) and not self.state.buttons[index].readable:
             raise ProtocolError(
                 f"The {BUTTON_NAMES[index]} button record is unreadable; "
                 "restore defaults before remapping it"
             )
+        if index >= len(self.state.buttons):
+            raise ProtocolError("Button record is unreadable")
         if not force and removes_last_left_click(self.state.buttons, index, action):
             raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
         key_class, value1, value2, label = BUTTON_ACTIONS[action]
         address = button_address(index)
         packed = pack_button_record(key_class, value1, value2)
+        _check_target(self)
         self.transport.write_eeprom(address, packed)
         time.sleep(0.04)
         confirmed = self.transport.read_eeprom(address, 4)
@@ -891,7 +973,9 @@ class Controller:
         snapshot = []
         for index in indices:
             address = button_address(index)
-            snapshot.append((address, self.transport.read_eeprom(address, 4)))
+            raw = self.transport.read_eeprom(address, 4)
+            self._require(len(raw) == 4, "Incomplete button snapshot")
+            snapshot.append((address, raw))
         applied = 0
         try:
             for index, action in enumerate(DEFAULT_BUTTON_ACTIONS):
@@ -900,14 +984,18 @@ class Controller:
                 key_class, value1, value2, _label = BUTTON_ACTIONS[action]
                 packed = pack_button_record(key_class, value1, value2)
                 address = button_address(index)
-                self.transport.write_eeprom(address, packed)
+                _check_target(self)
                 applied += 1
+                self.transport.write_eeprom(address, packed)
                 time.sleep(0.03)
                 if self.transport.read_eeprom(address, 4) != packed:
                     raise ProtocolError(f"The mouse did not retain the default for button {index + 1}")
+        except StaleSession:
+            raise
         except (ProtocolError, OSError) as exc:
             restored = True
-            for address, raw in snapshot:
+            for address, raw in snapshot[:applied]:
+                _check_target(self)
                 try:
                     self.transport.write_eeprom(address, raw)
                     time.sleep(0.02)
@@ -916,17 +1004,17 @@ class Controller:
                 except (ProtocolError, OSError):
                     restored = False
             self.state.buttons = self._read_buttons(
-                self.model.bottom_button if self.model else True
+                self.caps.bottom_button
             )
             suffix = (
                 "original mappings restored"
                 if restored else "recovery was incomplete — review the button assignments"
             )
             raise ProtocolError(
-                f"Button reset stopped after {applied} change(s); {suffix}. ({exc})"
+                f"Button reset stopped after {applied} attempted change(s); {suffix}. ({exc})"
             ) from exc
         self.state.buttons = self._read_buttons(
-            self.model.bottom_button if self.model else True
+            self.caps.bottom_button
         )
 
     def add_stage(self) -> int:
@@ -934,7 +1022,10 @@ class Controller:
         self._require(self.state.stage_count < 8, "This mouse already has eight DPI stages")
         count = self.state.stage_count
         new_index = count
-        last_stage = self.state.stages[-1] if self.state.stages else (800, 800)
+        last_stage = self.state.stages[-1]
+        restriction = capabilities.dpi_restriction(self.state, self.caps, *last_stage)
+        if restriction:
+            raise ProtocolError(f"Cannot copy the last stage. {restriction}")
         family = self.caps.sensor.family
         packed = pack_dpi_stage(last_stage[0], last_stage[1], family)
         address = ADDR_DPI_BASE + new_index * 4
@@ -949,7 +1040,9 @@ class Controller:
         if packed_color is not None and self.caps.stage_colors:
             group_address = ADDR_STAGE_COLOR_BASE + (new_index // 2) * 8
             group = bytearray(self.transport.read_eeprom(group_address, 8))
+            self._require(len(group) == 8, "Incomplete stage colour group")
 
+        _check_target(self)
         self.transport.write_eeprom(address, packed)
         time.sleep(0.03)
         confirmed = unpack_dpi_stage(self.transport.read_eeprom(address, 4), family)
@@ -958,6 +1051,7 @@ class Controller:
         if group is not None and group_address is not None and packed_color is not None:
             slot = (new_index % 2) * 4
             group[slot:slot + 4] = packed_color
+            _check_target(self)
             self.transport.write_eeprom(group_address, bytes(group))
             time.sleep(0.03)
             confirmed_group = self.transport.read_eeprom(group_address, 8)
@@ -969,6 +1063,7 @@ class Controller:
         # Write only the stage-count pair.  Rewriting the whole system row
         # from an earlier read could undo a polling or active-stage change the
         # mouse made in between (the same race set_polling() avoids).
+        _check_target(self)
         self.transport.write_eeprom(ADDR_SYSTEM + 2, pack_pair(new_index + 1))
         time.sleep(0.05)
         system_after = self.transport.read_eeprom(ADDR_SYSTEM, 10)
@@ -1025,6 +1120,7 @@ class Controller:
         block[2:4] = pack_pair(0 if mode == 0 else (0x10, 0x80, 0xFF)[brightness])
         block[4:6] = pack_pair((1, 3, 5)[speed])
         block[6:8] = pack_pair(0 if mode == 0 else 1)
+        _check_target(self)
         self.transport.write_eeprom(ADDR_DPI_LIGHT, bytes(block))
         time.sleep(0.04)
         confirmed_mode, confirmed_brightness, confirmed_speed = self._read_lighting()
@@ -1049,9 +1145,9 @@ class Controller:
         self._require(1 <= profile <= 4, "Profile must be between 1 and 4")
         self.transport.set_profile(profile - 1)
         time.sleep(0.08)
-        confirmed = self._read_profile()
+        confirmed = self._confirm_profile()
         self._require(confirmed == profile, f"The mouse kept profile {confirmed or '?'}")
-        self.state.profile = profile
+        self.state = replace(self.state, profile=profile, feature_access={}, feature_reasons={})
         return profile
 
     def commit_settings(self) -> None:
@@ -1063,75 +1159,151 @@ class Controller:
         while forcing that flush.  Without this, changes survive until the
         mouse is powered off and then revert to the last saved profile.
         """
-        current = self._read_profile()
-        self._require(current is not None, "The mouse did not report its active profile")
+        current = self._confirm_profile()
+        _check_receiver(self)
         if current is None:
             raise ProtocolError("The mouse did not report its active profile")
         self._require(self.caps.profiles, "This mouse does not expose onboard profiles")
+        if current != self.state.profile:
+            # A hardware switch already left the edited bank. Never bounce
+            # an unrelated bank or continue with the prior bank's records.
+            self.state = replace(self.state, profile=current, feature_access={}, feature_reasons={})
+            return
         other = 2 if current == 1 else 1
         switched = False
         try:
             self.transport.set_profile(other - 1)
             switched = True
             time.sleep(0.18)
+            _check_target(self, check_profile=False)
+            temporary = self._confirm_profile()
+            _check_receiver(self)
+            if temporary is None:
+                raise PersistenceUncertain(
+                    "The mouse did not confirm the temporary profile while saving; "
+                    "the setting may have been saved"
+                )
+            if temporary != other:
+                raise StaleSession("Could not verify the temporary profile while saving")
             self.transport.set_profile(current - 1)
-            switched = False
             time.sleep(0.22)
-            confirmed = self._read_profile()
+            confirmed = self._confirm_profile()
+            _check_receiver(self)
+            if confirmed is None:
+                raise PersistenceUncertain(
+                    "The mouse did not confirm its active profile after saving; "
+                    "the setting may have been saved"
+                )
             self._require(confirmed == current,
                           "The mouse did not return to its profile after saving")
+            switched = False
+        except StaleSession:
+            # Another bank or mouse may now be selected. A blind restoration
+            # could change settings on the wrong target.
+            raise
         except Exception:
             if switched:
                 logger.exception("profile commit interrupted; restoring profile %d", current)
                 try:
-                    self.transport.set_profile(current - 1)
+                    _check_target(self, check_profile=False)
+                    bank = self._confirm_profile()
+                    _check_receiver(self)
+                    if bank == other:
+                        self.transport.set_profile(current - 1)
+                except StaleSession:
+                    raise
                 except Exception:
                     logger.exception("could not restore profile %d after failed commit", current)
             raise
-        self.state.profile = current
+
+
+def _check_receiver(ctl: Controller | V2Controller, snapshot: MouseState | None = None) -> None:
+    """Reject a changed pairing before publishing a snapshot or sending a write."""
+    if not ctl.info.is_receiver:
+        return
+    state = snapshot if snapshot is not None else ctl.state
+    if snapshot is not None and (state.cid is None or state.mid is None):
+        # Anonymous telemetry has no identity to confirm and cannot grant writes.
+        return
+    try:
+        if None in (state.cid, state.mid) or ctl.transport.read_identity() != (state.cid, state.mid):
+            raise StaleSession("Paired mouse changed. Refresh before editing settings.")
+    except (ProtocolError, OSError) as exc:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession(str(exc)) from exc
+
+
+def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True) -> None:
+    """Bracket the bank read so a pairing change during it blocks the write."""
+    _check_receiver(ctl)
+    if not check_profile:
+        return
+    try:
+        confirmed = ctl._confirm_profile()
+    except (ProtocolError, OSError) as exc:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession(str(exc)) from exc
+    if confirmed is None:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession(
+            "The mouse did not confirm its active profile. Refresh before editing settings."
+        )
+    if confirmed != ctl.state.profile:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession("Active profile changed. Refresh before editing settings.")
+    _check_receiver(ctl)
 
 
 def _guard_read_only(method):
-    """Refuse a v1 write unless the model is verified or allowed to write."""
+    feature = capabilities.WRITE_FEATURE[method.__name__]
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        if self.read_only:
-            raise ProtocolError(
-                "This model is read-only until its settings are verified"
-            )
-        return method(self, *args, **kwargs)
+        if (self.read_only or not self.info.supported or self.info.protocol != self.state.protocol
+                or not self.state.can_write(feature)):
+            reason = self.state.feature_reasons.get(feature, "no current permission")
+            raise ProtocolError(f"{feature} is read-only ({reason})")
+        # Commit checks the current bank itself on V1 and is a no-op on V2.
+        # set_performance_mode calls the guarded set_sensor_mode immediately;
+        # that callee performs the same target check before any HID access.
+        if method.__name__ != "set_performance_mode":
+            _check_target(self, check_profile=method.__name__ != "commit_settings")
+        previous, previous_caps = self.state, self.caps
+        # Keep tentative readback, including mutable stage lists, private until
+        # the receiver and bank agree. Delegating setters check in their callee.
+        verify = method.__name__ not in {
+            "commit_settings", "set_active_stage_dpi", "set_performance_mode",
+        }
+        if verify or method.__name__ == "set_active_stage_dpi":
+            self.state = copy.deepcopy(previous)
+        try:
+            result = method(self, *args, **kwargs)
+            if verify:
+                try:
+                    # set_profile already confirmed the requested destination.
+                    if method.__name__ != "set_profile" and self._confirm_profile() != previous.profile:
+                        raise StaleSession("Active profile changed during the edit.")
+                    _check_receiver(self)
+                except (ProtocolError, OSError) as exc:
+                    raise StaleSession(
+                        "The edit may have been applied, but the target could not be confirmed. "
+                        "Check the mouse and profile before retrying."
+                    ) from exc
+            return result
+        except StaleSession:
+            self.state = replace(previous, feature_access={}, feature_reasons={})
+            self.caps = previous_caps
+            raise
+        except Exception:
+            # A partial table reload can also replace the capability snapshot.
+            # Restore the last confirmed view, never attempt a hardware rollback.
+            self.state, self.caps = previous, previous_caps
+            raise
 
     return wrapper
 
 
-# Every v1 write lands in one of these methods.  The worker and the CLI also
-# check read_only before queueing work, but a direct caller must not be able to
-# skip the check, so it lives here as well.
-_WRITE_METHODS = (
-    "set_polling",
-    "set_active_stage",
-    "set_stage_dpi",
-    "set_stage_color",
-    "set_lift_off_code",
-    "set_debounce",
-    "set_motion_sync",
-    "set_sleep",
-    "set_straight_line",
-    "set_ripple",
-    "set_angle",
-    "set_sensor_mode",
-    "set_performance_mode",
-    "set_button_action",
-    "reset_buttons",
-    "add_stage",
-    "remove_last_stage",
-    "set_led_mode",
-    "set_profile",
-    "commit_settings",
-)
-for _write_name in _WRITE_METHODS:
-    setattr(Controller, _write_name, _guard_read_only(getattr(Controller, _write_name)))
+_WRITE_METHODS = tuple(capabilities.WRITE_FEATURE)
 
 
 V2_BUTTON_ACTIONS: dict[str, tuple[int, int, int, int]] = {
@@ -1243,19 +1415,6 @@ class V2Controller:
             cid, mid, self.info.vendor_id, self.info.product_id, self.info.product_name
         )
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
-        self.caps = devices.capabilities_for(
-            model=self.model,
-            receiver=self.receiver,
-            sensor_name=self.model.sensor if self.model else None,
-            usb_name=self.info.product_name,
-        )
-        # A9 Pro Max 2.0 is a direct 8 kHz device; a cable still advertises the
-        # same report-rate table even though it has no receiver descriptor.
-        if self.model is not None and self.receiver is None:
-            self.caps.receiver = devices.Receiver(0, "USB cable", self.model.max_polling)
-            self.caps.polling_rates = [hz for hz in (125, 250, 500, 1000, 2000, 4000, 8000)
-                                       if hz <= self.model.max_polling]
-            self.caps.link_ceiling = self.model.max_polling
 
     def _apply_battery(self, state: MouseState) -> None:
         try:
@@ -1274,24 +1433,61 @@ class V2Controller:
         voltage = battery.get("millivolts")
         state.voltage_mv = voltage if isinstance(voltage, int) else None
 
+    @staticmethod
+    def _config_profile(config: bytes) -> int | None:
+        return config[0] + 1 if len(config) >= 18 and config[0] < 4 else None
+
+    def _read_profile(self) -> int | None:
+        return self._config_profile(self.transport.read_config())
+
+    def _confirm_profile(self) -> int | None:
+        for attempt in range(PROFILE_CONFIRM_ATTEMPTS):
+            if attempt:
+                _check_receiver(self)
+            try:
+                profile = self._read_profile()
+            except (ProtocolError, OSError):
+                profile = None
+            if profile is not None:
+                return profile
+            if attempt + 1 < PROFILE_CONFIRM_ATTEMPTS:
+                time.sleep(PROFILE_CONFIRM_DELAY)
+        return None
+
+    def _confirmed_config(self) -> bytes:
+        config = self.transport.read_config()
+        if self._config_profile(config) != self.state.profile:
+            self.state = replace(self.state, feature_access={}, feature_reasons={})
+            raise StaleSession("Cannot verify the active profile after the write")
+        return config
+
     def _apply_config(self, state: MouseState, config: bytes) -> None:
-        if len(config) < 12:
+        state.polling_observed = False
+        state.profile = state.lod_code = state.lod_mm = state.debounce_ms = None
+        state.motion_sync = state.straight_line = state.ripple_control = None
+        state.sleep_seconds = state.dpi_toggle_enabled = None
+        if len(config) < 18:
             return
-        state.profile = config[0] + 1
-        state.polling_rate = protocol.V2_CODE_TO_RATE.get(config[2], 1000)
+        state.polling_observed = config[2] in protocol.V2_CODE_TO_RATE
+        state.profile = self._config_profile(config)
+        if state.polling_observed:
+            state.polling_rate = protocol.V2_CODE_TO_RATE[config[2]]
         state.lod_code = config[5] + 1
         state.lod_mm = lod_mm(state.lod_code)
-        state.motion_sync = bool(config[6])
-        state.angle_enabled = bool(config[7])
-        state.straight_line = bool(config[7])
-        state.ripple_control = bool(config[8])
+        state.motion_sync = bool(config[6]) if config[6] in (0, 1) else None
+        state.straight_line = bool(config[7]) if config[7] in (0, 1) else None
+        state.ripple_control = bool(config[8]) if config[8] in (0, 1) else None
         state.sleep_seconds = int.from_bytes(config[9:11], "little")
         state.debounce_ms = config[11]
+        if (state.advertised.get("DPI toggle") and state.vendor_flags.get("DpiToggle", True)
+                and config[17] in (0, 1)):
+            state.dpi_toggle_enabled = bool(config[17])
 
     def _apply_dpi(self, state: MouseState, raw: bytes) -> None:
-        if len(raw) < 2:
+        state.stages_observed = False
+        if len(raw) < 2 or not 0 <= raw[0] < raw[1] <= 8 or len(raw) < 2 + raw[1] * 8:
             return
-        count = max(1, min(8, raw[1]))
+        count = raw[1]
         stages: list[tuple[int, int]] = []
         colors: list[str] = []
         for index in range(count):
@@ -1315,15 +1511,16 @@ class V2Controller:
         count = len(stages)
         active = min(active, count - 1)
         state.stages = stages
+        state.stages_observed = all(x and y for x, y in stages)
         state.stage_colors = colors[:count]
         state.stage_count = count
         state.active_stage = active
         state.dpi, state.dpi_y = stages[active]
 
     def _apply_lighting(self, state: MouseState, raw: bytes) -> None:
-        if len(raw) < 3:
+        if len(raw) < 3 or raw[0] not in protocol.V2_CODE_TO_LIGHT_MODE:
             return
-        state.led_mode = protocol.V2_CODE_TO_LIGHT_MODE.get(raw[0], 0)
+        state.led_mode = protocol.V2_CODE_TO_LIGHT_MODE[raw[0]]
         if state.led_mode == 0:
             state.led_brightness = 0
             state.led_speed = 0
@@ -1336,19 +1533,21 @@ class V2Controller:
         )
 
     def _apply_sensor_mode(self, state: MouseState, raw: int) -> None:
-        state.sensor_mode = protocol.V2_CODE_TO_SENSOR_MODE.get(raw, 0)
+        if raw not in protocol.V2_CODE_TO_SENSOR_MODE:
+            return
+        state.sensor_mode = protocol.V2_CODE_TO_SENSOR_MODE[raw]
         state.performance_mode = state.sensor_mode != 0
 
     def _read_buttons(self, state: MouseState) -> None:
-        try:
-            raw = self.transport.read_buttons()
-        except ProtocolError:
-            return
+        # Do not let an earlier successful read stand in for verification.
+        state.buttons = []
+        raw = self.transport.read_buttons()
+        self._require(len(raw) == 30, "Incomplete button assignments")
         buttons: list[Button] = []
-        for index in range(6):
+        include_bottom = (self.model is not None and self.model.bottom_button
+                          and state.vendor_flags.get("BottomButton", True))
+        for index in range(6 if include_bottom else 5):
             offset = index * 5
-            if offset + 5 > len(raw):
-                break
             record = raw[offset:offset + 5]
             action = (record[0], record[1], record[2], record[3])
             raw_text = " ".join(f"{value:02x}" for value in record)
@@ -1383,21 +1582,6 @@ class V2Controller:
         if buttons:
             state.buttons = buttons
 
-    def _apply_flags(self, state: MouseState) -> None:
-        model = self.model
-        state.read_only = model is None or model.read_only
-        state.telemetry_only = model is None
-        state.support = model.support if model else "unknown"
-        state.experimental = bool(model and model.experimental)
-        state.supports_angle = False
-        state.supports_performance_mode = bool(model and model.performance_mode)
-        state.supports_sensor_max = bool(model and model.sensor_max)
-        state.supports_button_remap = bool(model and model.button_remap)
-        state.supports_lighting = bool(model and model.dpi_lighting)
-        state.supports_stage_colors = bool(model and model.stage_colors)
-        state.supports_stage_count = False
-        self.read_only = state.read_only
-
     def _dongle_firmware(self) -> str:
         """Version of the receiver itself; only receivers answer command 0x88."""
         if not self.info.is_receiver:
@@ -1409,6 +1593,8 @@ class V2Controller:
             return ""
 
     def read_full(self) -> MouseState:
+        # Invalidate the session before I/O without changing a published snapshot.
+        self.state = replace(self.state, feature_access={}, feature_reasons={})
         cid, mid, firmware = self._identity()
         self._set_model(cid, mid)
         state = MouseState(
@@ -1427,10 +1613,18 @@ class V2Controller:
             receiver_name=self.receiver.name if self.receiver else "",
             receiver_pid=self.receiver.product_id if self.receiver else None,
             wired=not self.info.is_receiver,
-            dpi_writable=bool(self.model and self.model.dpi_writable),
             protocol="v2",
         )
-        self._apply_flags(state)
+        capabilities.identify(state, self.model)
+        if not self.info.supported or self.info.protocol != state.protocol:
+            state.read_only = True
+        if self.model is None:
+            self._apply_battery(state)
+            _check_receiver(self, state)
+            self.state = state
+            self.read_only = True
+            self.caps = capabilities.resolve(state, self.model, self.receiver)
+            return state
 
         try:
             self._apply_config(state, self.transport.read_config())
@@ -1448,39 +1642,87 @@ class V2Controller:
             self._apply_lighting(state, self.transport.read_lighting())
         except ProtocolError:
             logger.debug("v2 lighting read failed", exc_info=True)
-        self._read_buttons(state)
+        try:
+            self._read_buttons(state)
+        except ProtocolError:
+            logger.debug("v2 button read failed", exc_info=True)
         self._apply_battery(state)
         try:
             state.receiver_online = self.transport.read_online() if self.info.is_receiver else True
         except ProtocolError:
             state.receiver_online = None
-        self.caps.performance_mode = self.caps.performance_mode or state.supports_performance_mode
+        if state.profile is not None and self._read_profile() != state.profile:
+            raise StaleSession("Profile changed during refresh")
+        _check_receiver(self, state)
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
+        self.read_only = state.read_only
         self.state = state
         return state
 
-    def read_live(self) -> MouseState:
-        if not self.state.model_name:
-            return self.read_full()
+    def probe_features(self) -> None:
+        """Opt-in HUB discovery. Advertisements never change write permissions."""
         state = self.state
-        self._apply_battery(state)
+        state.advertised = {}
+        state.dpi_toggle_enabled = None
+        if (not self.info.supported or self.info.protocol != "v2" or self.model is None
+                or state.telemetry_only or not state.feature_access
+                or state.receiver_online is False or state.vendor_id not in protocol.SUPPORTED_VIDS):
+            raise ProtocolError("Feature discovery requires a known, online Bitmouse device")
+        _check_target(self)
         try:
-            self._apply_config(state, self.transport.read_config())
-        except ProtocolError:
-            pass
+            try:
+                state.advertised = self.transport.read_features()
+            except ProtocolError:
+                # A failed discovery request must not leave an old permission
+                # snapshot behind if the target changed while it was in flight.
+                _check_target(self)
+                raise
+            _check_target(self)
+            if state.advertised.get("DPI toggle"):
+                self._apply_config(state, self._confirmed_config())
+        finally:
+            if state is self.state:
+                self.caps = capabilities.resolve(state, self.model, self.receiver)
+
+    def read_live(self) -> MouseState:
+        if not self.state.feature_access:
+            return self.read_full()
+        state = replace(self.state)
+        self._apply_battery(state)
+        if self.model is None:
+            _check_receiver(self, state)
+            self.state = state
+            return state
         # The stage button on the mouse changes the active index without
         # touching the config block, so read the one byte and reload only when
         # it moved.
         try:
             active = self.transport.read_memory(1, 1)
-            if active and active[0] != state.active_stage:
-                self._reload_dpi()
+            if not active:
+                state.stages_observed = False
+            elif not state.stages_observed or active[0] != state.active_stage:
+                self._apply_dpi(state, self.transport.read_dpi())
         except ProtocolError:
-            pass
+            state.stages_observed = False
         if self.info.is_receiver:
             try:
                 state.receiver_online = self.transport.read_online()
             except ProtocolError:
                 pass
+        try:
+            config = self.transport.read_config()
+        except ProtocolError:
+            config = b""
+        profile = self._config_profile(config)
+        if profile is not None and profile != state.profile:
+            # Every cached record belongs to the old bank, even if the
+            # active stage index happens to be identical.  Reading the
+            # config last also catches a switch during the stage read.
+            return self.read_full()
+        self._apply_config(state, config)
+        _check_receiver(self, state)
+        self.state = state
+        self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
 
     def online_status(self) -> bool | None:
@@ -1500,24 +1742,42 @@ class V2Controller:
         self.state.polling_rate = actual
         return actual
 
+    def _send_stage(self, index: int, x: int, y: int, color: str, active: bool) -> None:
+        restriction = capabilities.dpi_restriction(self.state, self.caps, x, y)
+        if restriction:
+            raise ProtocolError(restriction)
+        if len(color) != 7 or not color.startswith("#") or pack_rgb(color) is None:
+            raise ProtocolError("Colour must be #rrggbb")
+        self.transport.set_dpi(index, x, y, color, active)
+
+    def _verify_stage(self, index: int, x: int, y: int, color: str) -> None:
+        self._require(index < len(self.state.stages) and index < len(self.state.stage_colors),
+                      "DPI stage disappeared")
+        self._require(self.state.stages[index] == (x, y)
+                      and self.state.stage_colors[index] == color.lower(),
+                      "The mouse did not retain the complete DPI stage")
+
     def set_active_stage(self, index: int) -> int:
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         x, y = self.state.stages[index]
-        color = self.state.stage_colors[index] if index < len(self.state.stage_colors) else "#ffffff"
-        self.transport.set_dpi(index, x, y, color, True)
+        self._require(index < len(self.state.stage_colors), "Missing DPI stage colour")
+        color = self.state.stage_colors[index]
+        self._send_stage(index, x, y, color, True)
         # Some 0xFF05 firmware applies the active-stage byte just after the
         # write reply, so an immediate read can still return the old stage.
         for _attempt in range(3):
             time.sleep(0.05)
             self._reload_dpi()
             if self.state.active_stage == index:
+                self._verify_stage(index, x, y, color)
                 return index
         raise ProtocolError("The mouse did not switch DPI stage")
 
     def set_active_stage_dpi(self, x: int, y: int | None = None) -> tuple[int, int]:
         """Set the resolution of whichever stage the mouse reports active now."""
+        self._require(not self.read_only, "DPI stages are read-only on this mouse")
         active_raw = self.transport.read_memory(1, 1)
         if not active_raw:
             raise ProtocolError("The mouse did not report its active DPI stage")
@@ -1535,6 +1795,8 @@ class V2Controller:
         for attempt in range(3):
             try:
                 return self.set_stage_dpi(active, x, y)
+            except StaleSession:
+                raise
             except ProtocolError as exc:
                 last_error = exc
                 if attempt < 2:
@@ -1544,20 +1806,24 @@ class V2Controller:
         raise last_error
 
     def _reload_dpi(self) -> None:
-        self._apply_dpi(self.state, self.transport.read_dpi())
+        self.state.stages_observed = False
+        try:
+            self._apply_dpi(self.state, self.transport.read_dpi())
+            self._require(self.state.stages_observed, "Invalid DPI table")
+        finally:
+            self.caps = capabilities.resolve(self.state, self.model, self.receiver)
 
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         y = x if y is None else y
-        self._require(x in self.caps.dpi_options and y in self.caps.dpi_options, "Unsupported DPI value")
-        color = self.state.stage_colors[index] if index < len(self.state.stage_colors) else "#ffffff"
-        self.transport.set_dpi(index, x, y, color, index == self.state.active_stage)
+        self._require(index < len(self.state.stage_colors), "Missing DPI stage colour")
+        color = self.state.stage_colors[index]
+        self._send_stage(index, x, y, color, index == self.state.active_stage)
         self._reload_dpi()
-        stage = self.state.stages[index]
-        self._require(stage == (x, y), "The mouse did not retain the DPI settings")
-        return stage
+        self._verify_stage(index, x, y, color)
+        return self.state.stages[index]
 
     def set_stage_color(self, index: int, color: str) -> str:
         self._require(not self.read_only, "DPI colours are read-only on this mouse")
@@ -1567,21 +1833,18 @@ class V2Controller:
             "This mouse does not expose stage colours",
         )
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
-        if len(color) != 7 or not color.startswith("#"):
-            raise ProtocolError("Colour must be #rrggbb")
         x, y = self.state.stages[index]
-        self.transport.set_dpi(index, x, y, color, index == self.state.active_stage)
+        self._send_stage(index, x, y, color, index == self.state.active_stage)
         self._reload_dpi()
-        actual = self.state.stage_colors[index]
-        self._require(actual.lower() == color.lower(), "The mouse did not retain the stage colour")
-        return actual
+        self._verify_stage(index, x, y, color)
+        return self.state.stage_colors[index]
 
     def set_lift_off_code(self, code: int) -> int:
         self._require(not self.read_only, "Lift-off distance is read-only on this mouse")
         allowed = [item[0] for item in self.caps.lift_off_choices]
         self._require(code in allowed, "That lift-off value is not available")
         self.transport.set_lod(code)
-        config = self.transport.read_config()
+        config = self._confirmed_config()
         actual = config[5] + 1
         self._require(actual == code, "The mouse did not retain the lift-off setting")
         self.state.lod_code = actual
@@ -1592,7 +1855,7 @@ class V2Controller:
         self._require(not self.read_only, "Debounce is read-only on this mouse")
         self._require(milliseconds in self.caps.debounce_options, "Unsupported debounce value")
         self.transport.set_debounce(milliseconds)
-        actual = self.transport.read_config()[11]
+        actual = self._confirmed_config()[11]
         self._require(actual == milliseconds, "The mouse did not retain the debounce setting")
         self.state.debounce_ms = actual
         return actual
@@ -1600,16 +1863,16 @@ class V2Controller:
     def set_motion_sync(self, enabled: bool) -> bool:
         self._require(not self.read_only, "Motion Sync is read-only on this mouse")
         self.transport.set_motion_sync(enabled)
-        actual = bool(self.transport.read_config()[6])
+        actual = self._confirmed_config()[6]
         self._require(actual == enabled, "The mouse did not retain Motion Sync")
-        self.state.motion_sync = actual
-        return actual
+        self.state.motion_sync = enabled
+        return enabled
 
     def set_sleep(self, seconds: int) -> int:
         self._require(not self.read_only, "The sleep timer is read-only on this mouse")
         self._require(seconds in self.caps.sleep_options, "Unsupported sleep timer")
         self.transport.set_sleep(seconds)
-        actual = int.from_bytes(self.transport.read_config()[9:11], "little")
+        actual = int.from_bytes(self._confirmed_config()[9:11], "little")
         self._require(actual == seconds, "The mouse did not retain the sleep timer")
         self.state.sleep_seconds = actual
         return actual
@@ -1617,19 +1880,19 @@ class V2Controller:
     def set_straight_line(self, enabled: bool) -> bool:
         self._require(not self.read_only, "Angle snap is read-only on this mouse")
         self.transport.set_angle_snap(enabled)
-        actual = bool(self.transport.read_config()[7])
+        actual = self._confirmed_config()[7]
         self._require(actual == enabled, "The mouse did not retain angle snap")
-        self.state.straight_line = actual
-        self.state.angle_enabled = actual
-        return actual
+        self.state.straight_line = enabled
+        self.state.angle_enabled = enabled
+        return enabled
 
     def set_ripple(self, enabled: bool) -> bool:
         self._require(not self.read_only, "Ripple control is read-only on this mouse")
         self.transport.set_ripple(enabled)
-        actual = bool(self.transport.read_config()[8])
+        actual = self._confirmed_config()[8]
         self._require(actual == enabled, "The mouse did not retain ripple control")
-        self.state.ripple_control = actual
-        return actual
+        self.state.ripple_control = enabled
+        return enabled
 
     def set_angle(self, degrees: int, enabled: bool) -> tuple[int, bool]:
         raise ProtocolError("Sensor rotation is not available on this mouse")
@@ -1647,8 +1910,9 @@ class V2Controller:
                 "Competitive MAX has not been verified for this model; use ATK HUB for it",
             )
         self.transport.set_sensor_mode(protocol.V2_SENSOR_MODE_TO_CODE[mode])
-        actual = protocol.V2_CODE_TO_SENSOR_MODE.get(self.transport.read_sensor_mode(), 0)
-        self._require(actual == mode, "The mouse did not retain the sensor mode")
+        actual = protocol.V2_CODE_TO_SENSOR_MODE.get(self.transport.read_sensor_mode())
+        if actual != mode:
+            raise ProtocolError("The mouse did not retain the sensor mode")
         self.state.sensor_mode = actual
         self.state.performance_mode = actual != 0
         return actual
@@ -1661,10 +1925,14 @@ class V2Controller:
         self._require(self.state.supports_button_remap, "Button remapping has not been verified for this model")
         self._require(0 <= index < len(BUTTON_NAMES), "Button index out of range")
         self._require(action in V2_BUTTON_ACTIONS, "Unsupported button action")
-        if index == 5 and self.model is not None and not self.model.bottom_button:
+        if index == 5 and not self.caps.bottom_button:
             raise ProtocolError("This mouse has no bottom button")
+        self._read_buttons(self.state)
+        if index >= len(self.state.buttons) or not self.state.buttons[index].readable:
+            raise ProtocolError("Button record is unreadable")
         if not force and removes_last_left_click(self.state.buttons, index, action):
             raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
+        _check_target(self)
         self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
         self._read_buttons(self.state)
         actual = self.state.buttons[index].action_id if index < len(self.state.buttons) else ""
@@ -1674,14 +1942,20 @@ class V2Controller:
     def reset_buttons(self) -> None:
         self._require(not self.read_only, "Button remapping is read-only on this mouse")
         self._require(bool(self.state.buttons), "Button assignments are not readable on this mouse")
+        self._read_buttons(self.state)
         snapshot = [button.action_id for button in self.state.buttons]
+        self._require(all(action in V2_BUTTON_ACTIONS for action in snapshot),
+                      "Cannot safely restore custom or unreadable button assignments")
         applied = 0
         try:
             for index, action in enumerate(DEFAULT_BUTTON_ACTIONS):
                 if index >= len(self.state.buttons):
                     continue
-                self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
+                _check_target(self)
+                # Include an unacknowledged write in recovery. It might have
+                # reached the mouse before the transport reported an error.
                 applied += 1
+                self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
             self._read_buttons(self.state)
             for index, action in enumerate(DEFAULT_BUTTON_ACTIONS):
                 if index < len(self.state.buttons):
@@ -1689,16 +1963,21 @@ class V2Controller:
                         self.state.buttons[index].action_id == action,
                         f"The mouse did not retain the default for button {index + 1}",
                     )
+        except StaleSession:
+            raise
         except (ProtocolError, OSError) as exc:
-            for button_index, action_id in enumerate(snapshot):
-                if action_id in V2_BUTTON_ACTIONS:
-                    try:
-                        self.transport.set_button(button_index, V2_BUTTON_ACTIONS[action_id])
-                    except (ProtocolError, OSError):
-                        break
-            self._read_buttons(self.state)
+            for button_index, action_id in enumerate(snapshot[:applied]):
+                _check_target(self)
+                try:
+                    self.transport.set_button(button_index, V2_BUTTON_ACTIONS[action_id])
+                except (ProtocolError, OSError):
+                    break
+            try:
+                self._read_buttons(self.state)
+            except ProtocolError:
+                logger.debug("Could not verify button recovery", exc_info=True)
             raise ProtocolError(
-                f"Button reset stopped after {applied} change(s); review the assignments. ({exc})"
+                f"Button reset stopped after {applied} attempted change(s); review the assignments. ({exc})"
             ) from exc
 
     def add_stage(self) -> int:
@@ -1721,7 +2000,8 @@ class V2Controller:
         raw_speed = 0 if mode == 0 else protocol.V2_LIGHT_SPEED[speed]
         self.transport.set_lighting(raw_mode, raw_brightness, raw_speed)
         raw = self.transport.read_lighting()
-        actual_mode = protocol.V2_CODE_TO_LIGHT_MODE.get(raw[0], 0)
+        self._require(len(raw) >= 3, "Incomplete lighting confirmation")
+        actual_mode = protocol.V2_CODE_TO_LIGHT_MODE.get(raw[0])
         if mode == 0:
             self._require(actual_mode == 0, "The mouse did not retain the lighting mode")
         else:
@@ -1738,10 +2018,10 @@ class V2Controller:
         self._require(not self.read_only, "Profiles are read-only on this mouse")
         self._require(1 <= profile <= 4, "Profile must be between 1 and 4")
         self.transport.set_profile(profile)
-        actual = self.transport.read_config()[0] + 1
+        actual = self._confirm_profile()
         self._require(actual == profile, f"The mouse kept profile {actual}")
-        self.state.profile = actual
-        return actual
+        self.state = replace(self.state, profile=actual, feature_access={}, feature_reasons={})
+        return profile
 
     def commit_settings(self) -> None:
         # The 0xff05 protocol writes the active profile directly; no v1 profile
@@ -1771,6 +2051,11 @@ class V2Controller:
             except ProtocolError:
                 result[address] = None
         return result
+
+
+for _controller in (Controller, V2Controller):
+    for _write_name in _WRITE_METHODS:
+        setattr(_controller, _write_name, _guard_read_only(getattr(_controller, _write_name)))
 
 
 def controller_for(info: DeviceInfo, debug: bool = False) -> Controller | V2Controller:

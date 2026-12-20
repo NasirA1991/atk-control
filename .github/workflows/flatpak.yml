@@ -1,0 +1,50 @@
+name: Flatpak validation
+
+on:
+  workflow_dispatch:
+  # A label lets a pull request validate Flatpak packaging without paying for
+  # the GNOME SDK download on every source change.
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flatpak:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'flatpak')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils dbus-x11 xvfb xauth
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
+      - name: Validate package metadata
+        run: |
+          appstreamcli validate --no-net data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml
+          desktop-file-validate data/applications/io.github.atkcontrol.AtkControl.desktop
+      - name: Build the Flatpak bundle
+        run: |
+          version="$(python3 -c 'from atk_control import config; print(config.VERSION)')"
+          ./packaging/flatpak/build.sh "$version" dist
+      - name: Install and smoke-test the bundle
+        run: |
+          version="$(python3 -c 'from atk_control import config; print(config.VERSION)')"
+          flatpak --user install -y --noninteractive "dist/atk-control-${version}-x86_64.flatpak"
+          flatpak --user run --command=atkctl io.github.atkcontrol.AtkControl version | grep -F "atkctl ${version}"
+          flatpak --user run --command=atk-control io.github.atkcontrol.AtkControl --version | grep -F "atk-control ${version}"
+      - name: Exercise the packaged GTK client without device access
+        run: |
+          timeout 60 dbus-run-session -- xvfb-run -a -s '-screen 0 1200x1000x24' \
+            flatpak --user run --nodevice=all --socket=x11 --env=GDK_BACKEND=x11 \
+            --env=GTK_A11Y=none --env=GSK_RENDERER=cairo \
+            --env=PYTHONPATH=/app/share/atk-control --command=python3 \
+            io.github.atkcontrol.AtkControl - < scripts/ui_smoke.py

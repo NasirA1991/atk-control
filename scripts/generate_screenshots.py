@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Regenerate the documentation screenshots from the real GTK client.
+
+Run from the repository root with an X11 or Wayland display available:
+
+    GDK_BACKEND=x11 python3 scripts/generate_screenshots.py
+
+The client is driven with DemoWorker and documented synthetic states only.  It
+uses an isolated XDG_CONFIG_HOME and never opens a HID device.  Pillow is
+required for the tray-style gallery; the window captures themselves use GTK's
+GSK snapshot API.
+"""
+
+from __future__ import annotations
+
+import argparse
+import atexit
+import os
+import shutil
+import sys
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+# Keep the offscreen renderer deterministic and independent of the desktop's
+# live settings.  These are set before GTK is initialised.
+os.environ.setdefault("GSK_RENDERER", "cairo")
+os.environ.setdefault("GTK_A11Y", "none")
+_shot_config = tempfile.mkdtemp(prefix="atk-control-screenshots-")
+os.environ["XDG_CONFIG_HOME"] = _shot_config
+atexit.register(shutil.rmtree, _shot_config, ignore_errors=True)
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Graphene", "1.0")
+
+from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
+
+from atk_control import capabilities, config, devices  # noqa: E402
+from atk_control.state import MouseState  # noqa: E402
+from atk_control.tray_icons import render_tray_icon  # noqa: E402
+from atk_control.ui import MainWindow  # noqa: E402
+from atk_control.worker import DemoWorker  # noqa: E402
+
+SHOTS = (
+    ("overview.png", "overview", 1080, 880, "demo"),
+    ("buttons.png", "buttons", 1080, 880, "demo"),
+    ("performance.png", "performance", 1080, 880, "demo"),
+    ("dpi.png", "dpi", 1080, 880, "demo"),
+    ("lighting.png", "lighting", 1080, 880, "demo"),
+    ("device.png", "device", 1080, 880, "demo"),
+    ("preferences.png", "preferences", 1080, 960, "demo"),
+    ("no-mouse.png", "overview", 1080, 880, "no-mouse"),
+    ("feature-readback.png", "device", 1080, 880, "feature-readback"),
+    ("tray-chooser.png", "preferences", 1080, 960, "tray-chooser"),
+)
+
+
+def _feature_state():
+    """The documented synthetic F1 V3 Ultimate+ readback example."""
+    base = DemoWorker(lambda *_: None, lambda *_: None)._demo_state()
+    state = replace(
+        base,
+        cid=1,
+        mid=62,
+        model_name="ATK F1 V3 Ultimate+",
+        brand="ATK",
+        sensor="PAW3955",
+        firmware="1.00",
+        support="experimental",
+        experimental=False,
+        read_only=False,
+        telemetry_only=False,
+        wheel_guard_ms=30,
+        dpi_toggle_enabled=True,
+        fast_trigger=None,
+    )
+    model = devices.MODEL_BY_CIDMID[(1, 62)]
+    receiver = devices.receiver_for(0x1040)
+    capabilities.identify(state, model)
+    caps = capabilities.resolve(state, model, receiver)
+    return state, caps
+
+
+def _capture_window(window: Gtk.Window, output: Path, expected: tuple[int, int]) -> None:
+    width, height = window.get_width(), window.get_height()
+    if (width, height) != expected:
+        raise RuntimeError(
+            f"{window.get_title()!r} was {width}x{height}, expected "
+            f"{expected[0]}x{expected[1]}"
+        )
+    paintable = Gtk.WidgetPaintable.new(window)
+    snapshot = Gtk.Snapshot()
+    paintable.snapshot(snapshot, width, height)
+    node = snapshot.to_node()
+    native = window.get_native()
+    renderer = native.get_renderer() if native is not None else None
+    if renderer is None:
+        raise RuntimeError("GTK did not expose a renderer for the screenshot")
+    texture = renderer.render_texture(node, Graphene.Rect().init(0, 0, width, height))
+    texture.save_to_png(str(output))
+
+
+def _render_tray_gallery(output: Path) -> None:
+    from PIL import Image, ImageDraw, ImageFont
+
+    background = (22, 24, 30)
+    width, height = 1080, 360
+    image = Image.new("RGB", (width, height), background)
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans.ttf", 15)
+    for index, (style, label) in enumerate(config.TRAY_STYLES):
+        column, row = index % 5, index // 5
+        centre = 108 + column * 216
+        icon = render_tray_icon(
+            MouseState(battery=76),
+            True,
+            style,
+            size=64,
+            color_mode="color",
+            status_colors=True,
+        )[0][2]
+        rendered = Image.frombuffer("RGBA", (64, 64), icon, "raw", "ARGB", 0, 1)
+        image.paste(rendered, (centre - 32, row * 120 + 8), rendered)
+        box = draw.textbbox((0, 0), label, font=font)
+        draw.text(
+            (centre - (box[2] - box[0]) / 2, row * 120 + 80),
+            label,
+            font=font,
+            fill=(210, 211, 219),
+        )
+    image.save(output)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / "docs" / "screenshots",
+        help="destination directory for the PNG gallery (default: docs/screenshots)",
+    )
+    args = parser.parse_args(argv)
+    output = args.output.expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    pending = list(SHOTS)
+    failure: list[str] = []
+    # Give this developer tool its own WM class and avoid window-manager size
+    # restoration changing the requested capture geometry between runs.
+    GLib.set_prgname("atk-control-screenshots")
+    GLib.set_application_name("ATK Control Screenshots")
+    app = Adw.Application(application_id="io.github.atkcontrol.ScreenshotGenerator")
+
+    def next_shot(_application) -> None:
+        if not pending:
+            try:
+                _render_tray_gallery(output / "tray-styles.png")
+            except Exception as exc:  # pragma: no cover - developer tool
+                failure.append(f"tray-styles.png: {exc}")
+                print(f"error: {failure[-1]}", file=sys.stderr)
+            app.release()
+            app.quit()
+            return
+        name, page, width, height, mode = pending.pop(0)
+        worker = DemoWorker(lambda *_: None, lambda *_: None)
+        window = MainWindow(worker, initial_page=page)
+        window.set_default_size(width, height)
+        window.set_size_request(width, height)
+        window.set_resizable(False)
+        app.add_window(window)
+        window.present()
+        if mode in ("demo", "tray-chooser"):
+            window.on_link(True, None)
+            window.on_state(worker._demo_state(), set(), worker.capabilities)
+        elif mode == "no-mouse":
+            window.on_link(False, "Waiting for an ATK/VXE mouse…")
+        elif mode == "feature-readback":
+            state, caps = _feature_state()
+            window.on_link(True, None)
+            window.on_state(state, set(), caps)
+        if mode == "tray-chooser":
+            def open_chooser() -> bool:
+                # libadwaita embeds the dialog in the parent window only while
+                # the parent is resizable.  The window has already been sized.
+                window.set_resizable(True)
+                window.open_tray_chooser()
+                return False
+
+            GLib.timeout_add(700, open_chooser)
+        delay = 1600 if mode == "tray-chooser" else 650
+
+        def capture() -> bool:
+            try:
+                _capture_window(window, output / name, (width, height))
+                print(f"wrote {output / name}")
+            except Exception as exc:  # pragma: no cover - developer tool
+                failure.append(f"{name}: {exc}")
+                print(f"error: {failure[-1]}", file=sys.stderr)
+            finally:
+                window.destroy()
+            GLib.idle_add(next_shot, app)
+            return False
+
+        GLib.timeout_add(delay, capture)
+
+    app.connect("activate", next_shot)
+    app.hold()
+    app.run([])
+    if failure:
+        for message in failure:
+            print(f"failed: {message}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

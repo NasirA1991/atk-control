@@ -44,6 +44,19 @@ class MouseState:
     support: str = ""
     protocol: str = "v1"
 
+    # Resolved by capabilities.resolve after a read. Empty on legacy snapshots.
+    feature_access: dict[str, str] = field(default_factory=dict)
+    feature_reasons: dict[str, str] = field(default_factory=dict)
+    vendor_flags: dict[str, bool] = field(default_factory=dict)
+    advertised: dict[str, bool] = field(default_factory=dict)
+    polling_observed: bool = False
+    stages_observed: bool = False
+    fast_trigger: tuple[bool, bool] | None = None
+
+    def can_write(self, feature: str) -> bool:
+        return (not self.read_only and not self.telemetry_only
+                and self.feature_access.get(feature) == "writable")
+
     # Telemetry
     battery: int | None = None
     charging: bool | None = None
@@ -72,6 +85,10 @@ class MouseState:
     angle_degrees: int | None = None
     performance_mode: bool | None = None
     sensor_mode: int | None = None
+
+    # Read-only observations from the existing V1 system block.
+    wheel_guard_ms: int | None = None
+    dpi_toggle_enabled: bool | None = None
 
     # Lighting
     led_mode: int | None = None
@@ -108,3 +125,31 @@ class MouseState:
         if self.via_receiver:
             return self.receiver_name or "Wireless receiver"
         return "2.4 GHz wireless"
+
+
+def read_only_reason(state: MouseState) -> str | None:
+    """Shared user-facing reason for a locked or telemetry-only device.
+
+    The GTK notice, CLI status support line and CLI write rejection use this
+    wording.
+    """
+    if not state.read_only and not state.telemetry_only:
+        return None
+    if state.telemetry_only and state.support == "recognised":
+        return "HUB identity recognised. Only read-only observations are available."
+    if state.telemetry_only:
+        return "Battery-only support; settings are not available yet."
+    if state.support in ("recognised", "experimental") or state.experimental:
+        return (
+            "This model is recognized, but its settings are not verified yet; "
+            "settings are read-only."
+        )
+    if state.support == "verified":
+        return (
+            "This verified model is read-only on the current connection; "
+            "check the interface or reconnect."
+        )
+    return (
+        "This model is not in the supported model database yet; settings are "
+        "read-only."
+    )

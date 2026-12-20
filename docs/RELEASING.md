@@ -1,43 +1,48 @@
-# Releasing ATK Control
+# Release checklist
 
-The GitHub release body is generated from the matching `## X.Y.Z — date`
-section in `CHANGELOG.md` by `scripts/release_notes.py`. That text appears above
-the download assets, so write it for people choosing a build, not as a commit
-log. The release workflow also appends links to the full changelog and the
-installation section.
+This guide is for maintainers publishing ATK Control. For an existing build, see [Installation](INSTALLATION.md).
 
 ## Before tagging
 
-1. Add a new section at the top of `CHANGELOG.md`:
+1. Choose the version `X.Y.Z` and replace that placeholder throughout the commands below.
+2. Add a section at the top of [CHANGELOG.md](../CHANGELOG.md), directly below the title. The [release renderer](../scripts/release_notes.py) uses that section as the GitHub release body and fails if it is missing.
+3. Add the new dated `<release>` entry **first** in the [AppStream release list](../data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml). Keep the previous version in the history. The bump script validates the XML and leaves it unchanged.
+4. Run the bump and preview the release. Check that older entries still have their original versions.
 
-   ```markdown
-   ## X.Y.Z — YYYY-MM-DD
+The bump script refuses to run until that first AppStream entry already carries
+the new version, so a missing entry cannot silently overwrite the previous
+release's history.
 
-   - user-facing change
-   - new model support (experimental)
-   ```
+```bash
+scripts/bump-version.sh X.Y.Z
+python3 scripts/check_versions.py --tag vX.Y.Z
+python3 scripts/release_notes.py X.Y.Z
+git diff
+```
 
-   Keep it to one line per user-facing change. Mark new models `(experimental)`
-   or `(verified)`. Put protocol detail in [PROTOCOL.md](PROTOCOL.md) and link
-   the relevant issue or pull request instead of repeating it here.
-2. Add the matching `<release version="X.Y.Z" date="...">` entry at the top of
-   the `<releases>` block in
-   `data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml`, then bump the
-   other version sources. `scripts/bump-version.sh X.Y.Z` updates the first
-   metainfo entry, so add the new entry before running it.
-3. Preview the release body:
+Use one bullet per change, state the model's support level and link detailed evidence in the [protocol reference](PROTOCOL.md). A release section looks like this.
 
-   ```bash
-   python3 scripts/release_notes.py X.Y.Z
-   ```
-4. Run the checks from [CONTRIBUTING.md](../CONTRIBUTING.md#code-changes):
-   tests, Ruff, mypy, `scripts/check_docs.py` and `scripts/check_versions.py`.
-5. Commit, tag `vX.Y.Z`, and push the tag. The release workflow builds the
-   source tarball, AppImage and Flatpak, creates the GitHub release from the
-   changelog section, and publishes the AUR package.
-6. Check the published release: the changes should be visible above the
-   assets, with the changelog and install links below it. If it needs a
-   correction, edit the release body with `gh release edit`.
+```markdown
+## X.Y.Z — YYYY-MM-DD
 
-The renderer fails if the tag has no matching changelog section, so a release
-cannot be published without user-facing notes.
+- Added experimental support for a new mouse variant.
+- Fixed a receiver detection problem after wake.
+```
+
+## Check the candidate
+
+- Run the [contributor checks](../CONTRIBUTING.md#code-changes), including GTK smoke tests for interface changes.
+- Run `python3 scripts/device_list.py --check` and review the generated device list.
+- Refresh the documentation screenshots with `python3 scripts/generate_screenshots.py` after the version bump and review the generated gallery. The script uses an isolated configuration directory and requires an X11/Wayland display; Pillow is needed for the tray-style gallery.
+- Build the Flatpak bundle with `./packaging/flatpak/build.sh X.Y.Z dist`, or trigger the [Flatpak validation workflow](../.github/workflows/flatpak.yml) by dispatching it or adding the `flatpak` label to a pull request. On hosts whose AppStream 1.2 media worker uses a libvips build without JPEG-XL, the CI job is the reliable validation path.
+- Review model changes against [promotion criteria](TESTING.md#promotion-criteria) and check the [device list](devices.csv).
+- Review the rendered release notes, including the installation and full changelog links.
+- Commit the release changes and confirm the intended commit and passing CI before tagging.
+
+## Publish and verify
+
+Tag the reviewed commit as `vX.Y.Z` and push that tag when ready to publish. The [release workflow](../.github/workflows/release.yml) builds the source archive, AppImage and Flatpak, generates checksums, creates the GitHub release and runs the AUR publishing job.
+
+Check the [published release](https://github.com/NasirA1991/atk-control/releases/latest) for the correct tag, notes, three assets and `SHA256SUMS`. Confirm the AUR job succeeded. If only the published text needs correction, use `gh release edit` and keep the changelog consistent.
+
+[All guides](README.md) · [Installation](INSTALLATION.md)

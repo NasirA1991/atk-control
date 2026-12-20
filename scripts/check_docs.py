@@ -9,7 +9,8 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+CHANGELOG = ROOT / "CHANGELOG.md"
+DOCS = [ROOT / "README.md", CHANGELOG, *sorted((ROOT / "docs").rglob("*.md"))]
 VERSION_RE = re.compile(r"atk-control-(\d+\.\d+\.\d+)-x86_64")
 PLACEHOLDER_RE = re.compile(r"atk-control-X\.Y\.Z")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -72,6 +73,8 @@ def main() -> int:
                 elif fragment not in anchors(target_path):
                     problems.append(f"{doc.relative_to(ROOT)}: missing anchor {target}")
 
+        if doc == CHANGELOG:  # Historical downloads retain their own versions.
+            continue
         for match in VERSION_RE.finditer(text):
             checked_versions += 1
             if match.group(1) != version:

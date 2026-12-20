@@ -1,244 +1,119 @@
-# Troubleshooting ATK Control
+# Troubleshooting
 
-Start with the quick checks below. Most detection and permission problems are
-solved by the udev rule or by waking the mouse.
+| What happened? | Start here |
+| --- | --- |
+| No mouse, sleeping mouse or wrong receiver | [Detection](#the-mouse-is-not-detected) |
+| Permission denied | [Device access](#permission-denied) |
+| Another instance controls the mouse | [Release the lock](#another-process-owns-the-mouse) |
+| The window closed or the icon is missing | [System tray](#the-tray-icon-is-missing) |
+| A setting is missing or disabled | [Model and feature support](#writes-are-rejected) |
+| A change disappeared | [Profiles and persistence](#settings-do-not-persist) |
+| No battery reading or firmware version | [Missing readings](#battery-or-firmware-is-blank) |
+| A downloaded package fails | [Flatpak and AppImage](#flatpak-or-appimage-problems) |
+
+## First checks
+
+Reconnect the receiver or USB cable and move the mouse. For terminal checks, **quit ATK Control from the tray** and stop `atkctl watch` first. The following commands only read information.
 
 ```bash
 atkctl --version
 atkctl scan
-atkctl scan --all
 atkctl status
 ```
 
-Run the GUI with `atk-control`. Use `atk-control --no-tray` if the tray host is
-missing. For a reproducible diagnostic log, see [Debug logging](#debug-logging).
-
-## First checks
-
-- Wake the mouse and keep it within range of its receiver.
-- Use the receiver or USB cable that belongs to the mouse. A 4K/8K dongle and a
-  wired cable expose different USB IDs; both are normal.
-- Reconnect the receiver after installing or updating the udev rule.
-- Confirm that another copy of ATK Control, the tray app, or `atkctl watch` is
-  not already holding the device.
-- If the mouse is asleep, the receiver may still appear in `atkctl scan` while
-  `atkctl status` reports that the paired mouse is asleep.
+Use the [Flatpak](INSTALLATION.md#flatpak) or [AppImage](INSTALLATION.md#appimage) command prefix if you installed a bundle.
 
 ## The mouse is not detected
 
 ### `atkctl scan` shows nothing
 
-1. Run `atkctl scan --all`. This lists every ATK/VXE vendor interface and the
-   reason it was rejected.
-2. Run `atkctl support` (or the Device page's **Save support report**) and
-   attach the report to a
-   [device support issue](https://github.com/NasirA1991/atk-control/issues/new).
-   When no supported interface exists, the report is a discovery report that
-   contains descriptors and usage pages.
-3. Check `lsusb` for the mouse or receiver. A receiver that is present but has
-   no paired mouse is not enough for a setting read.
-
-If `scan --all` shows an interface with `0xFF05` and the mouse is an A9 Pro Max
-2.0, the app may be in experimental or read-only mode. See
-[Writes are rejected](#writes-are-rejected).
+1. Check `lsusb`. If the receiver or mouse is missing there too, try a different port or a USB data cable. Bluetooth does not expose the configuration interface.
+2. Run `atkctl scan --all`. If the device appears here, read the reason next to the interface. Some entries are ordinary input interfaces.
+3. If no supported interface appears, [save a discovery report](DEVICE_REPORTS.md). It helps identify the connection even when settings cannot be read.
 
 ### The app says the paired mouse is asleep
 
-The receiver is connected, but the mouse is not answering. Move the mouse,
-press a button, or reconnect the receiver. Some VXE models sleep aggressively;
-a quick movement is usually enough.
-
-If this happens repeatedly, check the receiver's link and try the USB cable to
-distinguish a wireless problem from a device problem.
+A receiver can appear in a scan while the mouse is asleep. Move the mouse close to the receiver, then retry. If a cable works but wireless fails, include that difference in your report.
 
 ### The wrong mouse is selected
 
-Open **Device → Configuration devices** and choose the receiver you want. With
-more than one receiver connected, ATK Control can switch automatically when
-one mouse goes offline, but it will not wake a sleeping mouse. The CLI uses the
-first supported device unless you pass `--device`.
+Open **Device → Configuration devices** and choose the intended receiver. If one device disconnects, the app can select another. For the CLI, use the current path from `atkctl scan`, for example `atkctl --device /dev/hidraw22 status`. Paths can change after reconnecting.
 
 ## Permission denied
 
-Typical error:
+Use **Fix permissions** if offered, then reconnect the USB device. In Flatpak, apply the instructions on the host. See [installing the device rule](INSTALLATION.md#hid-permissions).
 
-```text
-atkctl: permission denied opening /dev/hidraw22
-Install the udev rule ...
-```
-
-From a checkout, install the rule once:
-
-```bash
-sudo ./install.sh --udev-only
-```
-
-Then unplug and reconnect the mouse or receiver. The AUR and system
-`install.sh` installs include the rule; Flatpak, AppImage and `--user` installs
-do not. Native installs also show a **Fix permissions** button; Flatpak shows
-copyable commands and a **Save rule file** button. Details are in
-[INSTALLATION.md](INSTALLATION.md#hid-permissions).
-
-Do **not** run the app with `sudo` and do not `chmod 777` the device. The
-application is designed to run as your normal desktop user. If `ls -l
-/dev/hidraw*` shows a group other than your user, check that the rule is
-present and that you are in the active local session.
+If access still fails, check `ls -l /dev/hidraw*` and confirm that you are the active local desktop user. Avoid running the app with `sudo` or granting everyone access to device nodes.
 
 ## Another process owns the mouse
 
-ATK Control takes an advisory lock per vendor family. A receiver and a cable
-for the same mouse share it, so the GUI and CLI cannot configure the same mouse
-at the same time. Two mice from different vendors remain independent; two mice
-from the same vendor are serialized.
+1. Stop `atkctl watch` with Ctrl+C.
+2. Choose **Quit** from the tray. Closing the window can keep ATK Control running.
+3. Close other configuration tools and retry.
 
-Close, in this order:
-
-1. a running `atkctl watch`;
-2. the tray instance or main window;
-3. any other ATK/VXE tool that opens the device.
-
-Then retry. The lock is released automatically when the process exits.
+The app and CLI share a lock for each USB vendor. Another mouse from the same vendor can hold that lock, even on a different receiver. It releases when the owning process exits.
 
 ## The tray icon is missing
 
-ATK Control uses StatusNotifierItem. KDE Plasma supports it directly. GNOME
-needs an AppIndicator/StatusNotifier extension; install and enable one, then
-restart the app.
+Open `atk-control --no-tray` to use the window directly. The tray needs a StatusNotifierItem host. KDE Plasma normally supplies one. On GNOME, enable an AppIndicator or StatusNotifier extension and restart ATK Control.
 
-Check that a StatusNotifier watcher is running:
-
-```bash
-busctl --user list | grep -i StatusNotifier
-```
-
-If no watcher exists, ATK Control shows the main window and keeps running. The
-app keeps one tray item registered when a mouse disconnects and shows it in the
-offline state, so a missing item means the watcher was never registered.
-
-If the tray icons look wrong, open the tray menu or Preferences and choose another style.
-The seven built-in styles are Hex gauge, Signal bars, Reticle, Battery, Ring,
-Number and Stacked; the preview is in the [README](../README.md#screenshots).
-
-## Settings do not persist
-
-ATK Control verifies every write by reading it back. On v1 devices, it then
-performs a profile round-trip to commit the active profile to onboard storage;
-this takes roughly 0.4 seconds. On the experimental A9 Pro Max 2.0 `0xFF05`
-protocol, writes go directly to the active profile.
-
-- Wait for the success toast or CLI result before unplugging the mouse.
-- On multi-profile models, confirm you changed the active profile.
-- Power-cycle the mouse after a write if you want to verify persistence.
-- Some settings are firmware-managed and may be reset by a firmware update or
-  a factory reset performed in ATK HUB.
-
-If a setting reverts immediately, the write was probably rejected or the
-device is read-only. Run `atkctl status` and check the support line.
-
-## Battery or firmware is blank
-
-The battery gauge is hidden when the mouse is asleep or has not reported a
-valid percentage. Wake the mouse and retry; `atkctl battery` is a quick check.
-
-Firmware is read from the mouse when the receiver forwards it. Some receivers
-do not forward firmware, so the app shows “not forwarded by the receiver”
-instead of inventing a value. ATK Control never flashes firmware; use ATK HUB
-for firmware updates.
+Check for a watcher with `busctl --user list | grep -i StatusNotifier`. If the icon is present but hard to read, try a different style in **Preferences**. [Preview the styles](../README.md#screenshots).
 
 ## Writes are rejected
 
-A recognized but unverified model is intentionally read-only. This includes
-the experimental catalog entries and unknown `0xFF05` identities. The UI shows
-an **Experimental model recognition** notice and the CLI exits with status 4.
+Open **Device** and check the exact variant against the [device list](devices.csv).
 
-This is a safety feature: the app will not guess write commands for an
-unverified transport. Generate a support report and open an issue with the
-model, USB IDs, receiver type and the report. See
-[Device support reports](DEVICE_REPORTS.md).
+- **Read-only or battery-only** — the app blocks changes. A [support report](DEVICE_REPORTS.md) can help add support.
+- **Experimental** — some changes are enabled. The available controls depend on the exact hardware.
+- **One control is missing** — the sensor, firmware or receiver may limit it. For example, a 1K receiver limits polling to 1,000 Hz. Check `atkctl caps` and the [model notes](HARDWARE.md).
 
-Some features are also model-dependent:
+An unmapped lift-off level locks the control. The app cannot restore that exact level.
 
-- `angle` is available only where the firmware exposes rotation.
-- `add-stage`/`remove-stage` are not available on the A9 Pro Max 2.0 `0xFF05`
-  path.
-- 0.7 mm lift-off is limited to supported PAW3950/PAW3950DM sensors.
-- `Competitive MAX 13K` sensor mode is read-only.
+## Settings do not persist
+
+Confirm the active mouse, profile and DPI stage. Wait for the operation to finish before unplugging. On some models, saving includes a short switch to another profile and back.
+
+If the value changes immediately, record the message and the value actually shown. If it changes only after a reconnect or power cycle, record which connection you used and the profile before and after. Check `atkctl status` after quitting the app. Avoid repeating a failed change until you know what the mouse retained.
+
+## Battery or firmware is blank
+
+Wake the mouse and check `atkctl battery`. Missing battery data means the app did not receive a valid reading. Some receivers omit firmware information. Try a cable to compare. ATK Control does not flash firmware.
 
 ## Flatpak or AppImage problems
 
 ### The app starts but cannot see the mouse
 
-Install the host udev rule with `sudo ./install.sh --udev-only` and reconnect
-the device. Flatpak exposes `/dev/hidraw*` through `--device=all`, but it cannot
-grant permissions that the host udev rule has not granted. If access is still
-blocked, the app shows copyable commands and a **Save rule file** button. See
-[INSTALLATION.md](INSTALLATION.md#hid-permissions).
+Check [host permissions](INSTALLATION.md#hid-permissions). The Flatpak sandbox still depends on the host's device permissions.
 
 ### The Flatpak cannot find its runtime
 
-The app bundle does not include the GNOME runtime. Install it first:
+If Flathub is configured for your user, install the GNOME runtime required by the bundle.
 
 ```bash
-flatpak install flathub org.gnome.Platform//50
+flatpak install --user flathub org.gnome.Platform//50
 flatpak run io.github.atkcontrol.AtkControl
 ```
 
 ### The AppImage fails to start
 
-The AppImage uses the host's GTK4, PyGObject, libadwaita, pycairo and
-dbus-python. Install the distribution packages listed in
-[INSTALLATION.md](INSTALLATION.md#appimage). Try:
-
-```bash
-./atk-control-X.Y.Z-x86_64.AppImage --no-tray
-```
-
-For a missing tray, see [The tray icon is missing](#the-tray-icon-is-missing).
+Install the [host libraries](INSTALLATION.md#requirements) and make the file executable. Replace `X.Y.Z` with the downloaded version and try `./atk-control-X.Y.Z-x86_64.AppImage --no-tray`.
 
 ## Debug logging
 
-Run the GUI with debug logging:
+Run just one of these commands. Quit the GUI before testing the CLI.
 
 ```bash
 atk-control --debug
 ```
 
-or set the environment variable:
-
-```bash
-ATK_CONTROL_DEBUG=1 atk-control
-```
-
-The CLI accepts the global `--debug` flag:
-
 ```bash
 atkctl --debug status
 ```
 
-Debug logs go to stderr and include discovery and error details. They are not
-a raw register dump; use the opt-in `--raw` report only when a maintainer
-requests it.
+The app also accepts `ATK_CONTROL_DEBUG=1`. Debug output on stderr can contain HID traffic, paths or identifiers. Review and redact the relevant lines before sharing them.
 
 ## Reporting a bug
 
-Include:
+[Open an issue](https://github.com/NasirA1991/atk-control/issues/new) with the app version, Linux distribution, desktop, exact action, expected result and observed behaviour. For a hardware problem, include the mouse, receiver, firmware and a [reviewed support report](DEVICE_REPORTS.md). For a security concern, use [private reporting](../SECURITY.md#reporting-a-vulnerability).
 
-- ATK Control version (`atkctl --version`);
-- distribution and desktop session;
-- mouse model, USB IDs and receiver type;
-- whether the mouse is wired or wireless;
-- the exact command or UI action;
-- the relevant debug log lines;
-- a sanitized support report when hardware detection is involved.
-
-Open an issue at
-[github.com/NasirA1991/atk-control/issues](https://github.com/NasirA1991/atk-control/issues).
-For a new device, use the device-report issue template and attach the report
-described in [DEVICE_REPORTS.md](DEVICE_REPORTS.md).
-
-## Related documentation
-
-- [Installation](INSTALLATION.md)
-- [CLI reference](CLI.md)
-- [Device support reports](DEVICE_REPORTS.md)
-- [Security and permissions](../SECURITY.md)
+[All guides](README.md)

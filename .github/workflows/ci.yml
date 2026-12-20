@@ -19,6 +19,8 @@ jobs:
           sudo apt-get install -y python3-dbus python3-cairo python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-coverage appstream desktop-file-utils
       - name: Verify version sources agree
         run: python3 scripts/check_versions.py
+      - name: Check generated device list
+        run: python3 scripts/device_list.py --check
       - name: Check documentation links and versions
         run: python3 scripts/check_docs.py
       - name: Unit tests with coverage
@@ -165,6 +167,22 @@ jobs:
         run: ruff check .
       - name: Mypy
         run: mypy atk_control
+
+  appimage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install AppStream validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils
+      - name: Build and validate the AppImage
+        run: |
+          version="$(python3 -c 'from atk_control import config; print(config.VERSION)')"
+          ./packaging/appimage/build.sh "$version" dist
+          XDG_CONFIG_HOME="$(mktemp -d)" \
+            ./dist/atk-control-"$version"-x86_64.AppImage \
+            --appimage-extract-and-run atkctl version
 
   ui-smoke:
     runs-on: ubuntu-latest

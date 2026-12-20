@@ -121,7 +121,9 @@ MODELS: tuple[Model, ...] = (
                    "(docs/PROTOCOL.md#hardware-evidence)"),
     Model(2, 55, "MAD R MAJOR+", "ATK", "PAW3950", 8000, bottom_button=False,
           usb_ids=((0x373B, 0x104C),)),
-    Model(2, 133, "MAD R", "ATK", "PAW3950Ultra", 8000, bottom_button=False,
+    # ATK HUB 3.2.37 labels this identity "MAD R+"; the older local table
+    # called it "MAD R". The sensor and bottom-button exclusion already agree.
+    Model(2, 133, "MAD R+", "ATK", "PAW3950Ultra", 8000, bottom_button=False,
           usb_ids=((0x373B, 0x132B),)),
     Model(2, 7, "VXE R1 Pro", "VXE", "PAW3395", 8000),
     Model(2, 8, "VXE R1 Pro", "VXE", "PAW3395", 8000, sensor_max=True,
@@ -154,7 +156,9 @@ MODELS: tuple[Model, ...] = (
     # A second VXE R1 SE+ identity (CID/MID 2,32) reported in issue #29 on the
     # same 373b:1085 1K receiver, firmware 3.15.  Its complete register set
     # matches the 2,31 surface; the single DPI stage decodes as 1300 under the
-    # PAW3395SE table.  Keep it experimental until its writes are tested.
+    # PAW3395SE table.  The later owner-sequence feedback reported an
+    # intermittent sensor-mode save error and did not include per-control
+    # readback/persistence evidence; keep it experimental until that retest.
     Model(2, 32, "VXE R1 SE+", "VXE", "PAW3395SE", 1000, button_remap=True),
     # VXE R1 NK (NearLink, CID/MID 2,67) reported in issue #26: a separate
     # 0xFF02 revision behind the ATK NearLink Dongle (373b:10c9) and cable
@@ -282,17 +286,17 @@ V2_MODELS: tuple[Model, ...] = (
     Model(2, 1, "ATK Dragonfly A9 Pro Max 2.0", "ATK", "PAW3395Ultra", 8000,
           angle_supported=False, dpi_lighting=True, stage_colors=True,
           performance_mode=True, sensor_max=True, button_remap=True,
-          bottom_button=True,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x11DC), (0x373B, 0x1264))),
     Model(2, 14, "ATK Dragonfly A9 Pro Max 2.0", "ATK", "PAW3950Ultra", 8000,
           angle_supported=False, dpi_lighting=True, stage_colors=True,
           performance_mode=True, sensor_max=True, button_remap=True,
-          bottom_button=True,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x11DC), (0x373B, 0x1264))),
     Model(2, 27, "ATK Dragonfly A9 Pro Max 2.0", "ATK", "PAW3950DM", 8000,
           angle_supported=False, dpi_lighting=True, stage_colors=True,
           performance_mode=True, sensor_max=True, button_remap=True,
-          bottom_button=True,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x11DC), (0x373B, 0x1264))),
     # ATK A9 Plus 3.0 (CID/MID 2,34) over the shared 373b:1216 1K receiver.
     # The owner's report (issue #17, firmware 1.0.20) shows a 0xFF05 config
@@ -340,12 +344,11 @@ V2_MODELS: tuple[Model, ...] = (
                    "DPI stages, profiles, buttons, sensor controls and battery, "
                    "with settings surviving a power cycle, 2026-12-16 "
                    "(issue #21)."),
-    # VXE Dragonfly R2 (CID/MID 2,19) over the shared 373b:1216 1K receiver.
-    # The issue body identifies the model and protocol but the attached report
-    # is missing, so no capability rows or raw blocks were available.  Keep
-    # this read-only: the identity is useful, every write is rejected until
-    # the owner attaches the report.
-    Model(2, 19, "VXE Dragonfly R2", "VXE", "Unknown sensor", 1000,
+    # VXE R2 SE NK (CID/MID 2,19) over the shared 373b:1216 1K receiver.
+    # ATK HUB 3.2.37 labels this identity "VXE R2 SE NK" with a PAW3315; the
+    # owner issue called it "VXE Dragonfly R2". The report is still missing,
+    # so this remains recognition-only: no capability rows or writes.
+    Model(2, 19, "VXE R2 SE NK", "VXE", "PAW3315", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=False,
           bottom_button=True,
@@ -360,7 +363,7 @@ V2_MODELS: tuple[Model, ...] = (
     Model(2, 8, "VXE R1 NK", "VXE", "PAW3395SE", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=True,
-          bottom_button=True,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x1216), (0x373B, 0x124C)),
           normalizes_default_buttons=True),
 )
@@ -402,10 +405,10 @@ def v2_model_for(cid: int | None, mid: int | None,
 def model_for(cid: int | None, mid: int | None,
               vendor_id: int, product_id: int,
               usb_name: str = "") -> Model | None:
-    if cid is not None and mid is not None:
-        model = MODEL_BY_CIDMID.get((cid, mid))
-        if model is not None:
-            return model
+    if cid is not None or mid is not None:
+        if cid is None or mid is None:
+            return None
+        return MODEL_BY_CIDMID.get((cid, mid))
     model = MODEL_BY_USB.get((vendor_id, product_id))
     if model is not None:
         return model
@@ -444,14 +447,6 @@ class Capabilities:
     link_ceiling: int = 1000
 
 
-def _with_current(values: list[int], current: int | None) -> list[int]:
-    result = list(dict.fromkeys(values))
-    if current is not None and current not in result:
-        result.append(current)
-        result.sort()
-    return result
-
-
 def capabilities_for(
     *,
     model: Model | None,
@@ -472,7 +467,6 @@ def capabilities_for(
     else:
         ceiling = 1000
     polling = [hz for _code, hz in POLLING_CODES if hz <= ceiling]
-    polling = _with_current(polling, active_polling)
 
     # The vendor UI exposes 1 mm / 2 mm for the current ATK/VXE mice; PAW3950
     # and PAW3950DM additionally expose a 0.7 mm option (code 3).
@@ -481,22 +475,17 @@ def capabilities_for(
         choices.insert(0, (3, 0.7))
     name = model.name if model else fallback_name(usb_name)
     brand = model.brand if model else ("VXE" if "vxe" in usb_name.lower() else "ATK")
-    model_source = model
+    debounce_choices = model.debounce_options if model else None
     return Capabilities(
         name=name,
         brand=brand,
         sensor=sensor,
-        model=model_source,
+        model=model,
         receiver=receiver,
         polling_rates=polling,
         lift_off_choices=choices,
-        debounce_options=_with_current(
-            list(model.debounce_options)
-            if model is not None and model.debounce_options is not None
-            else list(DEFAULT_DEBOUNCE_OPTIONS),
-            debounce,
-        ),
-        sleep_options=_with_current(list(DEFAULT_SLEEP_OPTIONS), sleep),
+        debounce_options=list(DEFAULT_DEBOUNCE_OPTIONS if debounce_choices is None else debounce_choices),
+        sleep_options=list(DEFAULT_SLEEP_OPTIONS),
         dpi_lighting=model.dpi_lighting if model else True,
         stage_colors=model.stage_colors if model else True,
         angle=model.angle_supported if model else True,

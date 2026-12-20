@@ -30,6 +30,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw  # noqa: E402
 
+from atk_control import capabilities, devices  # noqa: E402
 from atk_control.state import MouseState  # noqa: E402
 from atk_control.ui import MainWindow  # noqa: E402
 from atk_control.worker import DemoWorker  # noqa: E402
@@ -40,36 +41,23 @@ STATES = ("verified", "experimental", "readonly", "unknown", "telemetry", "no-mo
 def preview_state(name: str, base: MouseState) -> MouseState | None:
     if name == "no-mouse":
         return None
-    if name == "verified":
-        return replace(base, support="verified", protocol="v2")
-    if name == "experimental":
-        return replace(base, support="experimental", protocol="v1")
-    if name == "readonly":
-        return replace(
-            base,
-            support="recognised",
-            experimental=True,
-            protocol="v1",
-            read_only=True,
+    if name in ("unknown", "telemetry"):
+        state = MouseState(
+            protocol="v2" if name == "telemetry" else "v1",
+            vendor_id=base.vendor_id, model_name="Unknown ATK/VXE mouse",
+            battery=base.battery, via_receiver=True,
         )
-    if name == "unknown":
-        return replace(
-            base,
-            support="unknown",
-            experimental=False,
-            protocol="v1",
-            read_only=True,
+        model = None
+    else:
+        identity = {"verified": (2, 54), "experimental": (2, 49), "readonly": (2, 72)}[name]
+        model = devices.MODEL_BY_CIDMID[identity]
+        state = replace(
+            base, cid=model.cid, mid=model.mid, brand=model.brand, model_name=model.name,
+            sensor=model.sensor, polling_rate=min(base.polling_rate, model.max_polling),
         )
-    if name == "telemetry":
-        return replace(
-            base,
-            support="experimental",
-            protocol="v2",
-            read_only=True,
-            telemetry_only=True,
-        )
-    raise ValueError(name)
-
+    capabilities.identify(state, model)
+    capabilities.resolve(state, model, devices.receiver_for(state.receiver_pid or 0))
+    return state
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)

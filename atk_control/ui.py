@@ -8,7 +8,6 @@ preferences layout of RAWM Control.
 from __future__ import annotations
 
 import math
-import os
 import shutil
 import subprocess
 import threading
@@ -22,7 +21,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import config, devices, diagnostics  # noqa: E402
+from . import capabilities, config, devices, diagnostics  # noqa: E402
 from .controller import (  # noqa: E402
     BUTTON_ACTION_ORDER,
     BUTTON_ACTIONS,
@@ -30,8 +29,9 @@ from .controller import (  # noqa: E402
 )
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
-from .state import MouseState  # noqa: E402
+from .state import MouseState, read_only_reason  # noqa: E402
 from .view_state import state_signature  # noqa: E402
+from .worker import RequestGuard  # noqa: E402
 
 CSS = """
 @define-color accent_bg_color #ff6b3d;
@@ -109,7 +109,7 @@ window {
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 2.0px;
-    opacity: 0.56;
+    opacity: 0.72;
 }
 .battery-number {
     font-size: 76px;
@@ -189,23 +189,32 @@ window {
     border-color: #ff6b3d;
     color: #1b0d08;
 }
-.tray-style-button {
-    border-radius: 12px;
-    padding: 8px 6px 7px;
-    background-color: alpha(currentColor, 0.04);
+.tray-sample-light, .tray-sample-dark {
+    border-radius: 6px;
+    padding: 3px;
+}
+.tray-sample-light { background-color: #262629; }
+.tray-sample-dark { background-color: #f2f2f4; }
+.tray-choice {
+    border-radius: 14px;
+    padding: 9px 7px;
+    background-color: alpha(currentColor, 0.035);
     border: 1px solid alpha(currentColor, 0.07);
 }
-.tray-style-button:hover {
-    background-color: alpha(currentColor, 0.08);
+.tray-choice:hover {
+    background-color: alpha(currentColor, 0.075);
 }
-.tray-style-button.active {
-    background-color: alpha(#ff6b3d, 0.14);
+.tray-choice.selected {
+    background-color: alpha(#ff6b3d, 0.12);
     border-color: #ff6b3d;
 }
-.tray-style-label {
-    font-size: 11px;
-    font-weight: 700;
-    opacity: 0.78;
+.tray-choice-label {
+    font-size: 12px;
+    font-weight: 650;
+    opacity: 0.82;
+}
+.tray-choice-check {
+    color: #ff8a62;
 }
 .header-device {
     font-size: 11px;
@@ -244,6 +253,9 @@ window {
     font-weight: 800;
     letter-spacing: 1px;
     background-color: alpha(currentColor, 0.09);
+}
+.hero-badge.offline {
+    color: alpha(currentColor, 0.5);
 }
 .stage-row {
     border-radius: 12px;
@@ -311,6 +323,55 @@ def _theme_fg(widget, alpha: float = 1.0) -> tuple[float, float, float, float]:
         return (color.red, color.green, color.blue, alpha)
     except Exception:
         return (1.0, 1.0, 1.0, alpha)
+
+
+TRAY_PREVIEW_BATTERY = 76
+_TRAY_PREVIEW_STATE = MouseState(battery=TRAY_PREVIEW_BATTERY, charging=False)
+
+
+def _tray_sample_background(picture: Gtk.Picture, mode: str) -> None:
+    """Show monochrome artwork against its intended panel colour."""
+    for name in ("light", "dark"):
+        css = f"tray-sample-{name}"
+        if mode == name:
+            picture.add_css_class(css)
+        else:
+            picture.remove_css_class(css)
+
+
+def _tray_texture(
+    style: str,
+    size: int,
+    color_mode: str,
+    status_colors: bool,
+) -> Gdk.Texture | None:
+    """Render one fixed 76% sample of a tray style for GTK previews."""
+    try:
+        from .tray_icons import render_tray_icon
+
+        pixmap = render_tray_icon(
+            _TRAY_PREVIEW_STATE,
+            True,
+            style,
+            size=size,
+            color_mode=color_mode,
+            status_colors=status_colors,
+        )
+    except ImportError:
+        return None
+    width, height, data = pixmap[0]
+    rgba = bytearray(len(data))
+    rgba[0::4] = data[1::4]
+    rgba[1::4] = data[2::4]
+    rgba[2::4] = data[3::4]
+    rgba[3::4] = data[0::4]
+    return Gdk.MemoryTexture.new(
+        width,
+        height,
+        Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
+        GLib.Bytes.new(bytes(rgba)),
+        width * 4,
+    )
 
 
 class BatteryRail(Gtk.DrawingArea):
@@ -451,6 +512,187 @@ class LightingPreview(Gtk.DrawingArea):
         ctx.show_text(text)
 
 
+class TrayStyleChooser(Adw.Dialog):
+    """Keyboard-friendly tray icon picker with one preview per style."""
+
+    def __init__(
+        self,
+        current_style: str,
+        color_mode: str,
+        status_colors: bool,
+        on_choose,
+    ) -> None:
+        super().__init__()
+        self.set_title("Tray icon")
+        self.set_content_width(620)
+        self.set_content_height(470)
+        self._on_choose = on_choose
+        self._labels = dict(config.TRAY_STYLES)
+        self.choices: dict[str, Gtk.FlowBoxChild] = {}
+        self.markers: dict[str, Gtk.Image] = {}
+        self.pictures: list[Gtk.Picture] = []
+
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        content.set_margin_start(18)
+        content.set_margin_end(18)
+        content.append(self._label(
+            f"Preview at {TRAY_PREVIEW_BATTERY}% battery. "
+            "Use arrow keys to move, Enter to choose and Esc to cancel.",
+            "row-sub", wrap=True,
+        ))
+
+        self.flow = Gtk.FlowBox()
+        self.flow.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.flow.set_activate_on_single_click(True)
+        self.flow.set_homogeneous(True)
+        self.flow.set_max_children_per_line(4)
+        self.flow.set_min_children_per_line(2)
+        self.flow.set_row_spacing(8)
+        self.flow.set_column_spacing(8)
+        self.flow.set_valign(Gtk.Align.START)
+        self.flow.set_focusable(True)
+        self.flow.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Tray icon styles"],
+        )
+
+        for key, label in config.TRAY_STYLES:
+            texture = _tray_texture(key, 32, color_mode, status_colors)
+            picture = Gtk.Picture()
+            picture.set_size_request(32, 32)
+            picture.set_can_shrink(False)
+            picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+            picture.set_halign(Gtk.Align.CENTER)
+            _tray_sample_background(picture, color_mode)
+            picture.set_can_target(False)
+            if texture is not None:
+                picture.set_paintable(texture)
+            picture.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+            self.pictures.append(picture)
+
+            name = Gtk.Label(
+                label=label,
+                xalign=0.5,
+                justify=Gtk.Justification.CENTER,
+                wrap=True,
+            )
+            name.add_css_class("tray-choice-label")
+            name.set_can_target(False)
+            name.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            tile.set_valign(Gtk.Align.CENTER)
+            tile.append(picture)
+            tile.append(name)
+
+            marker = Gtk.Image(icon_name="object-select-symbolic")
+            marker.add_css_class("tray-choice-check")
+            marker.set_halign(Gtk.Align.END)
+            marker.set_valign(Gtk.Align.START)
+            marker.set_margin_top(4)
+            marker.set_margin_end(4)
+            marker.set_visible(False)
+            marker.set_can_target(False)
+            marker.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+
+            overlay = Gtk.Overlay()
+            overlay.set_child(tile)
+            overlay.add_overlay(marker)
+
+            child = Gtk.FlowBoxChild()
+            child.add_css_class("tray-choice")
+            child.set_focusable(True)
+            child.set_child(overlay)
+            child.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            self.choices[key] = child
+            self.markers[key] = marker
+            self.flow.append(child)
+
+        self.flow.connect("selected-children-changed", self._on_selection_changed)
+        self.flow.connect("child-activated", self._on_child_activated)
+        self.connect("map", self._on_map)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(self.flow)
+        content.append(scroller)
+        toolbar.set_content(content)
+        self.set_child(toolbar)
+
+        initial = self.choices.get(current_style)
+        if initial is None:
+            initial = next(iter(self.choices.values()))
+        self.flow.select_child(initial)
+        self._on_selection_changed(self.flow)
+
+        escape = Gtk.EventControllerKey.new()
+        escape.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        escape.connect("key-pressed", self._on_key)
+        self.add_controller(escape)
+
+    @staticmethod
+    def _label(text: str, css: str | None = None, wrap: bool = False) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0.0)
+        label.set_wrap(wrap)
+        if css:
+            label.add_css_class(css)
+        return label
+
+    def _on_selection_changed(self, _flow) -> None:
+        selected = self.flow.get_selected_children()
+        selected_child = selected[0] if selected else None
+        for key, child in self.choices.items():
+            active = child is selected_child
+            self.markers[key].set_visible(active)
+            if active:
+                child.add_css_class("selected")
+            else:
+                child.remove_css_class("selected")
+            label = self._labels[key]
+            child.update_property(
+                [Gtk.AccessibleProperty.LABEL],
+                [f"{label}, selected" if active else label],
+            )
+
+    def _on_child_activated(self, _flow, child) -> None:
+        for key, candidate in self.choices.items():
+            if candidate is child:
+                self._on_choose(key)
+                break
+        self.close()
+
+    def _on_key(self, _controller, keyval, _keycode, _state) -> bool:
+        if keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            focus = self.get_focus()
+            if focus is not None and not (
+                focus is self.flow or focus.is_ancestor(self.flow)
+            ):
+                return False
+            selected = self.flow.get_selected_children()
+            if selected:
+                self._on_child_activated(self.flow, selected[0])
+            return True
+        return False
+
+    def _on_map(self, *_args) -> None:
+        GLib.idle_add(self._focus_selected)
+
+    def _focus_selected(self) -> bool:
+        selected = self.flow.get_selected_children()
+        if selected and selected[0].get_mapped():
+            selected[0].grab_focus()
+        elif self.flow.get_mapped():
+            self.flow.grab_focus()
+        return False
+
+
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, worker, initial_page: str | None = None) -> None:
         super().__init__(title="ATK Control")
@@ -462,10 +704,20 @@ class MainWindow(Adw.ApplicationWindow):
         self._loading = False
         self._reverting_switch: Gtk.Switch | None = None
         self._angle_timer = 0
+        self._angle_pending: tuple[int, bool, RequestGuard | None] | None = None
         self._dpi_timers: dict[tuple[int, str], int] = {}
         self._dpi_last: dict[tuple[int, str], int] = {}
+        self._dpi_pending: dict[int, tuple[int, int]] = {}
+        self._dpi_guards: dict[int, RequestGuard | None] = {}
         self._color_timers: dict[int, int] = {}
-        self._tray_style = config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE)
+        self._color_guards: dict[int, RequestGuard | None] = {}
+        self._state_generation: int | None = None
+        preferences = config.load()
+        self._tray_style = preferences["tray_icon_style"]
+        self._tray_color_mode = preferences["tray_color_mode"]
+        self._tray_status_colors = preferences["tray_status_colors"]
+        self._updating_tray_appearance = False
+        self._tray_chooser: TrayStyleChooser | None = None
         self._last_page = initial_page or "overview"
         self.metric_buttons: dict[str, Gtk.Button] = {}
         self.metric_labels: dict[str, tuple[str, str]] = {}
@@ -821,12 +1073,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.notice_label = self._label("Waiting for an ATK/VXE mouse…", None, wrap=True)
         self.notice_label.set_hexpand(True)
         notice_box.append(self.notice_label)
-        retry = Gtk.Button(label="Retry")
-        retry.add_css_class("pill")
-        retry.connect("clicked", lambda *_: self.worker.retry())
-        notice_box.append(retry)
         self.notice.set_child(notice_box)
-        self.notice.set_reveal_child(True)
+        self.notice.set_reveal_child(False)
         content.append(self.notice)
 
         self.stack = Gtk.Stack()
@@ -872,7 +1120,7 @@ class MainWindow(Adw.ApplicationWindow):
         # status-page size.  Use the 128 px full-colour mouse icon instead.
         page.set_icon_name("input-mouse")
         self.empty_description = (
-            "Plug in the 8K dongle or a USB cable, then retry detection."
+            "Plug in a receiver or USB cable, then retry detection."
         )
         page.set_description(self.empty_description)
 
@@ -947,7 +1195,7 @@ class MainWindow(Adw.ApplicationWindow):
         card.set_margin_start(12)
         card.set_margin_end(12)
         card.set_margin_bottom(14)
-        self.sidebar_device = self._label("NO DEVICE", "sidebar-device")
+        self.sidebar_device = self._label("NO DEVICE", "sidebar-device", wrap=True)
         self.sidebar_link = self._label("Plug in a receiver", "sidebar-link", wrap=True)
         self.sidebar_battery = self._label("—", "metric-value")
         self.sidebar_battery.set_halign(Gtk.Align.START)
@@ -1002,8 +1250,8 @@ class MainWindow(Adw.ApplicationWindow):
         left.append(value_row)
         self.battery_rail = BatteryRail()
         left.append(self.battery_rail)
-        left.append(self._label("MOUSE", "eyebrow"))
-        self.hero_model = self._label("No mouse connected", "hero-model")
+        left.set_valign(Gtk.Align.CENTER)
+        self.hero_model = self._label("No mouse connected", "hero-model", wrap=True)
         self.hero_sub = self._label("Waiting for a receiver", "hero-sub", wrap=True)
         left.append(self.hero_model)
         left.append(self.hero_sub)
@@ -1012,8 +1260,8 @@ class MainWindow(Adw.ApplicationWindow):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         right.set_valign(Gtk.Align.CENTER)
         right.set_size_request(150, -1)
-        self.hero_link = self._label("OFFLINE", "status-pill offline")
-        self.hero_link.set_halign(Gtk.Align.END)
+        self.hero_link = self._label("OFFLINE", "hero-badge")
+        self.hero_link.set_halign(Gtk.Align.START)
         right.append(self.hero_link)
         right.append(self._label("LINK", "eyebrow"))
         self.hero_receiver = self._label("—", "mono")
@@ -1021,9 +1269,9 @@ class MainWindow(Adw.ApplicationWindow):
         right.append(self._label("FIRMWARE", "eyebrow"))
         self.hero_firmware = self._label("—", "mono")
         right.append(self.hero_firmware)
-        right.append(self._label("IDENTITY", "eyebrow"))
-        self.hero_identity = self._label("—", "mono")
-        right.append(self.hero_identity)
+        right.append(self._label("SENSOR", "eyebrow"))
+        self.hero_sensor = self._label("—", "mono")
+        right.append(self.hero_sensor)
         hero.append(right)
         root.append(hero)
 
@@ -1035,6 +1283,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.metric_profile = self._metric("PROFILE", "—", "ONBOARD BANK", "device", "profile")
         for widget in (self.metric_dpi, self.metric_polling, self.metric_profile):
             metrics.append(widget)
+        self.metrics = metrics
         root.append(metrics)
 
         quick, body = self._card("Quick control", "The three settings worth reaching most often.")
@@ -1059,6 +1308,7 @@ class MainWindow(Adw.ApplicationWindow):
         more.connect("clicked", lambda *_: self._select_page("performance"))
         self.overview_more = more
         body.append(more)
+        self.quick_card = quick
         root.append(quick)
         return page
 
@@ -1193,9 +1443,8 @@ class MainWindow(Adw.ApplicationWindow):
     def _confirm_button_reset(self) -> None:
         dialog = Adw.AlertDialog(
             heading="Restore default button assignments?",
-            body="Left, right, middle, back, forward and bottom return to their standard mouse "
-                 "actions. Any macro or keyboard shortcut currently assigned to those six buttons "
-                 "will be overwritten.",
+            body="This resets all button assignments on the current profile, including "
+                 "custom shortcuts and macros. ATK Control cannot restore those assignments.",
         )
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("reset", "Restore defaults")
@@ -1214,7 +1463,9 @@ class MainWindow(Adw.ApplicationWindow):
     def _update_buttons(self, state: MouseState) -> None:
         editable = bool(state.supports_button_remap and not state.read_only)
         self.button_readonly_note.set_visible(not editable)
-        self.reset_buttons_button.set_sensitive(editable)
+        self.reset_buttons_button.set_sensitive(
+            editable and (not state.feature_access or state.can_write("buttons_reset")))
+        self.reset_buttons_button.set_tooltip_text(state.feature_reasons.get("buttons_reset"))
         for index, widgets in enumerate(self.button_rows):
             if index >= len(state.buttons):
                 widgets["row"].set_visible(False)
@@ -1317,6 +1568,8 @@ class MainWindow(Adw.ApplicationWindow):
         angle_box.append(self.angle_value)
         angle_body.append(angle_box)
         root.append(self.angle_card)
+        self.angle_lock = self._label("", "row-sub", wrap=True)
+        root.append(self.angle_lock)
 
         self.lod_card, lod_body = self._card(
             "Lift-off distance",
@@ -1471,6 +1724,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.light_speed_box.append(button)
         body.append(self.light_speed_box)
         root.append(self.lighting_card)
+        self.lighting_lock = self._label("", "row-sub", wrap=True)
+        root.append(self.lighting_lock)
 
         colours, colours_body = self._card(
             "Stage colours",
@@ -1504,15 +1759,39 @@ class MainWindow(Adw.ApplicationWindow):
         devices_body.append(self.devices_list)
         root.append(self.devices_card)
 
+        features, feature_body = self._card("This mouse")
+        self.feature_title = self._label("", "hero-model", wrap=True)
+        self.feature_summary = self._label("", "row-sub", wrap=True)
+        feature_body.append(self.feature_title)
+        feature_body.append(self.feature_summary)
+        self.feature_separator = Gtk.Separator()
+        feature_body.append(self.feature_separator)
+        self.feature_rows: dict[str, tuple[Gtk.Box, Gtk.Label]] = {}
+        for title in ("Polling ceiling", "DPI stages", "Button mapping", "Sensor rotation",
+                      "DPI lighting", "Wheel guard", "DPI toggle", "Fast trigger"):
+            row = Gtk.Box(spacing=12)
+            name = self._label(title, "row-title")
+            name.set_hexpand(True)
+            row.append(name)
+            value = self._label("", "device-value", xalign=1, wrap=True)
+            row.append(value)
+            self.feature_rows[title] = row, value
+            feature_body.append(row)
+        self.extras_note = self._label(
+            "Wheel guard, DPI toggle and fast trigger are experimental readings. "
+            "Only detected values appear here. These controls are read-only.",
+            "row-sub", wrap=True,
+        )
+        feature_body.append(self.extras_note)
+        root.append(features)
+
         support, support_body = self._card(
             "Request support",
             "Add it by sharing a read-only report from this device.",
         )
         support_text = self._label(
-            "Save a report, then use Request support and attach it. It contains "
-            "no raw registers, full RF ID, USB serial or host name unless you "
-            "include raw bytes. If no mouse is detected, it lists the ATK/VXE "
-            "interfaces instead.",
+            "Save a local report, review it, then attach it to a support request. "
+            "Raw registers are excluded by default.",
             "row-sub", wrap=True,
         )
         support_text.set_max_width_chars(78)
@@ -1536,7 +1815,6 @@ class MainWindow(Adw.ApplicationWindow):
         support_body.append(self._label(
             "Terminal equivalent: atkctl support", "footer-note", wrap=True,
         ))
-        root.append(support)
 
         details, body = self._card("Hardware", "Read directly from the configuration channel.")
         self.device_values: dict[str, Gtk.Label] = {}
@@ -1561,8 +1839,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.dongle_firmware_value.set_visible(False)
         firmware_body.append(self.dongle_firmware_value)
         firmware_body.append(self._label(
-            "Firmware updates are handled by ATK HUB. Download and install them there, "
-            "then reconnect the mouse. Settings are kept.",
+            "Use ATK HUB for firmware updates. Record your settings before updating.",
             "row-sub", wrap=True,
         ))
         firmware_button = Gtk.Button(label="Firmware updates in ATK HUB")
@@ -1585,7 +1862,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.profile_buttons.append(button)
             self.profile_box.append(button)
         profile_body.append(self.profile_box)
-        root.append(self.profile_card)
+        root.insert_child_after(self.profile_card, features)
+        root.insert_child_after(support, self.profile_card)
 
         about, about_body = self._card("About", "Independent, local and intentionally offline.")
         about_body.append(self._label(
@@ -1604,34 +1882,54 @@ class MainWindow(Adw.ApplicationWindow):
         page, root = self._page("Preferences", "")
 
         tray, body = self._card("Tray icon")
-        flow = Gtk.FlowBox()
-        flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        flow.set_homogeneous(True)
-        flow.set_max_children_per_line(7)
-        flow.set_min_children_per_line(4)
-        flow.set_row_spacing(8)
-        flow.set_column_spacing(8)
-        self.style_buttons: dict[str, Gtk.Button] = {}
-        for key, label in config.TRAY_STYLES:
-            texture = self._tray_style_texture(key)
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            if texture is not None:
-                picture = Gtk.Picture.new_for_paintable(texture)
-                picture.set_size_request(52, 52)
-                picture.set_can_shrink(True)
-                picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-                box.append(picture)
-            box.append(self._label(label, "tray-style-label"))
-            button = Gtk.Button()
-            button.add_css_class("tray-style-button")
-            button.set_size_request(78, -1)
-            button.set_child(box)
-            self._set_a11y_label(button, f"Tray icon style: {label}")
-            button.connect("clicked", lambda _b, k=key: self._tray_style_selected(k))
-            self.style_buttons[key] = button
-            flow.append(button)
-        body.append(flow)
+        selected_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.tray_style_preview = Gtk.Picture()
+        self.tray_style_preview.set_size_request(32, 32)
+        self.tray_style_preview.set_can_shrink(False)
+        self.tray_style_preview.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.tray_style_preview.set_valign(Gtk.Align.CENTER)
+        self.tray_style_preview.set_tooltip_text(
+            f"Tray icon preview at {TRAY_PREVIEW_BATTERY}% battery"
+        )
+        selected_row.append(self.tray_style_preview)
+        self.tray_style_name = self._label("", "row-title")
+        self.tray_style_name.set_hexpand(True)
+        self.tray_style_name.set_valign(Gtk.Align.CENTER)
+        selected_row.append(self.tray_style_name)
+        self.tray_change_button = Gtk.Button(label="Change…")
+        self.tray_change_button.add_css_class("pill")
+        self.tray_change_button.set_valign(Gtk.Align.CENTER)
+        self._set_a11y_label(self.tray_change_button, "Change tray icon style")
+        self.tray_change_button.connect("clicked", lambda *_: self.open_tray_chooser())
+        selected_row.append(self.tray_change_button)
+        body.append(selected_row)
         root.append(tray)
+
+        appearance, body = self._card("Tray appearance")
+        self.tray_color_dropdown = Gtk.DropDown.new_from_strings(
+            [label for _key, label in config.TRAY_COLOR_MODES]
+        )
+        self.tray_color_dropdown.set_selected(
+            list(dict(config.TRAY_COLOR_MODES)).index(self._tray_color_mode)
+        )
+        self._setting_row(
+            "Colour mode",
+            "Choose colour, or a light or dark monochrome icon for your panel.",
+            self.tray_color_dropdown,
+            body,
+        )
+        self.tray_status_switch = Gtk.Switch()
+        self.tray_status_switch.set_active(self._tray_status_colors)
+        self.tray_status_row = self._setting_row(
+            "Status colours",
+            "Use cyan, red and yellow for charging and low battery in monochrome mode.",
+            self.tray_status_switch,
+            body,
+        )
+        self.tray_status_row.set_sensitive(self._tray_color_mode != "color")
+        self.tray_color_dropdown.connect("notify::selected", self._tray_appearance_changed)
+        self.tray_status_switch.connect("notify::active", self._tray_appearance_changed)
+        root.append(appearance)
 
         desktop, body = self._card("Desktop")
         self.autostart = Gtk.Switch()
@@ -1643,7 +1941,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.autostart,
             body,
         )
-        if os.environ.get("FLATPAK_ID"):
+        if not config.autostart_supported():
             self.autostart.set_sensitive(False)
             self.autostart.set_tooltip_text(
                 "Flatpak applications cannot edit host autostart entries. "
@@ -1738,34 +2036,81 @@ class MainWindow(Adw.ApplicationWindow):
         body.append(hub_button)
         root.append(links)
 
-        self._update_tray_style_buttons()
+        self._update_tray_style_display()
         return page
 
-    @staticmethod
-    def _tray_style_texture(style: str) -> Gdk.Texture | None:
-        try:
-            from .tray import render_tray_icon
+    # -------------------------------------------------------------- handlers
+    def _worker_generation(self) -> int | None:
+        return getattr(self.worker, "generation", None)
 
-            pixmap = render_tray_icon(
-                MouseState(battery=76, charging=False), True, style
-            )
-        except ImportError:
+    def _request_guard(self) -> RequestGuard | None:
+        if self._state is None:
             return None
-        width, height, data = pixmap[0]
-        rgba = bytearray(len(data))
-        rgba[0::4] = data[1::4]
-        rgba[1::4] = data[2::4]
-        rgba[2::4] = data[3::4]
-        rgba[3::4] = data[0::4]
-        return Gdk.MemoryTexture.new(
-            width,
-            height,
-            Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
-            GLib.Bytes.new(bytes(rgba)),
-            width * 4,
+        generation = self._worker_generation()
+        if generation is None:
+            return None
+        return RequestGuard(
+            generation,
+            self._state.profile,
+            self._state.stage_count,
         )
 
-    # -------------------------------------------------------------- handlers
+    def _dpi_row_values(self, index: int) -> tuple[int, int]:
+        row = self.dpi_rows[index]
+        caps = self._caps()
+        return (
+            clamp_dpi(int(round(row["x"].get_value())), caps.dpi_options),
+            clamp_dpi(int(round(row["y"].get_value())), caps.dpi_options),
+        )
+
+    def _cancel_deferred_edits(self) -> int:
+        dropped = 0
+        if self._angle_timer:
+            GLib.source_remove(self._angle_timer)
+            self._angle_timer = 0
+            dropped += 1
+        self._angle_pending = None
+        for timer in self._dpi_timers.values():
+            GLib.source_remove(timer)
+            dropped += 1
+        self._dpi_timers.clear()
+        self._dpi_pending.clear()
+        self._dpi_guards.clear()
+        for timer in self._color_timers.values():
+            GLib.source_remove(timer)
+            dropped += 1
+        self._color_timers.clear()
+        self._color_guards.clear()
+        if dropped:
+            self.toast(
+                "Discarded unsaved edits after the mouse, profile or stage "
+                "layout changed."
+            )
+        return dropped
+
+    def _target_changed(
+        self,
+        previous: MouseState | None,
+        state: MouseState,
+        generation: int | None,
+    ) -> bool:
+        if previous is None:
+            return False
+        if (
+            self._state_generation is not None
+            and generation is not None
+            and generation != self._state_generation
+        ):
+            return True
+        return (
+            previous.profile != state.profile
+            or previous.stage_count != state.stage_count
+            or previous.vendor_id != state.vendor_id
+            or previous.product_id != state.product_id
+            or previous.cid != state.cid
+            or previous.mid != state.mid
+        )
+
     def _toggle(self, method: str, switch: Gtk.Switch, scope: str) -> None:
         if self._loading:
             return
@@ -1777,19 +2122,26 @@ class MainWindow(Adw.ApplicationWindow):
     def _angle_changed(self) -> None:
         if self._loading:
             return
-        self.angle_value.set_text(f"{round(self.angle_scale.get_value())}°")
+        degrees = round(self.angle_scale.get_value())
+        enabled = bool(self.angle_switch.get_active())
+        self.angle_value.set_text(f"{degrees}°")
         if self._angle_timer:
             GLib.source_remove(self._angle_timer)
+        self._angle_pending = (degrees, enabled, self._request_guard())
         self._angle_timer = GLib.timeout_add(350, self._send_angle)
 
     def _send_angle(self) -> bool:
         self._angle_timer = 0
-        if not self._loading:
+        pending = self._angle_pending
+        self._angle_pending = None
+        if not self._loading and pending is not None:
+            degrees, enabled, guard = pending
             self.worker.submit(
                 "angle",
-                round(self.angle_scale.get_value()),
-                bool(self.angle_switch.get_active()),
+                degrees,
+                enabled,
                 key="angle",
+                guard=guard,
             )
         return False
 
@@ -1809,7 +2161,15 @@ class MainWindow(Adw.ApplicationWindow):
                 spin.set_value(snapped)
             finally:
                 self._loading = False
+        if self._state and self._state.feature_access and not self._state.can_write("xy_dpi"):
+            self._loading = True
+            try:
+                self.dpi_rows[index]["y"].set_value(snapped)
+            finally:
+                self._loading = False
         self._dpi_last[key] = snapped
+        self._dpi_pending[index] = self._dpi_row_values(index)
+        self._dpi_guards[index] = self._request_guard()
         timer = self._dpi_timers.get(key)
         if timer:
             GLib.source_remove(timer)
@@ -1820,13 +2180,19 @@ class MainWindow(Adw.ApplicationWindow):
             timer = self._dpi_timers.pop((index, axis), 0)
             if timer:
                 GLib.source_remove(timer)
+        guard = self._dpi_guards.pop(index, None)
+        pending = self._dpi_pending.pop(index, None)
         if self._loading or self._state is None:
             return False
-        row = self.dpi_rows[index]
-        caps = self._caps()
-        x = clamp_dpi(int(round(row["x"].get_value())), caps.dpi_options)
-        y = clamp_dpi(int(round(row["y"].get_value())), caps.dpi_options)
-        self.worker.submit("stage_dpi", index, x, y, key=f"stage:{index}")
+        x, y = pending if pending is not None else self._dpi_row_values(index)
+        self.worker.submit(
+            "stage_dpi",
+            index,
+            x,
+            y,
+            key=f"stage:{index}",
+            guard=guard,
+        )
         return False
 
     def _activate_stage(self, index: int) -> None:
@@ -1848,10 +2214,19 @@ class MainWindow(Adw.ApplicationWindow):
         existing = self._color_timers.pop(index, None)
         if existing:
             GLib.source_remove(existing)
+        guard = self._request_guard()
+        self._color_guards[index] = guard
 
         def submit() -> bool:
             self._color_timers.pop(index, None)
-            self.worker.submit("stage_color", index, color, key=key)
+            self._color_guards.pop(index, None)
+            self.worker.submit(
+                "stage_color",
+                index,
+                color,
+                key=key,
+                guard=guard,
+            )
             return False
 
         self._color_timers[index] = GLib.timeout_add(250, submit)
@@ -1994,57 +2369,90 @@ class MainWindow(Adw.ApplicationWindow):
 
     def set_tray_style(self, style: str) -> None:
         """Apply a tray-style change coming from the application or tray."""
+        if style not in dict(config.TRAY_STYLES):
+            style = config.DEFAULT_TRAY_STYLE
         self._tray_style = style
-        self._update_tray_style_buttons()
+        self._update_tray_style_display()
 
     def _tray_style_selected(self, style: str) -> None:
         app = self.get_application()
         app.activate_action("tray-style", GLib.Variant.new_string(style))
         self.set_tray_style(style)
 
-    def _update_tray_style_buttons(self) -> None:
-        for key, button in self.style_buttons.items():
-            active = key == self._tray_style
-            if active:
-                button.add_css_class("active")
-            else:
-                button.remove_css_class("active")
-            label = dict(config.TRAY_STYLES)[key]
-            suffix = ", selected" if active else ""
-            self._set_a11y_label(button, f"Tray icon style: {label}{suffix}")
+    def open_tray_chooser(self) -> None:
+        if self._tray_chooser is not None:
+            return
+        chooser = TrayStyleChooser(
+            self._tray_style,
+            self._tray_color_mode,
+            self._tray_status_colors,
+            self._tray_style_selected,
+        )
+        chooser.connect("closed", self._tray_chooser_closed)
+        self._tray_chooser = chooser
+        chooser.present(self)
+
+    def _tray_chooser_closed(self, *_args) -> None:
+        self._tray_chooser = None
+
+    def _update_tray_style_display(self) -> None:
+        styles = dict(config.TRAY_STYLES)
+        label = styles.get(self._tray_style, styles[config.DEFAULT_TRAY_STYLE])
+        self.tray_style_name.set_text(label)
+        _tray_sample_background(self.tray_style_preview, self._tray_color_mode)
+        texture = _tray_texture(
+            self._tray_style,
+            32,
+            self._tray_color_mode,
+            self._tray_status_colors,
+        )
+        if texture is not None:
+            self.tray_style_preview.set_paintable(texture)
+        self._set_a11y_label(
+            self.tray_style_preview,
+            f"Selected tray icon: {label}, preview at {TRAY_PREVIEW_BATTERY}% battery",
+        )
+        if self._tray_chooser is not None:
+            child = self._tray_chooser.choices.get(self._tray_style)
+            if child is not None and not child.is_selected():
+                self._tray_chooser.flow.select_child(child)
+
+    def _tray_appearance_changed(self, *_args) -> None:
+        if self._updating_tray_appearance:
+            return
+        mode = config.TRAY_COLOR_MODES[
+            self.tray_color_dropdown.get_selected()
+        ][0]
+        status_colors = self.tray_status_switch.get_active()
+        data = config.load()
+        data["tray_color_mode"] = mode
+        data["tray_status_colors"] = status_colors
+        if not config.save(data):
+            self._updating_tray_appearance = True
+            try:
+                self.tray_color_dropdown.set_selected(
+                    list(dict(config.TRAY_COLOR_MODES)).index(self._tray_color_mode)
+                )
+                self.tray_status_switch.set_active(self._tray_status_colors)
+            finally:
+                self._updating_tray_appearance = False
+            self.toast("Could not save tray appearance.")
+            return
+        self._tray_color_mode = mode
+        self._tray_status_colors = status_colors
+        self.tray_status_row.set_sensitive(mode != "color")
+        app = self.get_application()
+        if app is not None:
+            tray = getattr(app, "tray", None)
+            if tray is not None:
+                tray.set_appearance(mode, status_colors)
+        self._update_tray_style_display()
 
     # --------------------------------------------------------------- updates
     def _caps(self) -> devices.Capabilities:
         if self._caps_snapshot is not None:
             return self._caps_snapshot
-        model = None
-        if (
-            self._state is not None
-            and self._state.cid is not None
-            and self._state.mid is not None
-        ):
-            if self._state.protocol == "v2":
-                model = devices.v2_model_for(
-                    self._state.cid,
-                    self._state.mid,
-                    self._state.vendor_id,
-                    self._state.product_id,
-                    self._state.usb_name,
-                )
-            else:
-                model = devices.MODEL_BY_CIDMID.get((self._state.cid, self._state.mid))
-        receiver = None
-        if self._state is not None and self._state.via_receiver and self._state.receiver_pid:
-            receiver = devices.receiver_for(self._state.receiver_pid, self._state.receiver_name)
-        return devices.capabilities_for(
-            model=model,
-            receiver=receiver,
-            sensor_name=self._state.sensor if self._state else None,
-            active_polling=self._state.polling_rate if self._state else 1000,
-            debounce=self._state.debounce_ms if self._state else None,
-            sleep=self._state.sleep_seconds if self._state else None,
-            usb_name=self._state.usb_name if self._state else "",
-        )
+        return capabilities.snapshot_ranges(self._state) if self._state else devices.default_capabilities()
 
     def _device_signature(self) -> tuple[object, ...]:
         try:
@@ -2067,6 +2475,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._update_device_choices(state)
 
     def on_link(self, connected: bool, error: str | None) -> None:
+        self._cancel_deferred_edits()
         self._connected = connected
         self._link_known = True
         if connected:
@@ -2074,6 +2483,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.stack.set_sensitive(True)
             return
         self._state = None
+        self._state_generation = None
         self._last_state_signature = None
         self._last_device_signature = None
         self.stack.set_sensitive(True)
@@ -2100,9 +2510,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.battery_rail.set_state(None, None)
         self.hero_charging.set_text("NO TELEMETRY")
         self.hero_model.set_text("No mouse connected")
-        self.hero_sub.set_text("Plug in the 8K dongle or connect the mouse over USB.")
+        self.hero_sub.set_text("Connect a receiver or USB cable.")
         self.hero_firmware.set_text("—")
-        self.hero_identity.set_text("—")
+        self.hero_sensor.set_text("—")
         self.sidebar_device.set_text("NO DEVICE")
         self.sidebar_link.set_text("Waiting for a receiver")
         self.sidebar_battery.set_text("—")
@@ -2119,6 +2529,10 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_state(self, state: MouseState, changed: set[str],
                  caps: devices.Capabilities | None = None) -> None:
+        generation = self._worker_generation()
+        if self._target_changed(self._state, state, generation):
+            self._cancel_deferred_edits()
+        self._state_generation = generation
         self._state = state
         # The worker publishes the controller's capabilities with the state;
         # rebuilding them here would drop its per-model adjustments.
@@ -2133,57 +2547,21 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._last_state_signature = signature
         telemetry = bool(state.telemetry_only)
-        legacy_read_only = bool(state.experimental)
-        experimental_support = state.support == "experimental"
-        self.notice.set_reveal_child(
-            bool(
-                state.read_only
-                or state.protocol == "v2"
-                or experimental_support
-                or not state.dpi_writable
-            )
-        )
+        reason = read_only_reason(state)
         if telemetry:
-            self.notice_label.set_text(
-                "Battery-only support. Settings are locked. "
-                "Go to Device to request support."
-            )
-        elif experimental_support and state.protocol != "v2":
-            text = (
-                "Experimental support: settings can be changed but are not fully verified. "
-                "Keep a backup."
-            )
-            if not state.dpi_writable:
-                text += " DPI and colours stay read-only until the sensor is identified."
-            self.notice_label.set_text(text)
-        elif legacy_read_only:
-            self.notice_label.set_text(
-                "Read-only: this model is recognized, but its settings are not "
-                "verified yet. Go to Device to request support."
-            )
-        elif state.protocol == "v2" and state.support == "verified":
-            self.notice_label.set_text(
-                "Support verified: every advertised setting has been tested on "
-                "this mouse."
-            )
-        elif state.protocol == "v2":
-            text = (
-                "Experimental support: settings can be changed and checked after "
-                "each change, but this model is not fully verified. Keep a backup."
-            )
-            if not state.dpi_writable:
-                text += " DPI and colours stay read-only until the sensor is identified."
-            self.notice_label.set_text(text)
-        elif not state.dpi_writable and not state.read_only:
-            self.notice_label.set_text(
-                "The sensor is not identified yet, so DPI and colours are read-only. "
-                "Other settings can be changed and are checked after each change."
-            )
+            notice = f"{reason} Open Device to request support for settings."
         elif state.read_only:
-            self.notice_label.set_text(
-                "This model is not supported yet. Settings are read-only. "
-                "Go to Device to request support."
-            )
+            notice = f"{reason} Open Device to save a report and request support."
+        elif state.support == "experimental" or (state.protocol == "v2" and state.support != "verified"):
+            notice = "Experimental support. Record your settings before making changes."
+        elif state.protocol == "v2" and state.support == "verified":
+            notice = "Support verified for this model. See Device for the available controls."
+        else:
+            notice = ""
+        if not state.dpi_writable and not (telemetry or state.read_only):
+            notice = (notice + " DPI and colours are read-only.").strip()
+        self.notice_label.set_text(notice)
+        self.notice.set_reveal_child(bool(notice))
         locked = telemetry or state.read_only
         for key, button in self.nav_buttons.items():
             button.set_sensitive(not (locked and key in ("buttons", "performance", "dpi", "lighting")))
@@ -2207,9 +2585,32 @@ class MainWindow(Adw.ApplicationWindow):
             self._update_dpi(state, caps)
             self._update_lighting(state)
             self._update_device(state)
+            for key, note in (("angle", self.angle_lock), ("lighting", self.lighting_lock)):
+                reason = state.feature_reasons.get(key)
+                note.set_visible(bool(reason and state.feature_access.get(key) == "read-only"))
+                note.set_text(f"Read-only · {reason}" if reason else "")
+            if state.feature_access:
+                self._apply_access(state)
             self._last_device_signature = self._device_signature()
         finally:
             self._loading = False
+
+    def _apply_access(self, state: MouseState) -> None:
+        controls = {
+            "polling": (self.rate_box, self.metric_buttons["polling"]),
+            "lift_off": (self.lod_buttons_box,),
+            "motion_sync": (self.dash_motion, self.perf_sync),
+            "ripple": (self.dash_ripple, self.perf_ripple),
+            "straight_line": (self.dash_line, self.perf_line),
+            "sensor_mode": (self.sensor_mode_card,), "angle": (self.angle_card,),
+            "debounce": (self.debounce_dd,), "sleep": (self.sleep_dd,),
+            "profile": (self.metric_buttons["profile"], self.profile_card),
+            "lighting": (self.lighting_card,),
+        }
+        for feature, widgets in controls.items():
+            for widget in widgets:
+                widget.set_sensitive(state.can_write(feature))
+                widget.set_tooltip_text(state.feature_reasons.get(feature))
 
     def _update_header(self, state: MouseState, caps) -> None:
         label = "USB"
@@ -2242,60 +2643,62 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             self.hero_charging.set_text("ON BATTERY")
         self.hero_model.set_text(state.connected_name)
-        if state.telemetry_only:
-            self.hero_sub.set_text("Battery-only support")
-        else:
-            firmware = state.firmware or ("not reported" if state.via_receiver else "unknown")
-            self.hero_sub.set_text(
-                f"{state.sensor} · FW {firmware} · {state.cid or '?'}, {state.mid or '?'}"
-            )
+        self.hero_sub.set_text(self._support_label(state))
         link = state.link_label
-        if state.wired:
-            link_badge = "USB"
-        else:
-            ceiling = caps.link_ceiling
-            link_badge = "8K LINK" if ceiling >= 8000 else ("4K LINK" if ceiling >= 4000 else "1K LINK")
-        self.hero_link.set_text(link_badge)
+        self.hero_link.set_text("USB" if state.wired else "WIRELESS")
         self.hero_link.remove_css_class("offline")
-        if state.charging:
-            self.hero_link.add_css_class("charging")
-        else:
-            self.hero_link.remove_css_class("charging")
         self.hero_receiver.set_text(link)
         self.hero_firmware.set_text(
             state.firmware or ("not reported" if state.via_receiver else "—")
         )
-        self.hero_identity.set_text(state.identity)
+        self.hero_sensor.set_text(state.sensor or "—")
         self.sidebar_device.set_text(state.connected_name.upper())
         self.sidebar_battery.set_text(
             f"{state.battery}%" if state.battery is not None else "—"
         )
-        self.sidebar_link.set_text(f"{link}\nFW {state.firmware or 'n/a'}")
+        profile = f"Profile {state.profile}" if state.profile else self._support_label(state)
+        self.sidebar_link.set_text(f"{link}\n{profile}")
         locked = bool(state.read_only or state.telemetry_only)
         if state.telemetry_only:
             for key in ("dpi", "polling", "profile"):
                 self.metric_values[key].set_text("—")
         else:
-            self.metric_values["dpi"].set_text(f"{state.dpi:,}")
+            resolution = f"{state.dpi:,}"
+            if state.dpi_y != state.dpi:
+                resolution += f" × {state.dpi_y:,}"
+            self.metric_values["dpi"].set_wrap(True)
+            self.metric_values["dpi"].set_text(resolution)
             self.metric_values["polling"].set_text(f"{state.polling_rate:,} Hz")
             self.metric_values["profile"].set_text(
                 f"{state.profile}/4" if state.profile else "—"
             )
-        for key in ("dpi", "polling", "profile"):
+        available = {"dpi": state.dpi_writable, "polling": True, "profile": state.profile is not None}
+        for key in available:
             self._update_metric_a11y(key)
-            self.metric_buttons[key].set_sensitive(not locked)
+            self.metric_buttons[key].set_sensitive(not locked and available[key])
         self._set_switch(self.dash_motion, state.motion_sync, self.dash_motion_row)
         self._set_switch(self.dash_ripple, state.ripple_control, self.dash_ripple_row)
         self._set_switch(self.dash_line, state.straight_line, self.dash_line_row)
-        for row, switch in (
-            (self.dash_motion_row, self.dash_motion),
-            (self.dash_ripple_row, self.dash_ripple),
-            (self.dash_line_row, self.dash_line),
-        ):
-            row.set_visible(not state.telemetry_only)
+        self.metrics.set_visible(not state.telemetry_only)
+        self.quick_card.set_visible(not state.telemetry_only and any(
+            row.get_visible() for row in (self.dash_motion_row, self.dash_ripple_row, self.dash_line_row)
+        ))
+        for switch in (self.dash_motion, self.dash_ripple, self.dash_line):
             switch.set_sensitive(not locked)
         self.overview_more.set_sensitive(not locked)
         self.overview_more.set_visible(not state.telemetry_only)
+
+    @staticmethod
+    def _support_label(state: MouseState) -> str:
+        if state.telemetry_only:
+            return "HUB identity · Read-only" if state.support == "recognised" else "Battery only"
+        if state.read_only:
+            return "Read-only access"
+        if state.support == "verified":
+            return "Verified model"
+        if state.support == "experimental":
+            return "Experimental support"
+        return "Settings available"
 
     @staticmethod
     def _set_switch(switch: Gtk.Switch, value: bool | None, row: Gtk.Widget | None = None) -> None:
@@ -2366,22 +2769,25 @@ class MainWindow(Adw.ApplicationWindow):
         if state.lod_code is not None and state.lod_code not in known_codes:
             self.lod_note.set_text(
                 f"This firmware reports lift-off level {state.lod_code}, which is not in the "
-                "verified 1 mm / 2 mm map. Choosing a value writes that level and reads it back."
+                "verified map. Changes are locked to preserve this level."
             )
 
-        # ComboRow-like DropDowns.  The current value is added to the list by
-        # capabilities_for so it can always be represented.
+        # An observed value outside the allowed list must not become selectable.
         debounce = [f"{v} ms" for v in caps.debounce_options]
         if self._dropdown_values(self.debounce_dd) != debounce:
             self.debounce_dd.set_model(Gtk.StringList.new(debounce))
         if state.debounce_ms in caps.debounce_options:
             self.debounce_dd.set_selected(caps.debounce_options.index(state.debounce_ms))
+        else:
+            self.debounce_dd.set_selected(Gtk.INVALID_LIST_POSITION)
         self.debounce_dd.set_sensitive(state.debounce_ms is not None)
         sleep = [self._sleep_label(v) for v in caps.sleep_options]
         if self._dropdown_values(self.sleep_dd) != sleep:
             self.sleep_dd.set_model(Gtk.StringList.new(sleep))
         if state.sleep_seconds in caps.sleep_options:
             self.sleep_dd.set_selected(caps.sleep_options.index(state.sleep_seconds))
+        else:
+            self.sleep_dd.set_selected(Gtk.INVALID_LIST_POSITION)
         self.sleep_dd.set_sensitive(state.sleep_seconds is not None)
 
     def _set_polling(self, hz: int) -> None:
@@ -2413,12 +2819,19 @@ class MainWindow(Adw.ApplicationWindow):
         self.dpi_active_meta.set_text(
             f"Stage {state.active_stage + 1} of {state.stage_count} · {state.dpi:,} × {state.dpi_y:,}"
         )
-        self.dpi_active_note.set_text(
-            f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
-            + ("" if writable else " · writes need an identified sensor")
-        )
+        linked = bool(writable and state.feature_access and not state.can_write("xy_dpi"))
+        note = f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
+        if linked:
+            note += " · X and Y move together"
+        elif not writable:
+            note += " · read-only"
+        self.dpi_active_note.set_text(note)
         can_change_count = bool(state.supports_stage_count)
-        self.add_stage_button.set_sensitive(writable and can_change_count and state.stage_count < 8)
+        restriction = (capabilities.dpi_restriction(state, caps, *state.stages[-1])
+                       if state.stages and state.feature_access and can_change_count else None)
+        self.add_stage_button.set_sensitive(
+            writable and can_change_count and state.stage_count < 8 and not restriction)
+        self.add_stage_button.set_tooltip_text(restriction)
         self.remove_stage_button.set_sensitive(writable and can_change_count and state.stage_count > 1)
         step = 10 if caps.sensor.family == "ultra" and caps.sensor.max_dpi <= 42000 else 50
         for index, row in enumerate(self.dpi_rows):
@@ -2440,6 +2853,8 @@ class MainWindow(Adw.ApplicationWindow):
                 if not spin.has_focus() and int(spin.get_value()) != value:
                     spin.set_value(value)
                 spin.set_sensitive(writable)
+            if state.feature_access and not state.can_write("xy_dpi"):
+                row["y"].set_sensitive(False)
             self._dpi_last[(index, "x")] = int(row["x"].get_value())
             self._dpi_last[(index, "y")] = int(row["y"].get_value())
             if writable and caps.stage_colors and state.supports_stage_colors:
@@ -2453,7 +2868,12 @@ class MainWindow(Adw.ApplicationWindow):
             else:
                 row["color"].set_visible(False)
             row["status"].set_text("ACTIVE" if active else "")
-            row["activate"].set_sensitive(writable and not active)
+            restriction = (capabilities.dpi_restriction(state, caps, x, y)
+                           if state.protocol == "v2" and state.feature_access else None)
+            row["activate"].set_sensitive(writable and not active and not restriction)
+            row["activate"].set_tooltip_text(restriction)
+            row["color"].set_sensitive(writable and not restriction)
+            row["color"].set_tooltip_text(restriction)
             row["activate"].set_label("Active" if active else "Use")
         self._update_light_dots(state)
 
@@ -2509,6 +2929,44 @@ class MainWindow(Adw.ApplicationWindow):
             button.remove_css_class("active")
 
     def _update_device(self, state: MouseState) -> None:
+        self.feature_title.set_text(state.connected_name)
+        self.feature_separator.set_visible(not state.telemetry_only or any(
+            v is not None for v in (state.wheel_guard_ms, state.dpi_toggle_enabled, state.fast_trigger)
+        ))
+        self.feature_summary.set_text(
+            f"{self._support_label(state)} · {state.link_label} · FW {state.firmware or 'unknown'}"
+        )
+        locked = state.read_only or state.telemetry_only
+        unavailable = "Unavailable"
+        values = {"Polling ceiling": f"{self._caps().link_ceiling:,} Hz"} if not state.telemetry_only else {}
+        if not state.telemetry_only:
+            if state.stages:
+                mode = "Read-only" if locked or not state.dpi_writable else (
+                    "Adjustable" if state.supports_stage_count else "Fixed count"
+                )
+                values["DPI stages"] = f"{len(state.stages)} · {mode}"
+            if state.buttons:
+                mode = "Read-only" if locked or not state.supports_button_remap else "Remappable"
+                values["Button mapping"] = f"{len(state.buttons)} slots · {mode}"
+            if state.supports_angle and state.angle_degrees is not None:
+                angle = f"{state.angle_degrees}°"
+                values["Sensor rotation"] = angle if state.angle_enabled else f"Off · saved {angle}"
+            if state.supports_lighting:
+                writable = state.can_write("lighting") if state.feature_access else not locked
+                values["DPI lighting"] = "Available" if writable else "Read-only"
+        if state.wheel_guard_ms is not None:
+            values["Wheel guard"] = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "Off"
+        if state.dpi_toggle_enabled is not None:
+            values["DPI toggle"] = "On" if state.dpi_toggle_enabled else "Off"
+        if state.fast_trigger is not None:
+            left, right = state.fast_trigger
+            values["Fast trigger"] = f"Left {'on' if left else 'off'} · Right {'on' if right else 'off'}"
+        for title, (row, value) in self.feature_rows.items():
+            row.set_visible(title in values or (
+                not state.telemetry_only and title not in ("Wheel guard", "DPI toggle", "Fast trigger")
+            ))
+            value.set_text(values.get(title, unavailable))
+        self.extras_note.set_visible(any(k in values for k in ("Wheel guard", "DPI toggle", "Fast trigger")))
         self.device_values["Model"].set_text(state.connected_name)
         self.device_values["Sensor"].set_text(state.sensor or "—")
         self.device_values["Connection"].set_text(state.link_label)
@@ -2523,7 +2981,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.dongle_firmware_value.set_text(f"Receiver firmware {dongle}" if dongle else "")
         self.dongle_firmware_value.set_visible(bool(dongle))
         self._update_device_choices(state)
-        self.profile_card.set_visible(state.profile is not None)
+        self.profile_card.set_visible(state.profile is not None and not state.telemetry_only)
         for number, button in enumerate(self.profile_buttons, start=1):
             self._set_active(button, state.profile == number)
             button.set_sensitive(not state.read_only and not state.telemetry_only)
@@ -2534,7 +2992,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         available = self.worker.available_devices()
         current = self.worker.device_path
-        self.devices_card.set_visible(bool(available))
+        self.devices_card.set_visible(len(available) > 1 or any(i.path != current for i in available))
         for child in list(self.devices_list):
             self.devices_list.remove(child)
         for info in available:

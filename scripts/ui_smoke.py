@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
 import sys
+import tempfile
 import traceback
 from dataclasses import replace
 from pathlib import Path
@@ -13,13 +17,18 @@ import gi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Persist nothing into the invoking user's real preferences.
+_smoke_config = tempfile.mkdtemp(prefix="atk-control-ui-smoke-")
+os.environ["XDG_CONFIG_HOME"] = _smoke_config
+atexit.register(shutil.rmtree, _smoke_config, ignore_errors=True)
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from atk_control import config  # noqa: E402
-from atk_control.ui import MainWindow  # noqa: E402
+from atk_control.ui import MainWindow, TrayStyleChooser  # noqa: E402
 from atk_control.worker import DemoWorker  # noqa: E402
 
 
@@ -34,7 +43,11 @@ def walk(widget):
 def check(window: MainWindow) -> None:
     pages = {page.get_name() for page in window.stack.get_pages()}
     assert {"overview", "device", "preferences", "empty"} <= pages, pages
-    assert len(window.style_buttons) == len(config.TRAY_STYLES)
+    assert window.tray_style_name.get_text() == dict(config.TRAY_STYLES)[window._tray_style]
+    assert window.tray_style_preview.get_paintable().get_width() == 32
+    assert not hasattr(window, "style_buttons")
+    assert not hasattr(window, "tray_preview_dropdown")
+    assert not hasattr(window, "tray_panel_dropdown")
     labels = [
         widget.get_css_classes()
         for widget in walk(window)
@@ -60,12 +73,79 @@ def check(window: MainWindow) -> None:
     window.on_state(state, set(), None)
     assert window.stack.get_visible_child_name() == "preferences"
     assert all(button.get_sensitive() for button in window.nav_buttons.values())
-    assert all(button.get_sensitive() for button in window.style_buttons.values())
+
+    extras = replace(state, cid=1, mid=62, model_name="ATK F1 V3 Ultimate+",
+                     sensor="PAW3955", wheel_guard_ms=30, dpi_toggle_enabled=False,
+                     supports_lighting=False, motion_sync=None, dpi_y=800)
+    window.on_state(extras, set(), None)
+    assert window.feature_rows["Wheel guard"][1].get_text() == "30 ms"
+    assert window.feature_rows["DPI toggle"][1].get_text() == "Off"
+    assert window.feature_rows["DPI lighting"][1].get_text() == "Unavailable"
+    assert window.extras_note.get_visible()
+    assert not window.dash_motion_row.get_visible()
+    assert window.metric_values["dpi"].get_text() == "1,600 × 800"
+    window.on_state(replace(extras, wheel_guard_ms=0), set(), None)
+    assert window.feature_rows["Wheel guard"][1].get_text() == "Off"
+    window.on_state(state, set(), None)
+    assert not window.feature_rows["Wheel guard"][0].get_visible()
+    assert not window.extras_note.get_visible()
+    assert window.dash_motion_row.get_visible()
+
+    limited = replace(state, feature_access={"polling": "read-only", "motion_sync": "writable",
+                                             "xy_dpi": "read-only", "dpi": "writable"})
+    window.on_state(limited, set(), None)
+    assert not window.rate_box.get_sensitive()
+    assert window.dash_motion.get_sensitive()
+    assert not window.dpi_rows[0]["y"].get_sensitive()
+    assert "X and Y move together" in window.dpi_active_note.get_text()
+    locked = replace(limited, feature_access={"angle": "read-only", "lighting": "read-only"},
+                     feature_reasons={"angle": "firmware minimum", "lighting": "model restriction"})
+    window.on_state(locked, set(), None)
+    assert window.angle_lock.get_visible() and "firmware minimum" in window.angle_lock.get_text()
+    assert window.lighting_lock.get_visible() and not window.lighting_card.get_sensitive()
+    window.on_state(state, set(), None)
+    assert not window.angle_lock.get_visible() and not window.lighting_lock.get_visible()
+    window.on_state(replace(limited, feature_access={"polling": "writable"}), set(), None)
+    assert window.rate_box.get_sensitive()
+    assert not window.dash_motion.get_sensitive()
+    catalog = replace(limited, telemetry_only=True, read_only=True, support="recognised",
+                      fast_trigger=(True, False), wheel_guard_ms=100)
+    window.on_state(catalog, set(), None)
+    assert "Read-only" in window.hero_sub.get_text()
+    assert window.feature_rows["Fast trigger"][1].get_text() == "Left on · Right off"
+    assert not window.nav_buttons["dpi"].get_sensitive()
+    window.on_state(state, set(), None)
 
     selected_style = window._tray_style
     window.set_tray_style("bars")
-    assert "active" in window.style_buttons["bars"].get_css_classes()
+    assert window.tray_style_name.get_text() == "Signal bars"
+    assert window.tray_style_preview.get_paintable().get_width() == 32
     window.set_tray_style(selected_style)
+
+    # Appearance is separate from style selection and reverts on a failed save.
+    persisted = config.load()
+    before_mode = window.tray_color_dropdown.get_selected()
+    with patch("atk_control.ui.config.save", return_value=False):
+        window.tray_color_dropdown.set_selected(
+            (before_mode + 1) % len(config.TRAY_COLOR_MODES)
+        )
+    assert window.tray_color_dropdown.get_selected() == before_mode
+    assert config.load() == persisted
+    light = list(dict(config.TRAY_COLOR_MODES)).index("light")
+    window.tray_color_dropdown.set_selected(light)
+    assert window._tray_color_mode == "light"
+    assert window.tray_style_preview.has_css_class("tray-sample-light")
+    window.tray_color_dropdown.set_selected(list(dict(config.TRAY_COLOR_MODES)).index("dark"))
+    assert window.tray_style_preview.has_css_class("tray-sample-dark")
+    assert not window.tray_style_preview.has_css_class("tray-sample-light")
+    assert window.tray_status_row.get_sensitive()
+    window.tray_status_switch.set_active(False)
+    assert not window._tray_status_colors
+    window.tray_status_switch.set_active(True)
+    window.tray_color_dropdown.set_selected(
+        list(dict(config.TRAY_COLOR_MODES)).index("color")
+    )
+    assert not window.tray_status_row.get_sensitive()
 
     experimental = replace(state, support="experimental", protocol="v1",
                             read_only=False, telemetry_only=False)
@@ -80,8 +160,21 @@ def check(window: MainWindow) -> None:
     telemetry = replace(state, support="experimental", protocol="v2",
                         read_only=True, telemetry_only=True)
     window.on_state(telemetry, set(), None)
+    assert not window.quick_card.get_visible()
+    assert not window.metrics.get_visible()
+    assert not window.profile_card.get_visible()
+    assert not any(row.get_visible() for row, _ in window.feature_rows.values())
     assert "Battery-only support" in window.notice_label.get_text()
+    assert "settings are not available yet" in window.notice_label.get_text()
     assert "0xFF05" not in window.notice_label.get_text()
+    recognised = replace(state, support="recognised", experimental=True,
+                         read_only=True, telemetry_only=False, protocol="v1")
+    window.on_state(recognised, set(), None)
+    assert "recognized, but its settings are not verified yet" in window.notice_label.get_text()
+    unknown = replace(state, support="unknown", experimental=False,
+                      read_only=True, telemetry_only=False, protocol="v1")
+    window.on_state(unknown, set(), None)
+    assert "not in the supported model database" in window.notice_label.get_text()
     window.on_state(state, set(), None)
 
     low_battery = window.low_battery_notifications.get_active()
@@ -131,10 +224,49 @@ def check(window: MainWindow) -> None:
     assert window.live_refresh.get_value() == persisted["live_refresh_seconds"]
     assert window.full_refresh.get_value() == persisted["full_refresh_seconds"]
 
+    assert not window.tray_style_preview.has_css_class("tray-sample-dark")
+    window.open_tray_chooser()
+    chooser = window._tray_chooser
+    assert chooser is not None
+    assert len(chooser.choices) == len(config.TRAY_STYLES)
+    assert len(chooser.pictures) == len(config.TRAY_STYLES)
+    assert all(picture.get_paintable().get_width() == 32 for picture in chooser.pictures)
+    assert chooser.flow.get_selection_mode() == Gtk.SelectionMode.SINGLE
+    assert chooser.flow.get_activate_on_single_click()
+    assert all(child.get_focusable() for child in chooser.choices.values())
+    assert sum(marker.get_visible() for marker in chooser.markers.values()) == 1
+
+    calls = []
+    keyboard = TrayStyleChooser(
+        window._tray_style,
+        window._tray_color_mode,
+        window._tray_status_colors,
+        calls.append,
+    )
+    keyboard.close = lambda: None
+    target = "bars" if window._tray_style != "bars" else "hex"
+    keyboard.flow.select_child(keyboard.choices[target])
+    assert keyboard.markers[target].get_visible()
+    assert sum(marker.get_visible() for marker in keyboard.markers.values()) == 1
+    assert keyboard._on_key(None, Gdk.KEY_Escape, 0, 0)
+    assert calls == []
+    keyboard.flow.select_child(keyboard.choices[target])
+    with patch.object(keyboard, "get_focus", return_value=window.tray_change_button):
+        assert not keyboard._on_key(None, Gdk.KEY_Return, 0, 0)
+    with patch.object(keyboard, "get_focus", return_value=keyboard.choices[target]):
+        assert keyboard._on_key(None, Gdk.KEY_Return, 0, 0)
+    assert calls == [target]
+    chooser.close()
+
 
 def main() -> int:
     worker = DemoWorker(lambda *_: None, lambda *_: None)
-    app = Adw.Application(application_id="io.github.atkcontrol.UiSmoke")
+    # The sandbox permits the packaged app ID only. A test window needs no
+    # well-known bus name and must never activate an existing app instance.
+    app = Adw.Application(
+        application_id="io.github.atkcontrol.UiSmoke",
+        flags=Gio.ApplicationFlags.NON_UNIQUE,
+    )
     failures: list[BaseException] = []
     completed = False
 
@@ -145,6 +277,11 @@ def main() -> int:
             window = MainWindow(worker, initial_page="preferences")
             application.add_window(window)
             check(window)
+            if os.environ.get("FLATPAK_ID"):
+                assert not window.autostart.get_sensitive()
+                assert Path(config.__file__).is_relative_to("/app/share/atk-control")
+                completed = True
+                return
             action = Gio.SimpleAction.new_stateful(
                 "autostart", None, GLib.Variant.new_boolean(False)
             )

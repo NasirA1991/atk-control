@@ -43,10 +43,11 @@ class AtkApplication(Adw.Application):
         self._activated_once = False
         self._latest_state: MouseState | None = None
         self._latest_link: tuple[bool, str | None] = (False, None)
-        self._low_battery_notified = False
+        self._low_battery_notified: set[str] = set()
         self._tray_fallback_shown = False
         self._last_error_notification = 0.0
         self._permission_prompted = False
+        self._preferences_cache: tuple[tuple[int, int, int] | None, dict] | None = None
         GLib.set_application_name(config.APP_NAME)
         GLib.set_prgname("atk-control")
         self.connect("startup", self._on_startup)
@@ -56,6 +57,8 @@ class AtkApplication(Adw.Application):
     def _on_startup(self, _app) -> None:
         self._install_icon_path()
         self._add_actions()
+        if not self.demo:
+            config.migrate_autostart()
         preferences = config.load()
         live = float(preferences.get("live_refresh_seconds", 3.0))
         full = float(preferences.get("full_refresh_seconds", 30.0))
@@ -78,6 +81,7 @@ class AtkApplication(Adw.Application):
         try:
             from .tray import Tray
 
+            preferences = config.load()
             tray = Tray(
                 app_name=config.APP_NAME,
                 on_open=self._show_window,
@@ -90,7 +94,11 @@ class AtkApplication(Adw.Application):
                 on_straight=self._tray_straight,
                 on_profile=self._tray_profile,
                 on_style=self._tray_style,
-                style=config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE),
+                style=preferences.get("tray_icon_style", config.DEFAULT_TRAY_STYLE),
+                color_mode=preferences.get(
+                    "tray_color_mode", config.DEFAULT_TRAY_COLOR_MODE
+                ),
+                status_colors=preferences.get("tray_status_colors", True),
                 on_unavailable=self._tray_unavailable,
             )
             self.tray = tray
@@ -144,6 +152,7 @@ class AtkApplication(Adw.Application):
             None,
             GLib.Variant.new_boolean(config.is_autostart_enabled()),
         )
+        autostart.set_enabled(config.autostart_supported())
         autostart.connect("activate", self._on_autostart_action)
         self.add_action(autostart)
         self.set_accels_for_action("app.quit", ["<Control>q"])
@@ -192,23 +201,50 @@ class AtkApplication(Adw.Application):
 
     # -- thread dispatch ---------------------------------------------------
     def _state_from_thread(self, state, changed) -> None:
-        GLib.idle_add(self._apply_state, state, changed)
+        generation = getattr(self.worker, "generation", None)
+        GLib.idle_add(self._apply_state, state, changed, generation)
 
     def _link_from_thread(self, connected: bool, error: str | None) -> None:
-        GLib.idle_add(self._apply_link, connected, error)
+        generation = getattr(self.worker, "generation", None)
+        GLib.idle_add(self._apply_link, connected, error, generation)
 
     def _caps(self):
         """The worker's capability snapshot, never a local rebuild."""
         return self.worker.capabilities if self.worker is not None else None
 
+    def _preferences(self) -> dict:
+        """Cache parsed preferences until the config file changes."""
+        cache = getattr(self, "_preferences_cache", None)
+        try:
+            info = config.config_path().stat()
+            stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = None
+        if cache is None or cache[0] != stamp:
+            cache = (stamp, config.load())
+            self._preferences_cache = cache
+        return cache[1]
+
     def _toast_from_thread(self, message: str) -> None:
         GLib.idle_add(self._apply_toast, message)
 
-    def _apply_state(self, state, changed) -> bool:
+    @staticmethod
+    def _battery_device_key(state: MouseState) -> str:
+        if state.cid is not None and state.mid is not None:
+            return f"{state.cid}:{state.mid}"
+        return (
+            f"{state.vendor_id:04x}:{state.product_id:04x}:"
+            f"{state.usb_name or state.model_name}"
+        )
+
+    def _apply_state(self, state, changed, generation: int | None = None) -> bool:
         # Ignore a state update that was queued before a disconnect; the link
         # callback is authoritative and must not be overwritten by an older
         # snapshot.
         if self.worker is not None and not self.worker.connected:
+            return False
+        current = getattr(self.worker, "generation", None)
+        if generation is not None and current is not None and generation != current:
             return False
         self._latest_state = state
         self._latest_link = (True, None)
@@ -219,25 +255,36 @@ class AtkApplication(Adw.Application):
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
             self.tray.update(state, True, caps=caps)
-        preferences = config.load()
+        preferences = self._preferences()
         threshold = int(preferences.get("low_battery_threshold", 15))
+        device_key = self._battery_device_key(state)
         if (
             state.battery is not None
             and state.battery <= threshold
             and not state.charging
-            and not self._low_battery_notified
+            and device_key not in self._low_battery_notified
             and preferences.get("low_battery_notifications", True)
         ):
-            self._low_battery_notified = True
+            self._low_battery_notified.add(device_key)
             note = Gio.Notification.new(f"{state.connected_name} battery low")
             note.set_body(f"{state.battery}% remaining — time to charge.")
             note.set_icon(Gio.ThemedIcon.new("battery-low-symbolic"))
             self.send_notification("low-battery", note)
-        elif state.battery is None or state.battery > threshold + 5 or state.charging:
-            self._low_battery_notified = False
+        elif state.battery is not None and (
+            state.battery > threshold + 5 or state.charging
+        ):
+            self._low_battery_notified.discard(device_key)
         return False
 
-    def _apply_link(self, connected: bool, error: str | None) -> bool:
+    def _apply_link(
+        self,
+        connected: bool,
+        error: str | None,
+        generation: int | None = None,
+    ) -> bool:
+        current = getattr(self.worker, "generation", None)
+        if generation is not None and current is not None and generation != current:
+            return False
         self._latest_link = (connected, error)
         if connected:
             self._latest_state = self.worker.state if self.worker else None
@@ -334,6 +381,8 @@ class AtkApplication(Adw.Application):
             self.worker.submit("profile", profile)
 
     def _tray_style(self, style: str) -> None:
+        if style not in dict(config.TRAY_STYLES):
+            return
         preferences = config.load()
         preferences["tray_icon_style"] = style
         if not config.save(preferences):
@@ -348,12 +397,16 @@ class AtkApplication(Adw.Application):
         self._tray_style(value.get_string())
 
     def _on_autostart_action(self, action, _value) -> None:
+        if not config.autostart_supported():
+            return
         current = config.is_autostart_enabled()
         enabled = not current
         if config.set_autostart(enabled):
             action.set_state(GLib.Variant.new_boolean(enabled))
             if self.window is not None:
                 self.window.autostart.set_active(enabled)
+        elif self.window is not None:
+            self._toast_from_thread("Could not update autostart.")
 
     # -- app actions -------------------------------------------------------
     def _show_window(self) -> None:
@@ -411,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tray", action="store_true", help="start hidden in the tray")
     parser.add_argument("--no-tray", action="store_true", help="disable the tray icon")
-    parser.add_argument("--demo", action="store_true", help="use a simulated MAD R")
+    parser.add_argument("--demo", action="store_true", help="use a simulated MAD R+")
     parser.add_argument(
         "--page",
         choices=["overview", "buttons", "performance", "dpi", "lighting", "device", "preferences"],

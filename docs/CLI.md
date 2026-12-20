@@ -1,285 +1,178 @@
-# `atkctl` command-line reference
+# atkctl command reference
 
-`atkctl` configures ATK/VXE mice without starting the GTK application. It is
-useful for scripts, keyboard shortcuts, status bars and headless sessions.
+[Read settings](#read-only-commands) · [Change settings](#write-commands) · [Script examples](#scripting-examples) · [Exit codes](#exit-status-and-errors)
+
+Use `atkctl` from a terminal, keybinding or status bar. It runs without GTK. **Quit the desktop app from the tray first.** The app and CLI share a lock for each USB vendor, and `watch` holds it until the command stops.
 
 ```bash
-atkctl --version
+atkctl scan
 atkctl status
-atkctl battery
+atkctl caps
 ```
 
-The CLI reads the mouse's current settings, verifies writes by reading them
-back, and shares a per-vendor configuration lock with the GUI. It does **not**
-import GTK, so it works over SSH and in minimal sessions if the user has hidraw
-permission.
-
-For installation and permissions, see [INSTALLATION.md](INSTALLATION.md). The
-app's graphical workflow is described in the [README](../README.md).
+These checks leave settings unchanged. If you installed a [Flatpak](INSTALLATION.md#flatpak) or [AppImage](INSTALLATION.md#appimage), use the appropriate command prefix.
 
 ## Global options
 
 ```text
-atkctl [--device PATH] [--debug] [--version] COMMAND [OPTIONS]
+atkctl [--device PATH] [--debug] COMMAND [OPTIONS]
 ```
 
-| Option | Meaning |
+| Option | Purpose |
 | --- | --- |
-| `--device PATH` | Use a specific hidraw node, for example `/dev/hidraw22`. |
-| `--debug` | Enable debug logging to stderr. |
-| `--version` | Print `atkctl <version>` and exit. |
-| `-h`, `--help` | Show help for the CLI or a command. |
+| `--device PATH` | Target the current node from `atkctl scan`. Put this option before the command. |
+| `--debug` | Print diagnostic details to stderr. Review output before sharing it. |
+| `--version` or `version` | Show the installed version. |
+| `--help` or `-h` | List commands. Use `atkctl dpi --help` for one command. |
 
-`--device` is a global option. Put it before the command:
+Without `--device` the CLI tries supported interfaces in discovery order. With several receivers, confirm the target first. Replace the example path with your own.
 
 ```bash
 atkctl --device /dev/hidraw22 status
 ```
 
-If you omit it, `atkctl` uses the first supported mouse it can open. With more
-than one receiver connected, the GUI's Device page is the easiest way to
-choose; the CLI uses discovery order.
-
 ## Read-only commands
 
-These commands never modify the mouse.
+| Command | Result |
+| --- | --- |
+| `atkctl scan` | Supported configuration interfaces, USB IDs and access |
+| `atkctl scan --all` | All candidate interfaces, including reasons for rejection |
+| `atkctl status` | Identity, connection, battery, firmware, active settings and support level |
+| `atkctl caps` | Sensor, DPI range, polling choices, link ceiling and control availability |
+| `atkctl battery` | Charge percentage, charging state and voltage when available |
+| `atkctl watch` | Repeated readings until Ctrl+C or the requested count |
+| `atkctl report` | Support report on stdout |
+| `atkctl support` | Local Markdown file and a link to request support |
 
-### `atkctl status [--json]`
+### Feature discovery
 
-Prints the model, connection, battery, firmware, DPI, polling rate, sensor
-mode, lift-off distance, debounce, sleep timer and support status. With
-`--json`, it prints a machine-readable object containing the `MouseState`
-fields plus:
+Use `atkctl caps --probe` on a locally profiled Bitmouse V2 device to query advertised features. This optional read may also show DPI toggle state. An advertised feature can be off or locked. Other protocols and catalog-only models skip the query and return an error. See [discovery details](CAPABILITIES.md).
 
-- `connection` — receiver or cable label;
-- `link_ceiling` — maximum polling rate supported by the current link;
-- `supported_polling_rates` — rates the app offers;
-- `dpi_min`, `dpi_max` — sensor range.
+### JSON and monitoring
 
-RF identifiers are partially redacted in JSON output.
+Add `--json` to `status`, `battery` or `watch`. A missing battery reading is `null`. A sleeping mouse may still appear in `scan` because its receiver is connected.
 
-```bash
-atkctl status
-atkctl status --json | jq '{model: .model_name, battery, dpi, polling_rate}'
-```
-
-### `atkctl scan [--all]`
-
-Lists detected ATK/VXE configuration interfaces. Without `--all`, only
-supported devices are shown. With `--all`, every vendor interface is shown,
-including unsupported ones, with a reason such as a missing `0xFF02`
-collection or an unmapped `0xFF05` protocol.
+- `status --json` includes the mouse state, `connection`, `link_ceiling`, `supported_polling_rates`, `dpi_min` and `dpi_max`. The RF identifier is partially masked.
+- `battery --json` returns `model`, `battery`, `charging`, `voltage_mv` and `polling_rate`.
+- `watch --json` emits one object per line with a local ISO 8601 `timestamp`. The default interval is two seconds. Choose 0.2–60 seconds and a positive count.
 
 ```bash
-atkctl scan
-atkctl scan --all
+atkctl watch --interval 5 --count 10 --json
 ```
 
-`scan` is read-only and is the first command to try when the app cannot find
-the mouse.
+`feature_access` maps each control to `writable`, `read-only` or `unavailable`.
+`feature_reasons` explains restrictions. `vendor_flags` lists explicit HUB metadata.
+Catalog-only devices return `null` for unverified DPI and polling ranges.
 
-### `atkctl caps`
+The experimental fields `wheel_guard_ms`, `fast_trigger` (left and right) and `dpi_toggle_enabled` are
+`null` when unavailable. Zero and `false` mean off. See [eligible models](HARDWARE.md#experimental-readings).
 
-Prints the selected model's capabilities: sensor, DPI range and step, polling
-rates, receiver link ceiling, and whether angle, DPI lighting, per-stage
-colours and performance modes are exposed.
+### Saving a report
 
-### `atkctl battery [--json]`
-
-Reads battery percentage, charging state and voltage. `--json` prints one
-object.
+Both `report` and `support` accept `-o PATH` or `--output PATH`. Choose an unused path. Automatic names get a numeric suffix on collision. An explicit path replaces the existing file. When no supported interface is found, a discovery report may be produced instead.
 
 ```bash
-atkctl battery
-atkctl battery --json
+atkctl support -o ~/atk-receiver.md
 ```
 
-Battery is unknown when the mouse is asleep or the receiver has not forwarded
-the reading. Wake the mouse and retry.
-
-### `atkctl watch [--interval SECONDS] [--count N] [--json]`
-
-Samples battery and link state until interrupted (Ctrl-C). The default interval
-is 2 seconds; the accepted range is 0.2–60 seconds. `--count` stops after a
-fixed number of samples. Each `--json` line is a separate object with a local
-ISO-8601 `timestamp`.
-
-```bash
-atkctl watch
-atkctl watch --interval 5
-atkctl watch --count 10 --json
-```
-
-`watch` keeps the per-vendor configuration lock for its entire run. Stop it
-before opening the GUI or running a write command. For a one-shot status-bar update, use
-`atkctl --device /dev/hidraw22 battery` instead.
-
-### `atkctl report [--raw] [-o PATH]`
-
-Writes a read-only support report. Without `-o`, it prints to stdout. Reports
-redact RF/USB serial numbers, hostnames and paths. `--raw` adds the raw register
-bytes and should only be used when a maintainer asks for them.
-
-```bash
-atkctl report
-atkctl report -o ~/atk-report.md
-atkctl report --raw -o ~/atk-report-raw.md
-```
-
-### `atkctl support [--raw] [-o PATH]`
-
-Writes the same report to a file (default name
-`atk-control-report-YYYYMMDD-HHMM.md`) and prints the support-request URL.
-If no supported configuration interface can be opened, it writes a discovery
-report listing the HID interfaces, usage pages, report IDs and descriptors
-instead.
-
-```bash
-atkctl support
-atkctl support -o ~/atk-a9-plus.md
-```
-
-Reports are generated locally and are never uploaded automatically. See
-[DEVICE_REPORTS.md](DEVICE_REPORTS.md) for what is included.
+Both commands accept `--raw` for private investigation. Read the [report privacy guide](DEVICE_REPORTS.md) first.
 
 ## Write commands
 
-Write commands are available only on a writable, known model. Experimental and
-unknown devices are recognized but read-only; they exit with status 4.
+**Each example below changes the mouse.** Choose only the action you intend. Check the active profile, record the current value and confirm that you can restore it. The [device list](devices.csv) distinguishes writable models from read-only ones. Experimental models permit writes to available controls.
 
 ### Polling and DPI
 
-```bash
-atkctl polling 1000          # 125, 250, 500, 1000, 2000, 4000 or 8000
-atkctl dpi 1600              # active stage
-atkctl dpi 1600 --y 1600 --stage 2
-atkctl stage 2
-```
+| Example | Effect |
+| --- | --- |
+| `atkctl polling 1000` | Set the report rate in Hz. Choose a value from `atkctl caps`. |
+| `atkctl dpi 1600` | Change the current stage on both axes. |
+| `atkctl dpi 1600 --y 1200 --stage 2` | Set horizontal and vertical DPI for stage 2. |
+| `atkctl stage 2` | Select stage 2. |
+| `atkctl add-stage` | Append a copy of the last stage on supported V1 mice. |
+| `atkctl remove-stage` | Remove the last stage on supported V1 mice. |
 
-The accepted polling rates are limited by the receiver and model; `atkctl caps`
-shows the actual list. DPI must be inside the sensor's range and step. `--stage`
-uses 1-based stage numbers, matching the UI.
+Stage numbers start at 1. Sensor limits determine valid DPI steps. The `0xFF05` path has a fixed stage table. Some devices use only part of it.
 
 ### Sensor controls
 
-```bash
-atkctl motion-sync on
-atkctl ripple off
-atkctl straight-line on
-atkctl sensor-mode competitive
-atkctl sensor-mode max
-atkctl lod 1
-atkctl lod 0.7               # only sensors that expose 0.7 mm
-atkctl debounce 4
-atkctl sleep 120
-atkctl angle 5
-atkctl angle 0 --off
-```
+| Example | Choice or unit |
+| --- | --- |
+| `atkctl motion-sync on` | `on` or `off` |
+| `atkctl ripple off` | `on` or `off` |
+| `atkctl straight-line off` | `on` or `off` |
+| `atkctl performance on` | Basic or Competitive toggle |
+| `atkctl sensor-mode competitive` | `basic`, `competitive` or `max`, also accepted as 0, 1 or 2 |
+| `atkctl lod 1` | Lift-off in millimetres, or `low`, `medium`, `high` |
+| `atkctl debounce 4` | Milliseconds |
+| `atkctl sleep 120` | Seconds |
+| `atkctl angle 5` | Rotation in degrees, from −30 to 30 where available |
+| `atkctl angle 0 --off` | Store zero degrees and disable rotation |
 
-`performance on` is a convenience alias for the Basic/Competitive sensor
-performance toggle. Use `sensor-mode` to choose `basic`, `competitive` or
-`max` explicitly. Mode 3 (`Competitive MAX 13K`) can be read but is not
-writable by ATK Control, so `sensor-mode` accepts only 0–2.
-
-`lod` accepts a distance in millimetres or `low`, `medium`, `high`. The app
-maps those names to the values the firmware exposes; 0.7 mm is available only
-on supported PAW3950/PAW3950DM sensors. `angle` is available only where the
-model exposes rotation; `--off` disables it.
-
-`add-stage` and `remove-stage` add or remove the last DPI stage on v1 models.
-They are not supported on the experimental A9 Pro Max 2.0 `0xFF05` protocol,
-which exposes a fixed eight-stage table.
+In-range distances snap to the nearest supported choice. The app rejects out-of-range values and locks unmapped lift-off levels. Rotation requires a readable angle row and any applicable firmware minimum. Competitive MAX 13K can be read but cannot be selected.
 
 ### Buttons
 
-```bash
-atkctl button 3 middle
-atkctl button 6 disabled
-atkctl buttons-reset
-```
+Use `atkctl status --json` to inspect the `buttons` array. Physical slots start at 1. A sixth button exists only on some mice.
 
-Button numbers are 1–6 and are shown by `atkctl status --json` in the `buttons`
-array. Supported actions:
+| Example | Effect |
+| --- | --- |
+| `atkctl button 3 middle` | Map slot 3 to middle click |
+| `atkctl button 4 dpi_down` | Map slot 4 to the next lower DPI stage |
+| `atkctl buttons-reset` | Replace all assignments with defaults |
 
-`left`, `right`, `middle`, `back`, `forward`, `dpi_cycle`, `dpi_up`,
-`dpi_down`, `disabled`.
+Actions are `left`, `right`, `middle`, `back`, `forward`, `dpi_cycle`, `dpi_up`, `dpi_down` and `disabled`.
 
-Macros, keyboard shortcuts and other ATK HUB button classes are not implemented.
-Assigning a different standard action replaces the existing assignment; use
-`buttons-reset` to restore defaults. The GUI disables remapping for a corrupted
-button record until defaults are restored.
+Check `buttons` and `buttons_reset` separately in `atkctl caps`. Bitmouse reset is locked if a custom or unreadable assignment cannot be restored. Reassigning a custom slot can erase a macro or shortcut. A reset cannot recover it. For a reversible test, restore the original action on that one slot.
 
-A change that would leave no button on Left click is refused, because it can
-leave you unable to click. Map another button to `left` first, or pass
-`--force` (for example `atkctl button 1 right --force`). The GUI asks for
-confirmation instead. To recover, run `atkctl button 1 left` or
-`atkctl buttons-reset`.
+The CLI refuses to remove the last left click by default. Assign `left` to another slot first. The `--force` override bypasses this safeguard and can leave you unable to click. Use `atkctl button 1 left` to recover left click on the first slot.
 
 ### Lighting and profiles
 
-```bash
-atkctl light steady
-atkctl light breathing --brightness low --speed slow
-atkctl light off
-atkctl profile 2
-```
+| Example | Effect |
+| --- | --- |
+| `atkctl light steady` | Set a steady DPI indicator |
+| `atkctl light breathing --brightness low --speed slow` | Set a breathing effect |
+| `atkctl light off` | Disable the indicator |
+| `atkctl profile 2` | Select onboard profile 2 on a mouse with multiple banks |
 
-`light` controls the DPI indicator LED: `off`, `steady` or `breathing`.
-Brightness is `low`, `medium` or `high`; speed is `slow`, `medium` or `fast`.
-Not every model exposes all effects. `profile` selects onboard bank 1–4 on
-models with multiple profiles; the A9 Pro Max 2.0 uses direct writes to its
-active profile.
+Brightness accepts `low`, `medium` or `high`. Speed accepts `slow`, `medium` or `fast`. Both default to `medium`. Profile numbers run from 1 to 4 where supported.
 
 ## Scripting examples
 
-Battery percentage for a status bar:
+These examples use `jq`. For a status bar, take one reading and release the device lock.
 
 ```bash
-atkctl --device /dev/hidraw22 battery --json | jq -r '.battery'
+atkctl battery --json | jq -r 'if .battery == null then "—" else "\(.battery)%" end'
 ```
 
-Notify when the battery drops below 20%:
+Inspect the active device, profile and identity without printing the full state.
 
 ```bash
-level=$(atkctl battery --json | jq -r '.battery')
-if [ "$level" != "null" ] && [ "$level" -lt 20 ]; then
-  notify-send "Mouse battery" "${level}% remaining"
+atkctl status --json | jq '{model_name, cid, mid, profile, dpi, polling_rate}'
+```
+
+Send a desktop notification for a known reading below 20% while discharging.
+
+```bash
+if level=$(atkctl battery --json | jq -er 'select(.charging == false and (.battery | type) == "number") | .battery'); then
+  if [ "$level" -lt 20 ]; then
+    notify-send "Mouse battery" "$level% remaining"
+  fi
 fi
-```
-
-Poll while a game is running, without holding the lock indefinitely:
-
-```bash
-atkctl watch --interval 10 --count 60
-```
-
-Switch to a lower polling rate for battery life:
-
-```bash
-atkctl polling 1000
 ```
 
 ## Exit status and errors
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success. |
-| `1` | Protocol error, invalid value, or no supported device could be opened. |
-| `3` | Permission denied; the udev rule is missing or not active. |
-| `4` | The mouse is recognized but read-only (experimental or unmapped model). |
-| `130` | Interrupted with Ctrl-C. |
+| 0 | Success |
+| 1 | Device, communication or value error. Some open-time permission failures also surface here. |
+| 2 | Invalid command syntax or argument rejected by the parser |
+| 3 | Permission error reported directly by the CLI |
+| 4 | Write rejected because the device is read-only |
+| 130 | Interrupted with Ctrl+C |
 
-Errors are printed to stderr. A successful setting is read back and verified;
-`commit_settings()` is called after v1 writes to persist the active profile.
-v2 `0xFF05` writes go directly to the active profile. If a write fails, the CLI
-exits non-zero and may leave the mouse on its previous value.
+Errors go to stderr. A failed verification can mean the mouse changed but the app could not confirm the result. Read the current state before retrying. V1 saves through a profile round trip. V2 writes directly to the active profile.
 
-If another process owns the mouse, the CLI cannot open it. Close the GUI, tray
-instance or a running `atkctl watch`, then retry.
-
-## Related documentation
-
-- [Installation](INSTALLATION.md)
-- [Troubleshooting](TROUBLESHOOTING.md)
-- [Device support reports](DEVICE_REPORTS.md)
-- [Protocol notes](PROTOCOL.md)
+[Troubleshoot the connection](TROUBLESHOOTING.md) · [Protocol details](PROTOCOL.md) · [All guides](README.md)

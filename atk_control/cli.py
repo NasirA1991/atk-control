@@ -6,11 +6,12 @@ import argparse
 import dataclasses
 import json
 import logging
+import math
 import sys
 import time
 from datetime import datetime
 
-from . import config, devices, diagnostics
+from . import capabilities, config, devices, diagnostics
 from .controller import BUTTON_ACTION_ORDER, Controller, V2Controller, controller_for
 from .logging_setup import configure as configure_logging
 from .protocol import (
@@ -20,7 +21,7 @@ from .protocol import (
     discover,
     discover_all,
 )
-from .state import MouseState
+from .state import MouseState, read_only_reason
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +36,9 @@ def _state_dict(state: MouseState) -> dict:
 class _PersistingController:
     """Delegate to Controller and flush onboard storage after each write."""
 
-    WRITE_METHODS = {
-        "set_polling", "set_stage_dpi", "set_active_stage", "set_stage_color",
-        "set_lift_off_code", "set_debounce", "set_motion_sync", "set_sleep",
-        "set_ripple", "set_straight_line", "set_angle", "set_performance_mode",
-        "set_sensor_mode", "set_button_action", "reset_buttons", "add_stage",
-        "remove_last_stage", "set_led_mode",
-    }
+    # Keep this facade in step with the controller's write map.  Selecting a
+    # profile is a bank switch, not a setting, so it does not need a commit.
+    WRITE_METHODS = set(capabilities.WRITE_FEATURE) - {"commit_settings", "set_profile"}
 
     def __init__(self, inner: Controller | V2Controller) -> None:
         self._inner = inner
@@ -68,12 +65,13 @@ def _open(path: str | None = None, debug: bool = False) -> Controller | V2Contro
         if not candidates:
             raise ProtocolError(f"{path} is not an ATK/VXE configuration interface")
     errors: list[str] = []
+    denied: list[str] = []
     for info in candidates:
         controller = controller_for(info, debug=debug)
         try:
             controller.open()
         except PermissionDenied as exc:
-            errors.append(str(exc))
+            denied.append(str(exc))
             continue
         except (ProtocolError, OSError) as exc:
             receiver = devices.receiver_for(info.product_id, info.product_name)
@@ -91,6 +89,8 @@ def _open(path: str | None = None, debug: bool = False) -> Controller | V2Contro
                 errors.append(f"{info.product_name}: {exc}")
             continue
         return _PersistingController(controller)  # type: ignore[return-value]
+    if denied:
+        raise PermissionDenied(denied[0])
     if errors:
         raise ProtocolError(errors[0])
     raise DeviceNotFound(
@@ -125,12 +125,23 @@ def _print_scan(all_devices: bool = False) -> int:
 def _write_discovery(args, reason: str) -> int:
     interfaces = discover_all()
     text = diagnostics.discovery_report_text(reason=reason, interfaces=interfaces)
-    if args.command == "support" and not args.output:
+    automatic = args.command == "support" and not args.output
+    if automatic:
         args.output = diagnostics.discovery_filename()
     if args.output:
-        path = diagnostics.write_discovery_report(
-            args.output, reason=reason, interfaces=interfaces
-        )
+        try:
+            path = diagnostics.write_discovery_report(
+                args.output,
+                reason=reason,
+                interfaces=interfaces,
+                unique=automatic,
+            )
+        except OSError as exc:
+            print(
+                f"atkctl: could not write discovery report to {args.output}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
         print(f"Discovery report saved to {path}")
         print("Attach it to the device-support issue so maintainers can identify the protocol.")
     else:
@@ -148,12 +159,19 @@ def _caps_text(caps: devices.Capabilities) -> str:
         f"Polling rates:  {', '.join(str(v) for v in caps.polling_rates)} Hz",
         f"Link ceiling:   {caps.link_ceiling} Hz",
         f"Receiver:       {caps.receiver.name if caps.receiver else 'wired/direct'}",
-        f"Sensor angle:   {'yes' if caps.angle else 'no'}",
-        f"DPI lighting:   {'yes' if caps.dpi_lighting else 'no'}",
-        f"Stage colours:  {'yes' if caps.stage_colors else 'no'}",
-        f"Performance:    {'yes' if caps.performance_mode else 'no'}",
     ]
     return "\n".join(lines)
+
+
+def _print_discovery(state: MouseState) -> None:
+    if state.wheel_guard_ms is not None:
+        guard = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "off"
+        print(f"Wheel guard: {guard} (experimental readback)")
+    if state.dpi_toggle_enabled is not None:
+        print(f"DPI toggle : {_onoff(state.dpi_toggle_enabled)} (experimental readback)")
+    if state.fast_trigger is not None:
+        left, right = state.fast_trigger
+        print(f"Fast trigger: left {_onoff(left)}, right {_onoff(right)} (experimental readback)")
 
 
 def _status(controller: Controller | V2Controller, as_json: bool) -> int:
@@ -166,6 +184,10 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
         payload["supported_polling_rates"] = caps.polling_rates
         payload["dpi_min"] = caps.sensor.min_dpi
         payload["dpi_max"] = caps.sensor.max_dpi
+        if state.telemetry_only:
+            for key in ("dpi", "dpi_y", "dpi_min", "dpi_max", "active_stage", "stage_count",
+                        "link_ceiling", "polling_rate"):
+                payload[key] = None
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
     display = state.model_name
@@ -189,18 +211,19 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
     if not support and state.experimental:
         # Older state snapshots carry only the boolean.
         support = "recognised"
-    if support == "recognised":
+    if state.read_only or state.telemetry_only:
+        print(f"Support    : {read_only_reason(state)}")
+    elif support == "recognised":
         print("Support    : recognised / read-only (no hardware report yet)")
     elif support == "experimental":
         print("Support    : experimental (writable, not verified control-by-control)")
     elif support == "verified":
         print("Support    : verified (tested on this model, evidence recorded)")
-    elif state.read_only:
-        print("Support    : unknown model / read-only")
     if not state.dpi_writable and not state.read_only:
-        print("DPI writes : disabled until the sensor is identified")
+        print("DPI writes : disabled", state.feature_reasons.get("dpi", ""))
+    _print_discovery(state)
     if state.telemetry_only:
-        print("Settings   : read-only (unverified 0xff05 device)")
+        print("Settings   : unavailable (read-only discovery)")
         return 0
     print(f"DPI        : {state.dpi} x {state.dpi_y}  (stage {state.active_stage + 1}/{state.stage_count})")
     print(f"Polling    : {state.polling_rate} Hz")
@@ -227,7 +250,7 @@ def _battery_dict(state: MouseState) -> dict:
         "battery": state.battery,
         "charging": state.charging,
         "voltage_mv": state.voltage_mv,
-        "polling_rate": state.polling_rate,
+        "polling_rate": None if state.telemetry_only else state.polling_rate,
     }
 
 
@@ -265,10 +288,8 @@ def _watch(controller: Controller | V2Controller, interval: float, count: int | 
             stamp = datetime.now().strftime("%H:%M:%S")
             battery = "?" if state.battery is None else f"{state.battery}%"
             charging = "+" if state.charging else ""
-            print(
-                f"[{stamp}] {state.connected_name:<18} {battery + charging:>5}  "
-                f"{state.polling_rate:>4} Hz"
-            )
+            rate = "" if state.telemetry_only else f"  {state.polling_rate:>4} Hz"
+            print(f"[{stamp}] {state.connected_name:<18} {battery + charging:>5}{rate}")
         seen += 1
         if count is not None and seen >= count:
             break
@@ -321,7 +342,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("scan", help="list detected ATK/VXE interfaces")
     p.add_argument("--all", action="store_true",
                    help="include interfaces that do not match the supported protocol")
-    sub.add_parser("caps", help="show supported features and ranges")
+    caps_parser = sub.add_parser("caps", help="show supported features and ranges")
+    caps_parser.add_argument("--probe", action="store_true",
+                             help="read Bitmouse feature advertisements (known V2 only)")
 
     p = sub.add_parser("battery", help="show battery level and charging state")
     p.add_argument("--json", action="store_true")
@@ -448,31 +471,66 @@ def main(argv: list[str] | None = None) -> int:
             text = diagnostics.report_text(
                 state, controller.path, controller.caps, raw_registers=raw
             )
-            if args.command == "support" and not args.output:
+            automatic = args.command == "support" and not args.output
+            if automatic:
                 args.output = diagnostics.default_filename()
             if args.output:
-                path = diagnostics.write_report(
-                    args.output, state, controller.path, controller.caps,
-                    raw_registers=raw,
-                )
-                print(f"Support report saved to {path}")
+                try:
+                    path = diagnostics.write_report(
+                        args.output,
+                        state,
+                        controller.path,
+                        controller.caps,
+                        raw_registers=raw,
+                        unique=automatic,
+                    )
+                except OSError as exc:
+                    print(
+                        f"atkctl: could not write support report to {args.output}: {exc}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                privacy = "raw registers included" if raw is not None else "sanitized"
+                print(f"Support report saved to {path} ({privacy})")
                 print(f"Attach it to: {config.SUPPORT_URL}")
             else:
                 print(text)
                 print(f"\nSupport request: {config.SUPPORT_URL}")
             return 0
         if controller.state.read_only and args.command not in read_only_commands:
+            state = controller.state
+            reason = read_only_reason(state)
+            if reason is None:
+                reason = "This model is read-only."
+            if state.telemetry_only:
+                action = "Run `atkctl report` and open a device support issue."
+            elif state.support == "recognised" or state.experimental:
+                action = (
+                    "Run `atkctl report` and open a device support issue if you "
+                    "can help test it."
+                )
+            else:
+                action = "Run `atkctl report` and open a device support issue."
             print(
-                "atkctl: this mouse is recognized but not in the supported model "
-                "database yet; settings are read-only. Run `atkctl report` and "
-                "open a device support issue.",
+                f"atkctl: {reason} {action}",
                 file=sys.stderr,
             )
             return 4
         if args.command in (None, "status"):
             return _status(controller, bool(getattr(args, "json", False)))
         if args.command == "caps":
-            print(_caps_text(controller.caps))
+            if args.probe:
+                target: object = getattr(controller, "_inner", controller)
+                if not isinstance(target, V2Controller):
+                    raise ProtocolError("Feature probe requires Bitmouse V2")
+                target.probe_features()
+            state = controller.state
+            if state.telemetry_only:
+                print(f"{state.model_name} · {state.sensor} (read-only)")
+            else:
+                print(_caps_text(controller.caps))
+            print(*capabilities.summary(state), sep="\n")
+            _print_discovery(state)
             return 0
         if args.command == "battery":
             return _battery(controller, bool(getattr(args, "json", False)))
@@ -557,6 +615,14 @@ def _set_lod(controller: Controller | V2Controller, value: str) -> int:
             mm = float(text)
         except ValueError:
             raise ProtocolError("lift-off must be a distance in millimetres, for example 1 or 2") from None
+    if not math.isfinite(mm):
+        raise ProtocolError("lift-off must be a finite distance in millimetres")
+    low = min(choice for _code, choice in choices)
+    high = max(choice for _code, choice in choices)
+    if mm < low or mm > high:
+        raise ProtocolError(
+            f"lift-off must be between {low:g} and {high:g} mm"
+        )
     code, actual = min(choices, key=lambda item: abs(item[1] - mm))
     controller.set_lift_off_code(code)
     return _set_and_print("Lift-off", f"{actual:g} mm")

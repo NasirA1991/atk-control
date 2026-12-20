@@ -1,0 +1,377 @@
+"""Offline integration tests, including the write boundary on both transports."""
+
+import contextlib
+import io
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+from test_controller import FakeTransport, _FakeV2Transport
+
+from atk_control import capabilities, cli, controller, devices, diagnostics, protocol
+from atk_control.hub_data import HUB, V1_ANGLE_MINIMUM, V1_XY_DPI_SENSORS
+from atk_control.protocol import DeviceInfo, ProtocolError, pack_pair
+from atk_control.state import MouseState
+
+
+def session(family="v1", identity=None):
+    v2 = family == "v2"
+    info = DeviceInfo("/fake", 0x373B, 0x11DC if v2 else 0x1040, "ATK dongle", protocol=family)
+    ctl = controller.controller_for(info)
+    ctl.transport = _FakeV2Transport() if v2 else FakeTransport()
+    if identity:
+        ctl.transport.read_identity = Mock(return_value=identity)
+    return ctl
+
+
+class IdentityTests(unittest.TestCase):
+    def test_all_vendor_only_identities_are_locked(self):
+        extra = 0
+        for (family, cid, mid), (name, sensor, _) in HUB.items():
+            with self.subTest(family=family, cid=cid, mid=mid):
+                self.assertNotEqual(name, "Mouse")
+                ctl = session(family, (cid, mid))
+                state = ctl.read_full()
+                if ctl.model:
+                    self.assertEqual(state.support, ctl.model.support)
+                    self.assertEqual(state.read_only, ctl.model.read_only)
+                    continue
+                extra += 1
+                self.assertEqual((state.model_name, state.sensor), (name, sensor))
+                self.assertEqual(state.support, devices.SUPPORT_RECOGNISED)
+                self.assertTrue(state.telemetry_only and state.read_only)
+                self.assertNotIn("writable", state.feature_access.values())
+                self.assertFalse(state.stages or ctl.caps.dpi_options)
+                ctl.transport = Mock()
+                for method in controller._WRITE_METHODS:
+                    with self.assertRaises(ProtocolError):
+                        getattr(ctl, method)()
+                self.assertFalse(ctl.transport.mock_calls)
+        self.assertEqual(extra, 175)
+
+    def test_duplicate_ids_are_family_specific(self):
+        self.assertNotEqual(session("v1", (2, 8)).read_full().model_name,
+                            session("v2", (2, 8)).read_full().model_name)
+        self.assertEqual(session("v2", (2, 9)).read_full().model_name, "VXE R1 S NK")
+        self.assertEqual(session("v1", (1, 86)).read_full().support, "unknown")
+
+    def test_partial_identity_and_usb_fallback_never_grant_permission(self):
+        for identity in ((None, None), (2, None), (9, 99)):
+            ctl = session("v1", identity)
+            ctl.info.product_id = 0x104B
+            ctl.info.product_name = "MAD R +"
+            state = ctl.read_full()
+            self.assertTrue(state.read_only)
+            with self.assertRaises(ProtocolError):
+                ctl.set_polling(500)
+            self.assertFalse(ctl.transport.writes)
+
+    def test_unrelated_vid_cannot_grant_permission(self):
+        ctl = session()
+        ctl.info.vendor_id = 0xFFFF
+        self.assertTrue(ctl.read_full().read_only)
+
+    def test_every_public_mutator_is_guarded(self):
+        for family in ("v1", "v2"):
+            ctl = session(family)
+            methods = {name for name in dir(ctl)
+                       if name.startswith(("set_", "reset_", "commit_", "add_", "remove_"))}
+            self.assertEqual(methods, set(capabilities.WRITE_FEATURE))
+            state = ctl.read_full()
+            state.feature_access = {}
+            ctl.transport = Mock()
+            for method in methods:
+                with self.assertRaises(ProtocolError):
+                    getattr(ctl, method)()
+            self.assertFalse(ctl.transport.mock_calls)
+
+    def test_repaired_receiver_stops_a_queued_write(self):
+        for family in ("v1", "v2"):
+            ctl = session(family)
+            ctl.read_full()
+            ctl.transport = Mock()
+            ctl.transport.read_identity.return_value = (9, 99)
+            with self.assertRaisesRegex(ProtocolError, "Paired mouse changed"):
+                ctl.set_polling(500)
+            self.assertFalse(ctl.state.can_write("polling"))
+            self.assertEqual(len(ctl.transport.mock_calls), 1)
+
+    def test_lost_identity_revokes_cached_permissions(self):
+        for family in ("v1", "v2"):
+            ctl = session(family)
+            ctl.read_full()
+            ctl.transport.read_identity = Mock(side_effect=ProtocolError("asleep"))
+            with self.assertRaises(ProtocolError):
+                ctl.read_full()
+            with self.assertRaises(ProtocolError):
+                ctl.set_polling(500)
+
+
+class CompxTests(unittest.TestCase):
+    def test_firmware_minimum_and_unknown_version(self):
+        self.assertEqual(V1_ANGLE_MINIMUM[2, 83], (1, 30))
+        for version, allowed in (("1.24", False), ("2.99", False), ("3.00", True),
+                                 ("10.00", True), ("", False), ("3.ff", False)):
+            ctl = session()
+            ctl.transport.read_firmware = Mock(return_value=version)
+            state = ctl.read_full()
+            self.assertEqual(state.can_write("angle"), allowed)
+            if not allowed:
+                with self.assertRaises(ProtocolError):
+                    ctl.set_angle(5, True)
+                self.assertFalse(ctl.transport.writes)
+
+    def test_firmware_gated_wheel(self):
+        for mid in (134, 135):
+            for version, delay in (("0.99", None), ("1.00", 100), ("", None)):
+                ctl = session("v1", (2, mid))
+                ctl.transport.read_firmware = Mock(return_value=version)
+                ctl.transport.mem[6:8] = pack_pair(10)
+                self.assertEqual(ctl.read_full().wheel_guard_ms, delay)
+
+    def test_catalog_identity_survives_missing_settings(self):
+        ctl = session("v1", (1, 63))
+        ctl.transport.read_eeprom = Mock(side_effect=ProtocolError("no row"))
+        state = ctl.read_full()
+        self.assertEqual(state.support, "recognised")
+        self.assertTrue(state.read_only)
+        self.assertIsNone(state.fast_trigger)
+        self.assertEqual(ctl.transport.read_eeprom.call_count, 1)
+
+    def test_fast_trigger_and_toggle_are_independent(self):
+        ctl = session("v1", (1, 63))
+        for value in (0, 1, 2, 3, 128, 129, 130, 131):
+            ctl.transport.mem[8:10] = pack_pair(value)
+            state = ctl.read_full()
+            self.assertEqual(state.fast_trigger, (bool(value & 1), bool(value & 2)))
+            self.assertEqual(state.dpi_toggle_enabled, bool(value & 128))
+            self.assertEqual(state.feature_access["fast_trigger"], "read-only")
+        ctl.transport.mem[9] ^= 1
+        self.assertIsNone(ctl.read_live().fast_trigger)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_invalid_optional_pair_locks_just_that_control(self):
+        ctl = session()
+        ctl.transport.mem[protocol.ADDR_ADVANCED + 3] ^= 1
+        state = ctl.read_full()
+        self.assertTrue(state.can_write("debounce"))
+        with self.assertRaises(ProtocolError):
+            ctl.set_motion_sync(True)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_live_bad_system_checksum_locks_dpi_and_rate(self):
+        ctl = session()
+        ctl.read_full()
+        ctl.transport.mem[1] ^= 1
+        ctl.transport.mem[3] ^= 1
+        state = ctl.read_live()
+        self.assertFalse(state.can_write("polling") or state.dpi_writable)
+        with self.assertRaises(ProtocolError):
+            ctl.set_active_stage(0)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_mad_sensor_sleep_zero_is_checked(self):
+        ctl = session()
+        addr = protocol.ADDR_SENSOR_MODE
+        ctl.transport.mem[addr:addr + 6] = bytes.fromhex("00 55 00 55 01 54")
+        self.assertEqual(ctl.read_full().sensor_mode, 1)
+        ctl.transport.mem[addr + 3] ^= 1
+        with self.assertRaises(ProtocolError):
+            ctl.set_sensor_mode(0)
+        self.assertFalse(ctl.transport.writes)
+        self.assertFalse(ctl.read_full().supports_performance_mode)
+
+    def test_vendor_bottom_exclusion_preserves_other_buttons(self):
+        ctl = session("v1", (1, 62))
+        state = ctl.read_full()
+        self.assertTrue(state.can_write("buttons"))
+        self.assertEqual(len(state.buttons), 5)
+        with self.assertRaises(ProtocolError):
+            ctl.set_button_action(5, "back")
+        self.assertFalse(ctl.transport.writes)
+
+    def test_compx_sensor_list_controls_split_axis_dpi(self):
+        self.assertEqual(
+            V1_XY_DPI_SENSORS,
+            frozenset({"PAW3395", "PAW3395Ultra", "PAW3950", "PAW3950DM",
+                       "PAW3950Ultra", "PAW3955MASTER"}),
+        )
+        for identity, allowed in (((2, 54), True), ((1, 62), True),
+                                  ((2, 31), False), ((2, 32), False), ((2, 67), False)):
+            with self.subTest(identity=identity):
+                ctl = session("v1", identity)
+                state = ctl.read_full()
+                self.assertEqual(state.can_write("xy_dpi"), allowed)
+                if not allowed:
+                    with self.assertRaisesRegex(ProtocolError, "Separate X/Y DPI"):
+                        ctl.set_stage_dpi(0, 800, 1600)
+                self.assertFalse(ctl.transport.writes)
+
+
+class GuardBudgetTests(unittest.TestCase):
+    def test_performance_mode_does_not_repeat_the_outer_target_check(self) -> None:
+        for family, bank in (("v1", "read_profile"), ("v2", "read_config")):
+            with self.subTest(family=family):
+                ctl = session(family)
+                ctl.read_full()
+                t = ctl.transport
+                with patch.object(t, "read_identity", wraps=t.read_identity) as identity, \
+                        patch.object(t, bank, wraps=getattr(t, bank)) as bank_read:
+                    self.assertTrue(ctl.set_performance_mode(True))
+                self.assertEqual(identity.call_count, 5 if family == "v1" else 3)
+                self.assertEqual(bank_read.call_count, 3 if family == "v1" else 2)
+
+
+class BitmouseTests(unittest.TestCase):
+    def test_full_width_mid_and_operation(self):
+        transport = protocol.V2Transport("/fake")
+        transport._command = Mock(return_value=bytes.fromhex("00 02 01 01 00 00"))
+        self.assertEqual(transport.read_identity(), (2, 257))
+        for payload in (b"\0\2\1", bytes.fromhex("01 02 01 00 00 00")):
+            transport._command.return_value = payload
+            with self.assertRaises(ProtocolError):
+                transport.read_identity()
+
+    def test_probe_skips_wrong_target_status_and_length(self):
+        transport = protocol.V2Transport("/fake", wireless=True)
+        transport.drain = Mock()
+        transport._write_report = Mock()
+        transport._read_report = Mock(side_effect=[bytes.fromhex(raw) for raw in (
+            "08 72 00 03 00 b1 01 ff", "08 72 01 03 01 b1 01 ff",
+            "08 72 00 03 01 b1 02 ff", "08 72 00 03 01 b1 01 82")])
+        self.assertEqual(transport.read_features(), protocol.feature_bits(0x82))
+        transport._write_report.assert_called_once_with(
+            protocol.build_v2_frame(0xB1, 3, 1, target=1))
+
+    def test_probe_is_opt_in_and_never_grants_writes(self):
+        ctl = session("v2")
+        ctl.transport.read_features = Mock(return_value=protocol.feature_bits(255))
+        state = ctl.read_full()
+        ctl.transport.read_features.assert_not_called()
+        previous = state.feature_access.copy()
+        ctl.probe_features()
+        self.assertIs(state.dpi_toggle_enabled, False)
+        self.assertEqual(state.feature_access, {**previous, "dpi_toggle": "read-only"})
+        ctl.transport.read_features.side_effect = ProtocolError("timeout")
+        with self.assertRaises(ProtocolError):
+            ctl.probe_features()
+        self.assertFalse(state.advertised)
+        self.assertIsNone(state.dpi_toggle_enabled)
+
+    def test_vendor_only_identity_never_uses_settings_or_probe(self):
+        ctl = session("v2", (2, 9))
+        ctl.transport.read_features = Mock()
+        ctl.transport.read_config = Mock()
+        ctl.read_full()
+        ctl.read_live()
+        with self.assertRaises(ProtocolError):
+            ctl.probe_features()
+        ctl.transport.read_config.assert_not_called()
+        ctl.transport.read_features.assert_not_called()
+
+    def test_invalid_replies_never_enable_controls(self):
+        ctl = session("v2")
+        ctl.transport.read_config = Mock(return_value=bytes(12))
+        ctl.transport.read_dpi = Mock(return_value=bytes([0, 4]) + bytes(8))
+        ctl.transport.sensor = 255
+        ctl.transport.light = bytes([255, 0, 0])
+        state = ctl.read_full()
+        for key in ("dpi", "lighting", "sensor_mode", "polling", "debounce", "profile"):
+            self.assertFalse(state.can_write(key), key)
+
+    def test_config_timeout_revokes_permissions_and_can_recover(self):
+        ctl = session("v2")
+        ctl.read_full()
+        with patch.object(ctl.transport, "read_config", side_effect=ProtocolError("timeout")):
+            self.assertFalse(ctl.read_live().can_write("polling"))
+        self.assertTrue(ctl.read_live().can_write("polling"))
+
+    def test_axis_and_debounce_restrictions(self):
+        ctl = session("v2", (2, 22))
+        state = ctl.read_full()
+        self.assertTrue(state.dpi_writable)
+        self.assertNotIn(0, ctl.caps.debounce_options)
+        ctl.transport.set_dpi = Mock()
+        with self.assertRaises(ProtocolError):
+            ctl.set_stage_dpi(0, 800, 1600)
+        ctl.transport.set_dpi.assert_not_called()
+
+
+class SurfaceTests(unittest.TestCase):
+    def test_unmapped_lift_off_level_cannot_be_overwritten(self):
+        ctl = session("v2")
+        ctl.transport.config[5] = 5
+        self.assertEqual(ctl.read_full().feature_access["lift_off"], "read-only")
+        with self.assertRaises(ProtocolError):
+            ctl.set_lift_off_code(1)
+        self.assertEqual(ctl.transport.config[5], 5)
+
+    def test_rgb_exclusion_is_separate_from_stage_colors(self):
+        ctl = session("v1", (2, 115))
+        state = ctl.read_full()
+        self.assertTrue(state.can_write("stage_colors"))
+        self.assertFalse(state.can_write("lighting"))
+        with self.assertRaises(ProtocolError):
+            ctl.set_led_mode(1, 1, 1)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_no_profile_blocks_uncommittable_changes(self):
+        ctl = session()
+        ctl.transport.read_profile = Mock(return_value=None)
+        self.assertNotIn("writable", ctl.read_full().feature_access.values())
+        with self.assertRaises(ProtocolError):
+            ctl.set_debounce(4)
+        self.assertFalse(ctl.transport.writes)
+
+    def test_offline_receiver_blocks_pending_actions(self):
+        ctl = session("v2")
+        ctl.transport.read_online = Mock(return_value=False)
+        self.assertNotIn("writable", ctl.read_full().feature_access.values())
+        with self.assertRaises(ProtocolError):
+            ctl.set_polling(500)
+
+    def test_link_ceiling_is_hard(self):
+        caps = devices.capabilities_for(model=devices.MODEL_BY_CIDMID[2, 54],
+                                       receiver=devices.Receiver(1, "1K", 1000),
+                                       active_polling=8000)
+        self.assertEqual(max(caps.polling_rates), 1000)
+
+    def test_consistent_outputs(self):
+        ctl = session("v2")
+        state = ctl.read_full()
+        self.assertEqual(ctl.caps, capabilities.snapshot_ranges(state))
+        out = io.StringIO()
+        with patch.object(cli, "_open", return_value=ctl), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["caps"]), 0)
+        with patch.object(diagnostics, "_interface_lines", return_value=[]):
+            report = diagnostics.report_text(state, caps=ctl.caps)
+        for line in capabilities.summary(state):
+            self.assertIn(line, out.getvalue())
+            self.assertIn(line, report)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli._status(ctl, True)
+        self.assertEqual(json.loads(out.getvalue())["feature_access"], state.feature_access)
+
+    def test_cli_probe_displays_advertisement_and_actual_toggle(self):
+        ctl = session("v2")
+        ctl.read_full()
+        ctl.transport.read_features = Mock(return_value=protocol.feature_bits(3))
+        out = io.StringIO()
+        wrapped = cli._PersistingController(ctl)
+        with patch.object(cli, "_open", return_value=wrapped), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["caps", "--probe"]), 0)
+        self.assertIn("Reverse scrolling: advertised", out.getvalue())
+        self.assertIn("DPI toggle : off", out.getvalue())
+
+    def test_catalog_json_does_not_invent_settings(self):
+        ctl = session("v2", (2, 9))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli._status(ctl, True)
+        data = json.loads(out.getvalue())
+        for key in ("dpi", "dpi_max", "polling_rate", "link_ceiling"):
+            self.assertIsNone(data[key])
+
+    def test_blank_snapshot_cannot_write(self):
+        self.assertFalse(MouseState().can_write("polling"))

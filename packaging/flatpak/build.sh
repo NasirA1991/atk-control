@@ -5,9 +5,15 @@
 set -euo pipefail
 
 version="${1:?usage: build.sh <version> [output-dir]}"
+version="${version#v}"
 out="${2:-dist}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
+declared="$(sed -n 's/^VERSION = "\([^"]*\)"/\1/p' atk_control/config.py)"
+if [ "$version" != "$declared" ]; then
+    echo "build.sh: version $version does not match atk_control/config.py ($declared)" >&2
+    exit 1
+fi
 mkdir -p "$out"
 
 rm -rf flatpak-build flatpak-repo

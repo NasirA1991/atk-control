@@ -1,0 +1,160 @@
+"""Deferred GTK edits must stay bound to their original target."""
+
+from __future__ import annotations
+
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+try:
+    from atk_control.ui import MainWindow
+except (ImportError, ValueError):  # GTK/Adwaita not installed
+    MainWindow = None
+
+from atk_control.state import MouseState
+from atk_control.worker import RequestGuard
+
+
+class _FakeClock:
+    def __init__(self) -> None:
+        self.next_id = 1
+        self.callbacks: dict[int, tuple] = {}
+        self.removed: list[int] = []
+
+    def timeout_add(self, _interval, callback, *args):
+        source = self.next_id
+        self.next_id += 1
+        self.callbacks[source] = (callback, args)
+        return source
+
+    def source_remove(self, source):
+        self.removed.append(source)
+        self.callbacks.pop(source, None)
+
+    def advance(self) -> None:
+        callbacks = list(self.callbacks.values())
+        self.callbacks.clear()
+        for callback, args in callbacks:
+            callback(*args)
+
+
+class _Harness:
+    def __init__(self) -> None:
+        self._loading = False
+        self.worker = Mock()
+        self.worker.generation = 1
+        self.toast = Mock()
+        self._angle_timer = 0
+        self._angle_pending = None
+        self._dpi_timers = {}
+        self._dpi_pending = {}
+        self._dpi_guards = {}
+        self._color_timers = {}
+        self._color_guards = {}
+        self._state = MouseState(
+            profile=1, stage_count=1, cid=2, mid=54,
+            vendor_id=0x373B, product_id=0x1040,
+        )
+        self._state_generation = 1
+        self._request_guard = lambda: RequestGuard(1, 1, 1)
+        self.angle_scale = types.SimpleNamespace(value=5.0, get_value=lambda: self.angle_scale.value)
+        self.angle_switch = types.SimpleNamespace(active=True, get_active=lambda: self.angle_switch.active)
+        self.angle_value = types.SimpleNamespace(text="", set_text=lambda value: setattr(self.angle_value, "text", value))
+        self._send_angle = lambda: MainWindow._send_angle(self)
+        self._send_dpi = lambda index: MainWindow._send_dpi(self, index)
+
+
+@unittest.skipIf(MainWindow is None, "GTK/Adwaita unavailable")
+class DeferredEditTests(unittest.TestCase):
+    def _clock(self):
+        clock = _FakeClock()
+        patcher = patch.multiple(
+            "atk_control.ui.GLib",
+            timeout_add=clock.timeout_add,
+            source_remove=clock.source_remove,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return clock
+
+    def test_angle_timer_captures_values_and_guard(self) -> None:
+        clock = self._clock()
+        harness = _Harness()
+        MainWindow._angle_changed(harness)
+        self.assertEqual(harness._angle_pending, (5, True, RequestGuard(1, 1, 1)))
+        harness.angle_scale.value = 20.0
+        harness.angle_switch.active = False
+        clock.advance()
+        harness.worker.submit.assert_called_once_with(
+            "angle", 5, True, key="angle", guard=RequestGuard(1, 1, 1)
+        )
+        self.assertEqual(harness.angle_value.text, "5°")
+
+    def test_cancellation_drops_timers_and_shows_feedback(self) -> None:
+        clock = self._clock()
+        harness = _Harness()
+        MainWindow._angle_changed(harness)
+        harness._color_timers[0] = clock.timeout_add(250, lambda: False)
+        self.assertTrue(clock.callbacks)
+        dropped = MainWindow._cancel_deferred_edits(harness)
+        self.assertGreaterEqual(dropped, 2)
+        self.assertEqual(clock.callbacks, {})
+        self.assertIsNone(harness._angle_pending)
+        self.assertEqual(harness._color_guards, {})
+        harness.toast.assert_called_once()
+        clock.advance()
+        harness.worker.submit.assert_not_called()
+
+    def test_dpi_send_uses_debounced_values_and_guard(self) -> None:
+        harness = _Harness()
+        guard = RequestGuard(1, 1, 1)
+        harness._dpi_pending = {0: (1200, 1300)}
+        harness._dpi_guards = {0: guard}
+        MainWindow._send_dpi(harness, 0)
+        harness.worker.submit.assert_called_once_with(
+            "stage_dpi", 0, 1200, 1300, key="stage:0", guard=guard
+        )
+
+    def test_color_timer_captures_color_and_guard(self) -> None:
+        clock = self._clock()
+        harness = _Harness()
+        rgba = types.SimpleNamespace(red=0.2, green=0.4, blue=0.6)
+        button = types.SimpleNamespace(get_rgba=lambda: rgba)
+        MainWindow._color_changed(harness, 0, button)
+        rgba.red = 1.0
+        rgba.green = 1.0
+        rgba.blue = 1.0
+        clock.advance()
+        harness.worker.submit.assert_called_once_with(
+            "stage_color", 0, "#336699", key="color:0", guard=RequestGuard(1, 1, 1)
+        )
+
+    def test_target_changes_are_detected(self) -> None:
+        harness = _Harness()
+        previous = harness._state
+        self.assertFalse(
+            MainWindow._target_changed(harness, previous, previous, 1)
+        )
+        self.assertTrue(
+            MainWindow._target_changed(
+                harness, previous, MouseState(profile=2, stage_count=1,
+                                              cid=2, mid=54,
+                                              vendor_id=0x373B,
+                                              product_id=0x1040),
+                1,
+            )
+        )
+        self.assertTrue(
+            MainWindow._target_changed(
+                harness, previous, MouseState(profile=1, stage_count=2,
+                                              cid=2, mid=54,
+                                              vendor_id=0x373B,
+                                              product_id=0x1040),
+                1,
+            )
+        )
+        self.assertTrue(MainWindow._target_changed(harness, previous, previous, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

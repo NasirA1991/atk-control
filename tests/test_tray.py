@@ -8,6 +8,8 @@ from types import SimpleNamespace
 import cairo
 import dbus
 
+from atk_control import devices
+from atk_control.config import TRAY_STYLES
 from atk_control.state import MouseState
 from atk_control.tray import (
     ICON_SIZE,
@@ -31,7 +33,7 @@ class TrayIconTests(unittest.TestCase):
         self.state = MouseState(battery=64, charging=False, model_name="MAD R")
 
     def test_all_styles_return_argb_pixmap(self) -> None:
-        for style in ("hex", "bars", "reticle", "battery", "ring", "number", "stack"):
+        for style, _label in TRAY_STYLES:
             pixmap = render_tray_icon(self.state, True, style)
             self.assertEqual(len(pixmap), 1)
             width, height, data = pixmap[0]
@@ -54,9 +56,9 @@ class TrayIconTests(unittest.TestCase):
     def test_styles_are_distinct(self) -> None:
         icons = [
             render_tray_icon(self.state, True, style)[0][2]
-            for style in ("hex", "bars", "reticle", "battery", "ring", "number", "stack")
+            for style, _label in TRAY_STYLES
         ]
-        self.assertEqual(len(set(icons)), 7)
+        self.assertEqual(len(set(icons)), len(TRAY_STYLES))
 
     def test_disconnected_icon_is_dim(self) -> None:
         connected = render_tray_icon(self.state, True, "hex")[0][2]
@@ -144,7 +146,7 @@ class TrayIconTests(unittest.TestCase):
         items = Tray._items(tray)
         style = next(item for item in items if item["id"] == 11)
         states = {child["label"]: child for child in style["children"]}
-        self.assertEqual(len(states), 7)
+        self.assertEqual(len(states), len(TRAY_STYLES))
         self.assertTrue(all(child["toggle-type"] == "radio" for child in states.values()))
         self.assertEqual(states["Signal bars"]["toggle-state"], 1)
         self.assertEqual(states["Hex gauge"]["toggle-state"], 0)
@@ -179,6 +181,12 @@ class TrayIconTests(unittest.TestCase):
     def _item(items, item_id):
         return next(item for item in items if item.get("id") == item_id)
 
+    def test_individual_capability_locks(self) -> None:
+        items = self._menu_items(feature_access={"polling": "read-only", "motion_sync": "writable"})
+        self.assertTrue(self._item(items, ID_MOTION)["enabled"])
+        for item in (ID_POLLING, ID_DPI, ID_RIPPLE, ID_PROFILE):
+            self.assertFalse(self._item(items, item)["enabled"])
+
     def test_read_only_tray_disables_all_write_items(self) -> None:
         items = self._menu_items(read_only=True)
         for item_id in (ID_POLLING, ID_DPI, ID_PROFILE, ID_MOTION, ID_RIPPLE, ID_STRAIGHT):
@@ -201,7 +209,7 @@ class TrayIconTests(unittest.TestCase):
         self.assertTrue(self._item(items, ID_MOTION)["enabled"])
 
     def test_new_icons_distinguish_known_charging_offline_and_unknown(self) -> None:
-        for style in ("battery", "ring", "number", "stack"):
+        for style, _label in TRAY_STYLES:
             low = render_tray_icon(MouseState(battery=10, charging=False), True, style)[0][2]
             high = render_tray_icon(MouseState(battery=90, charging=False), True, style)[0][2]
             charging = render_tray_icon(MouseState(battery=90, charging=True), True, style)[0][2]
@@ -250,6 +258,8 @@ class TrayMenuUpdateTests(unittest.TestCase):
         tray = object.__new__(Tray)
         tray.menu = _FakeMenu()
         tray.style = style
+        tray.color_mode = "color"
+        tray.status_colors = True
         tray.connected = True
         tray.state = MouseState(
             battery=80,
@@ -268,7 +278,11 @@ class TrayMenuUpdateTests(unittest.TestCase):
         tray._revision = 1
         tray._menu_key = None
         tray._icon_key = None
-        tray._icon = render_tray_icon(tray.state, True, style)
+        tray._status = "Active"
+        tray._icon = [
+            render_tray_icon(tray.state, True, style, size=size)[0]
+            for size in (64, 48, 32, 24, 22, 16)
+        ]
         tray._emit = lambda _signal: None
         return tray
 
@@ -299,6 +313,51 @@ class TrayMenuUpdateTests(unittest.TestCase):
             [states[ID_STYLE_BASE + index] for index in range(3)],
             [0, 1, 0],
         )
+
+    def test_appearance_updates_native_pixmaps_without_changing_style(self) -> None:
+        tray = self._tray("mouse")
+        events = []
+        tray._emit = events.append
+        tray.set_appearance("dark", False)
+        self.assertEqual(tray.style, "mouse")
+        self.assertEqual(tray.color_mode, "dark")
+        self.assertFalse(tray.status_colors)
+        self.assertEqual(
+            [width for width, _height, _data in tray._icon],
+            [64, 48, 32, 24, 22, 16],
+        )
+        self.assertEqual(events, ["NewIcon"])
+        tray.set_appearance("dark", False)
+        self.assertEqual(events, ["NewIcon"])
+
+    def test_charging_keeps_tooltip_and_accessibility_text(self) -> None:
+        tray = self._tray("hex")
+        tray.caps = devices.default_capabilities()
+        tray.update(
+            MouseState(battery=76, charging=True, model_name="MAD R +"),
+            True,
+        )
+        self.assertIn("charging", tray._message)
+
+    def test_style_and_appearance_changes_do_not_unlock_read_only_actions(self) -> None:
+        tray = self._tray("hex")
+        tray.state.read_only = True
+        tray.set_style("mouse")
+        tray.set_appearance("light", False)
+        items = tray._items()
+        for item_id in (ID_POLLING, ID_DPI, ID_PROFILE, ID_MOTION, ID_RIPPLE, ID_STRAIGHT):
+            self.assertFalse(tray._props(tray._by_id(item_id))["enabled"], item_id)
+        for item in items:
+            if item.get("id") == ID_STYLE:
+                self.assertTrue(item["enabled"])
+
+    def test_update_uses_the_live_controller_capabilities(self) -> None:
+        tray = self._tray("hex")
+        caps = devices.default_capabilities()
+        caps.polling_rates = [500, 1000]
+        tray.update(tray.state, True, caps=caps)
+        self.assertIs(tray.caps, caps)
+        self.assertEqual(tray.polling_rates, [500, 1000])
 
     def test_about_to_show_reports_changed_submenu(self) -> None:
         tray = self._tray()

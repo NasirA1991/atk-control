@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import stat
 import tempfile
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 APP_ID = "io.github.atkcontrol.AtkControl"
 APP_NAME = "ATK Control"
-VERSION = "0.9.22"
+VERSION = "0.10.0"
 REPO_URL = "https://github.com/NasirA1991/atk-control"
 ISSUES_URL = f"{REPO_URL}/issues"
 SUPPORT_URL = f"{ISSUES_URL}/new?template=device-report.yml"
@@ -26,14 +27,30 @@ TRAY_STYLES = [
     ("ring", "Ring"),
     ("number", "Number"),
     ("stack", "Stacked"),
+    ("mouse", "Mouse gauge"),
+    ("signature", "ATK signature"),
+    ("dial", "Performance dial"),
+    ("capsule", "Charge capsule"),
+    ("rail", "Side rail"),
+    ("hex_progress", "Hex progress"),
+    ("digits", "Digits only"),
+    ("ring_number", "Numeric ring"),
 ]
 DEFAULT_TRAY_STYLE = "hex"
+TRAY_COLOR_MODES = [
+    ("color", "Colour"),
+    ("light", "Light monochrome (dark panels)"),
+    ("dark", "Dark monochrome (light panels)"),
+]
+DEFAULT_TRAY_COLOR_MODE = "color"
 
 DEFAULTS: dict[str, Any] = {
     "start_hidden": False,
     "low_battery_notifications": True,
     "low_battery_threshold": 15,
     "tray_icon_style": DEFAULT_TRAY_STYLE,
+    "tray_color_mode": DEFAULT_TRAY_COLOR_MODE,
+    "tray_status_colors": True,
     "live_refresh_seconds": 3.0,
     "full_refresh_seconds": 30.0,
 }
@@ -55,7 +72,10 @@ def _valid_bool(value: object, default: bool) -> bool:
 def _valid_percent(value: object, default: int, minimum: int, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return default
     if not math.isfinite(number):
         return default
     return min(max(int(number), minimum), maximum)
@@ -64,7 +84,10 @@ def _valid_percent(value: object, default: int, minimum: int, maximum: int) -> i
 def _valid_seconds(value: object, default: float, minimum: float, maximum: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return default
     if not math.isfinite(number) or number < minimum:
         return default
     return min(number, maximum)
@@ -89,6 +112,12 @@ def sanitize(stored: object) -> dict:
     style = stored.get("tray_icon_style")
     if isinstance(style, str) and style in {key for key, _label in TRAY_STYLES}:
         data["tray_icon_style"] = style
+    mode = stored.get("tray_color_mode")
+    if isinstance(mode, str) and mode in dict(TRAY_COLOR_MODES):
+        data["tray_color_mode"] = mode
+    data["tray_status_colors"] = _valid_bool(
+        stored.get("tray_status_colors"), DEFAULTS["tray_status_colors"]
+    )
     live = _valid_seconds(
         stored.get("live_refresh_seconds"), DEFAULTS["live_refresh_seconds"], 2.0, 120.0
     )
@@ -103,7 +132,7 @@ def sanitize(stored: object) -> dict:
 def load() -> dict:
     try:
         stored = json.loads(config_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return dict(DEFAULTS)
     return sanitize(stored)
 
@@ -123,7 +152,12 @@ def save(data: dict) -> bool:
         try:
             info = parent.lstat()
             if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
-                os.chmod(parent, 0o700)
+                mode = stat.S_IMODE(info.st_mode)
+                # Remove group/other access without making an owner's
+                # deliberately read-only directory writable.
+                tightened = mode & ~0o077
+                if tightened != mode:
+                    os.chmod(parent, tightened)
         except OSError:
             pass
         fd, temporary = tempfile.mkstemp(
@@ -161,16 +195,62 @@ def autostart_path() -> Path:
     return Path(base) / "autostart" / "atk-control.desktop"
 
 
-AUTOSTART_CONTENT = """[Desktop Entry]
+_AUTOSTART_TEMPLATE = """[Desktop Entry]
 Type=Application
 Name=ATK Control
 Comment=Configure ATK/VXE mice and show battery in the tray
-Exec=atk-control --tray
+Exec={executable} --tray
 Icon=atk-control
 Terminal=false
 Categories=Settings;HardwareSettings;
 X-GNOME-Autostart-enabled=true
 """
+
+# Kept for tests and embedders that need a literal fallback file.
+AUTOSTART_CONTENT = _AUTOSTART_TEMPLATE.format(executable="atk-control")
+
+
+def _desktop_exec(value: str) -> str:
+    """Quote an Exec path only when the desktop-entry grammar needs it."""
+    special = set(' \t\n"\'\\><~|&;$*?#()`%')
+    escaped = value.replace("\\", "\\\\").replace("%", "%%")
+    for character in ('"', "`", "$"):
+        escaped = escaped.replace(character, "\\" + character)
+    # Desktop files decode key-file escapes before parsing Exec arguments.
+    escaped = escaped.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    if any(character in special for character in value) or "\r" in value:
+        return f'"{escaped}"'
+    return value
+
+
+def _launcher_command() -> str:
+    """Choose a launcher that will still exist when the desktop starts it."""
+    for variable in ("APPIMAGE", "ATK_CONTROL_LAUNCHER"):
+        value = os.environ.get(variable)
+        if value:
+            return value
+    found = shutil.which("atk-control")
+    if found:
+        return found
+    candidates = (
+        Path.home() / ".local" / "bin" / "atk-control",
+        Path("/usr/local/bin/atk-control"),
+        Path("/usr/bin/atk-control"),
+        Path(__file__).resolve().parent.parent / "atk-control",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return "atk-control"
+
+
+def autostart_content() -> str:
+    return _AUTOSTART_TEMPLATE.format(executable=_desktop_exec(_launcher_command()))
+
+
+def autostart_supported() -> bool:
+    """Flatpak cannot create a host autostart entry from its sandbox."""
+    return not os.environ.get("FLATPAK_ID")
 
 
 def _autostart_disabled(content: str) -> bool:
@@ -190,6 +270,8 @@ def _autostart_disabled(content: str) -> bool:
 
 
 def is_autostart_enabled() -> bool:
+    if not autostart_supported():
+        return False
     path = autostart_path()
     if not path.exists():
         return False
@@ -201,16 +283,67 @@ def is_autostart_enabled() -> bool:
 
 
 def set_autostart(enabled: bool) -> bool:
+    if not autostart_supported():
+        return False
     path = autostart_path()
     try:
         if enabled:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(AUTOSTART_CONTENT, encoding="utf-8")
+            return _write_autostart(autostart_content())
         elif path.exists():
             path.unlink()
         return True
     except OSError:
         return False
+
+
+def _write_autostart(content: str) -> bool:
+    """Atomically replace an entry without widening existing permissions."""
+    path = autostart_path()
+    temporary: str | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(
+            prefix=".atk-control-autostart-", suffix=".desktop", dir=path.parent, text=True
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            try:
+                mode = path.lstat().st_mode & 0o644
+            except FileNotFoundError:
+                mode = 0o644
+            os.fchmod(handle.fileno(), mode)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        temporary = None
+        return True
+    except OSError:
+        return False
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def migrate_autostart() -> bool:
+    """Refresh the known 0.9.22 launcher entry without touching custom files."""
+    if not autostart_supported():
+        return False
+    path = autostart_path()
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return False
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    if content != AUTOSTART_CONTENT:
+        return False
+    current = autostart_content()
+    if current == content:
+        return False
+    return _write_autostart(current)
 
 
 def data_dir() -> Path:

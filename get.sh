@@ -55,11 +55,12 @@ log() {
 }
 
 load_os_release() {
-    if [ ! -r /etc/os-release ]; then
+    local release="${GET_SH_OS_RELEASE:-/etc/os-release}"
+    if [ ! -r "$release" ]; then
         return 0
     fi
-    OS_ID="$(grep -E '^ID=' /etc/os-release | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
-    OS_LIKE="$(grep -E '^ID_LIKE=' /etc/os-release | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
+    OS_ID="$(grep -E '^ID=' "$release" | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
+    OS_LIKE="$(grep -E '^ID_LIKE=' "$release" | head -n 1 | cut -d= -f2- | tr -d '"' || true)"
     case " $OS_ID $OS_LIKE " in
         *arch*|*cachyos*|*endeavouros*|*manjaro*) DISTRO="arch" ;;
         *debian*|*ubuntu*|*linuxmint*|*pop*) DISTRO="debian" ;;
@@ -248,18 +249,40 @@ detect_method() {
 }
 
 print_plan() {
+    local scope_text
+    if [ "$METHOD" = "flatpak" ]; then
+        scope_text="user (Flatpak)"
+    elif [ "$METHOD" = "aur" ]; then
+        scope_text="system (AUR)"
+    elif [ "$USER_INSTALL" -eq 1 ]; then
+        scope_text="user ($HOME/.local)"
+    else
+        scope_text="system ($PREFIX)"
+    fi
     cat <<EOF
 ATK Control installer
   version : $VERSION
   method  : $METHOD
-  scope   : $([ "$USER_INSTALL" -eq 1 ] && echo "user ($HOME/.local)" || echo "system ($PREFIX)")
+  scope   : $scope_text
   source  : $(release_base)
 EOF
 }
 
+install_scope() {
+    if [ "$METHOD" = "flatpak" ]; then
+        echo user
+    elif [ "$METHOD" = "aur" ]; then
+        echo system
+    elif [ "$USER_INSTALL" -eq 1 ]; then
+        echo user
+    else
+        echo system
+    fi
+}
+
 record_state() {
-    local scope="system"
-    [ "$USER_INSTALL" -eq 1 ] && scope="user"
+    local scope
+    scope="$(install_scope)"
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
     cat > "$STATE_FILE" <<EOF
@@ -277,6 +300,22 @@ state_value() {
     grep -E "^$key=" "$STATE_FILE" | head -n 1 | cut -d= -f2- || true
 }
 
+aur_package_version() {
+    local json version
+    local url="https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=${AUR_PACKAGE}"
+    if have curl; then
+        json="$(curl -fsSL --max-time 20 "$url" 2>/dev/null)" || return 1
+    elif have wget; then
+        json="$(wget -qO- --timeout=20 "$url" 2>/dev/null)" || return 1
+    else
+        return 1
+    fi
+    version="$(printf '%s' "$json" | grep -o '"Version"[[:space:]]*:[[:space:]]*"[^"]*"' \
+        | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/' || true)"
+    [ -n "$version" ] || return 1
+    printf '%s' "${version%-*}"
+}
+
 clear_state() {
     rm -f "$STATE_FILE"
 }
@@ -284,6 +323,14 @@ clear_state() {
 install_aur() {
     if [ "$DISTRO" != "arch" ]; then
         die "--method aur is only supported on Arch-based systems"
+    fi
+    local available=""
+    if available="$(aur_package_version)"; then
+        if [ "$available" != "$VERSION" ]; then
+            die "the AUR package is $available, but $VERSION was requested; use --method tarball or flatpak for this exact release"
+        fi
+    else
+        log "warning: could not check the AUR package version before installing"
     fi
     local helper=""
     if have paru; then helper="paru"; elif have yay; then helper="yay"; fi
@@ -296,6 +343,13 @@ install_aur() {
         (cd "$TMP_DIR/aur-$AUR_PACKAGE" && makepkg -si)
     else
         die "neither paru/yay nor git+base-devel is available; install an AUR helper"
+    fi
+    local installed
+    installed="$(pacman -Q "$AUR_PACKAGE" 2>/dev/null | awk '{print $2}')" || \
+        die "could not query the installed AUR package version"
+    installed="${installed%-*}"
+    if [ "$installed" != "$VERSION" ]; then
+        die "the AUR package installed $installed, but $VERSION was requested; use --method tarball or flatpak for an exact release"
     fi
 }
 
@@ -320,20 +374,8 @@ install_host_udev() {
     fi
 }
 
-remove_host_udev() {
-    local src="$1"
-    need_sudo
-    if "$src/uninstall.sh" --help 2>/dev/null | grep -q -- '--udev-only'; then
-        log "removing the host udev rule"
-        sudo "$src/uninstall.sh" --udev-only
-        return 0
-    fi
-    log "removing the host udev rule"
-    sudo rm -f /etc/udev/rules.d/71-atk-control.rules
-    if have udevadm; then
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --subsystem-match=hidraw
-    fi
+host_rule_notice() {
+    log "Shared host udev rule left in place. If no installation needs it, run sudo ./uninstall.sh --udev-only from the source directory."
 }
 
 install_flatpak() {
@@ -346,6 +388,10 @@ install_flatpak() {
     fi
     log "installing the Flatpak"
     flatpak install --user -y "$TMP_DIR/atk-control-$VERSION-x86_64.flatpak"
+    # Record the installed application before attempting host-wide setup. A
+    # failed udev step must not leave an installed app that --uninstall cannot
+    # find.
+    record_state
     local src
     src="$(extract_source)"
     install_host_udev "$src"
@@ -355,8 +401,13 @@ run_source_install() {
     local src="$1"
     shift
     local output="" status=0
+    local -a installer=("$src/install.sh" "$@")
+    if [ "$USER_INSTALL" -eq 0 ]; then
+        need_sudo
+        installer=(sudo "${installer[@]}")
+    fi
     set +e
-    output="$("$src/install.sh" "$@" 2>&1)"
+    output="$("${installer[@]}" 2>&1)"
     status=$?
     set -e
     if [ "$status" -ne 0 ]; then
@@ -374,7 +425,7 @@ run_source_install() {
                     *) log "install the dependencies for your distribution, then rerun get.sh"; return 1 ;;
                 esac
                 set +e
-                output="$("$src/install.sh" "$@" 2>&1)"
+                output="$("${installer[@]}" 2>&1)"
                 status=$?
                 set -e
                 printf '%s\n' "$output" >&2
@@ -392,6 +443,7 @@ install_tarball() {
     if [ "$USER_INSTALL" -eq 1 ]; then
         log "installing for the current user"
         run_source_install "$src" --user
+        record_state
         install_host_udev "$src"
     else
         need_sudo
@@ -423,17 +475,14 @@ EOF
         if [ "$scope" = "user" ]; then
             log "removing the per-user install"
             "$src/uninstall.sh" --user
-            remove_host_udev "$src"
+            host_rule_notice
         else
             need_sudo
             sudo "$src/uninstall.sh"
         fi
     elif [ "$METHOD" = "flatpak" ]; then
         flatpak uninstall --user -y "$APP_ID"
-        need_sudo
-        sudo rm -f /etc/udev/rules.d/71-atk-control.rules
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --subsystem-match=hidraw
+        host_rule_notice
     elif [ "$METHOD" = "aur" ]; then
         need_sudo
         sudo pacman -Rns "$AUR_PACKAGE"
