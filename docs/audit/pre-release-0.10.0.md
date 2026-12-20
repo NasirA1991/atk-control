@@ -414,8 +414,8 @@ Prepared on `review/release-candidate-0.10.0` on 2026-12-20. The branch starts
 from `integration/0.10.0` at `d2251b3`. The requested branch and worktree
 already existed with commit `c2b52ef` (`Fix guided system installs and add
 Flatpak validation coverage`); that commit was preserved, independently
-reviewed, and this pass added `2ba3804` and `45a463a`. The report itself is the
-final documentation commit. No release, tag, merge, version bump, package
+reviewed, and this pass added `2ba3804`, `45a463a`, the review report and the
+smoke-isolation follow-up. No release, tag, merge, version bump, package
 publication, system-wide dependency installation, or physical mouse write was
 performed in this pass.
 
