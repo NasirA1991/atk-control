@@ -4,60 +4,40 @@ This 10–15 minute checklist is for the owner's personal evaluation. The
 candidate reads the mouse but does not change it unless you choose a write
 check. No automated mouse writes are part of this pass.
 
-The candidate checkout is `/home/nasir/Projects/atk-0.10.0-rc1`. The installed
-stable application is the older `/usr/bin/atk-control`; it is not replaced.
-The candidate footer reads **v0.10.0**.
-
 ## Start the candidate
 
-Use the isolated preferences directory for initial testing:
+Close any running ATK Control instance first. From the root of the candidate
+checkout, create a fresh preferences directory for this test. Reuse it in
+the same terminal when checking whether preferences survive a restart.
 
 ```bash
-cd /home/nasir/Projects/atk-0.10.0-rc1
-XDG_CONFIG_HOME=/tmp/atk-control-0.10.0-rc1-config ./atk-control
+test_config="$(mktemp -d)" || exit 1
+XDG_CONFIG_HOME="$test_config" ./atk-control
 ```
 
-Demo mode:
+For demo mode, run `XDG_CONFIG_HOME="$test_config" ./atk-control --demo`.
+If you built the AppImage locally, you can also run
+`XDG_CONFIG_HOME="$test_config" ./dist/atk-control-0.10.0-x86_64.AppImage`.
+
+To try a copy of your current preferences, close the candidate first.
 
 ```bash
-cd /home/nasir/Projects/atk-0.10.0-rc1
-XDG_CONFIG_HOME=/tmp/atk-control-0.10.0-rc1-config ./atk-control --demo
-```
-
-The candidate AppImage is:
-
-```text
-/home/nasir/Projects/atk-0.10.0-rc1/dist/atk-control-0.10.0-x86_64.AppImage
-```
-
-To try a copy of your real preferences without overwriting them:
-
-```bash
-rm -rf /tmp/atk-control-0.10.0-rc1-config
-mkdir -p /tmp/atk-control-0.10.0-rc1-config
-if [ -d "$HOME/.config/atk-control" ]; then
-  cp -a "$HOME/.config/atk-control" /tmp/atk-control-0.10.0-rc1-config/
+test_config="$(mktemp -d)" || exit 1
+prefs="${XDG_CONFIG_HOME:-$HOME/.config}/atk-control"
+if [ -d "$prefs" ]; then
+  cp -aL "$prefs" "$test_config/"
 fi
-cd /home/nasir/Projects/atk-0.10.0-rc1
-XDG_CONFIG_HOME=/tmp/atk-control-0.10.0-rc1-config ./atk-control
+XDG_CONFIG_HOME="$test_config" ./atk-control
 ```
 
-Before launching, make sure no other ATK Control process is running. If you
-need to return to the stable client, close the candidate, then use the
-Applications menu or run the installed wrapper from outside the checkout:
-
-```bash
-cd /tmp && /usr/bin/atk-control
-```
-
-Running `/usr/bin/atk-control` from inside the candidate checkout can import
-the local candidate source, so use the menu or `cd /tmp` when checking the
-stable version.
+To return to the installed client, close the candidate and launch ATK Control
+from the Applications menu or from outside the checkout. Running the installed
+wrapper inside the checkout can import the local candidate source.
 
 ## Read-only checks (no mouse changes)
 
 - [ ] The window opens; the footer reads **v0.10.0** and the header shows the
-      expected mouse and link (`MAD R+` / `8K LINK`).
+      expected mouse and link for your hardware.
 - [ ] The connected mouse and receiver are detected with the expected firmware.
 - [ ] Battery percentage and charging state are shown; the battery rail and
       sidebar agree.
@@ -73,7 +53,7 @@ stable version.
 - [ ] Change the tray style in Preferences; the tray icon changes immediately.
       Try one monochrome mode, then return to Colour.
 - [ ] Open the tray menu; use it to show the window and switch back to a known
-      style or profile.
+      tray style. Leave the onboard profile unchanged.
 - [ ] Close and reopen the window; the same page, selected mouse and preferences
       appear. Verify the footer still says **v0.10.0**.
 - [ ] Change a harmless preference (for example the live refresh interval),
@@ -88,6 +68,8 @@ stable version.
 Only do these if you want to test hardware writes. Record the original values
 first, use one control at a time, and restore them afterward.
 
+- [ ] If supported, switch onboard profiles once, verify the active profile,
+      then return to the original profile.
 - [ ] Sensor sampling mode: switch Basic → Competitive (or Competitive →
       Basic) once, confirm the app reports success, then switch back. Watch
       for any save/error message and note the exact text if one appears.
@@ -98,9 +80,8 @@ first, use one control at a time, and restore them afterward.
 - [ ] Close and restart the app after a setting change; verify it reads the
       same values from the mouse.
 
-The first write check is the one relevant to issue #29's intermittent
-sensor-mode report. The issue can remain open until the contributor retests
-with the owner; do not change settings you do not want to restore.
+The sensor sampling check covers the intermittent error in issue #29. Keep
+the issue open until the reporter retests on the affected VXE R1 SE+ (2,32).
 
 ## Report back
 
