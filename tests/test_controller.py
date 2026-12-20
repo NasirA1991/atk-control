@@ -192,7 +192,8 @@ class ControllerTests(unittest.TestCase):
             (2, 32, "3.15", "01 54 01 54 00 55 00 55 00 55", None, None),
         ):
             with self.subTest(cid=cid, mid=mid):
-                self.ctl._identify = lambda: (cid, mid, firmware)
+                self.fake.read_identity = lambda: (cid, mid)
+                self.fake.read_firmware = lambda attempts=1: firmware
                 self.fake.mem[:10] = bytes.fromhex(row)
                 # F1 reports five stages. The base fake only provides four.
                 self.fake.mem[0x1C:0x20] = protocol.pack_dpi_stage(1600, 1600, "ultra")
@@ -206,14 +207,14 @@ class ControllerTests(unittest.TestCase):
             (2, 54, None, None), (1, 26, None, None), (1, 250, None, None),
         ):
             with self.subTest(cid=cid, mid=mid):
-                self.ctl._identify = lambda: (cid, mid, "3.00")
+                self.fake.read_identity = lambda: (cid, mid)
                 self.fake.mem[6:10] = pack_pair(3) + pack_pair(0x81)
                 state = self.ctl.read_full()
                 self.assertEqual((state.wheel_guard_ms, state.dpi_toggle_enabled), (delay, toggle))
         self.assertFalse(self.fake.writes)
 
     def test_system_extras_distinguish_off_from_unavailable(self) -> None:
-        self.ctl._identify = lambda: (1, 62, "3.00")
+        self.fake.read_identity = lambda: (1, 62)
         self.fake.mem[6:10] = pack_pair(0) + pack_pair(3)
         state = self.ctl.read_full()
         self.assertEqual(state.wheel_guard_ms, 0)
@@ -227,7 +228,7 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(self.fake.writes)
 
     def test_read_live_clears_extras_when_the_system_read_fails(self) -> None:
-        self.ctl._identify = lambda: (1, 62, "3.00")
+        self.fake.read_identity = lambda: (1, 62)
         self.fake.mem[6:10] = pack_pair(3) + pack_pair(0x81)
         self.ctl.read_full()
         with patch.object(self.ctl, "_read_optional", return_value=None):
@@ -238,7 +239,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_rotation_requires_model_and_valid_row(self) -> None:
         for mid, row in ((67, pack_pair(0) + pack_pair(0)), (54, bytes(4))):
-            self.ctl._identify = lambda: (2, mid, "3.00")
+            self.fake.read_identity = lambda: (2, mid)
             self.fake.mem[0xBD:0xC1] = row
             state = self.ctl.read_full()
             self.assertFalse(state.supports_angle)

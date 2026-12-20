@@ -846,6 +846,10 @@ class DeviceWorker:
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
+        except StaleSession as exc:
+            # Drop queued edits and the old UI snapshot before reconnecting.
+            self._disconnect(str(exc))
+            return False
         except ProtocolError as exc:
             self._query_misses += 1
             logger.warning("device poll failed (%d/4): %s", self._query_misses, exc)
