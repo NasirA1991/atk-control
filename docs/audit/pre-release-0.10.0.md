@@ -1,5 +1,55 @@
 # ATK Control 0.10.0 pre-release engineering report
 
+## Integration decision
+
+**Proceed with candidate evaluation. Hold publication.** This check covers
+`review/release-candidate-0.10.0` through `d1af886` and the subsequent fixes
+on `integration/0.10.0-rc-prep`. Earlier sections below retain the findings
+from their respective revisions. The local Flatpak validation gap is closed.
+
+### What was independently verified
+
+- All 471 tests passed on the reviewed branch. The integration suite passed
+  all 473 tests both at 0.9.22 and in a disposable 0.10.0 source archive.
+- Compared with `main` at `3a4d9f5`, all 56 local profile IDs and support
+  levels, 26 CLI commands and their options, six preference keys and seven
+  original tray IDs remain. The integration adds two preference keys, eight
+  styles and the optional capability probe. Preserving an ID does not mean
+  every control has identical availability.
+- The release rehearsal used the proposed changelog and a new AppStream entry
+  in a disposable tree. The simulated version check, release notes, staged
+  install and uninstall, archive, AppImage and Flatpak builds and all three
+  artifact checksums passed. Both packaged CLI and GUI version commands
+  reported 0.10.0. Local Arch and rendered stable AUR packages built from
+  the rehearsal sources. The development PKGBUILD also built against a local
+  Git checkout using the existing 0.9.22 tag.
+- The installed Flatpak used an isolated user directory, Flatpak Builder
+  1.4.12 and GNOME 50. The packaged GTK smoke test passed with device access
+  disabled on both Wayland and X11. The host suite also passed on Broadway.
+  This validates window construction and simulated device states. Physical
+  Flatpak HID access and desktop panel rendering were outside this test.
+- Ruff, mypy, generated device list, documentation, shell syntax, desktop
+  entry, AppStream and workflow YAML checks passed. No GitHub-hosted workflow
+  or publication action ran as part of this independent check.
+
+### Corrections and remaining decisions
+
+The release renderer previously accepted a candidate heading as the final
+release. The bump script also accepted a relabelled previous AppStream entry.
+Regression tests now cover both. The GTK harness no longer needs a second
+well-known D-Bus name, so the Flatpak workflow can test the installed client
+without broadening its permissions.
+
+The proposed release notes and [hardware guide](../HARDWARE.md#verified)
+now explicitly describe linked X/Y DPI for VXE R1 NK (2,67) and R1 SE+
+HyperCore 26K (2,22). Keep the conservative gates pending an owner decision.
+Physical Bitmouse V2 behavior, power-cycle persistence and native panel scaling
+still need evidence. The development version remains 0.9.22. The actual
+changelog, AppStream entry, version change, merge and tag require release
+authorization.
+
+## Original engineering review
+
 Prepared on `review/comprehensive-pre-release-0.10.0`, based on
 `fix/edit-recovery-0.10` at `8d02ec0`.
 
@@ -646,7 +696,8 @@ the limitation visible.
 
 ### Proposed 0.10.0 release communication
 
-**Proposed tag:** `v0.10.0`  
+**Proposed tag:** `v0.10.0`
+
 **Proposed release title:** ATK Control 0.10.0 — Broader recognition, safer controls
 
 Proposed `CHANGELOG.md` section (not applied):
@@ -657,6 +708,7 @@ Proposed `CHANGELOG.md` section (not applied):
 - Recognizes 231 named ATK/VXE identities: 7 verified, 23 experimental and
   26 read-only local profiles, plus 175 additional ATK HUB names shown only as
   read-only labels.
+- On VXE R1 NK (2,67) and R1 SE+ HyperCore 26K (2,22), new DPI values must use the same X and Y resolution.
 - Added a unified capability resolver so unavailable and read-only settings
   are explained consistently, while unknown devices remain blocked from
   writes.

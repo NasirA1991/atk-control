@@ -27,8 +27,8 @@ The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 ge
 | ATK A9 Ultra Max 2.0 Tri-Mode | 8K NANO receiver | ID 1,37. No DPI lighting or 0 ms debounce. Cable operation remains unverified. |
 | ATK A9 Plus 3.0 | USB cable and 1K receiver | ID 2,34. No rotation, lighting or performance mode. |
 | VXE R1 Pro | 1K and 4K receivers | ID 2,8 on `0xFF02`. Other R1 Pro variants are experimental. |
-| VXE R1 NK (NearLink) | USB cable and 1K receiver | ID 2,67. Lighting and stage colours are available. The other R1 NK below differs. |
-| VXE R1 SE+ (HyperCore 26K) | USB cable and 1K receiver | ID 2,22. The lowest available debounce is 1 ms. |
+| VXE R1 NK (NearLink) | USB cable and 1K receiver | ID 2,67. X and Y DPI must match in 0.10. Lighting and stage colours are available. The other R1 NK below differs. |
+| VXE R1 SE+ (HyperCore 26K) | USB cable and 1K receiver | ID 2,22. X and Y DPI must match in 0.10. The lowest available debounce is 1 ms. |
 
 ## Experimental
 
