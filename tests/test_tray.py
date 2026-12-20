@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import cairo
 import dbus
@@ -176,6 +177,50 @@ class TrayIconTests(unittest.TestCase):
         tray.style = "hex"
         tray.caps = None
         return Tray._items(tray)
+
+    def test_profile_names_and_mnemonics_are_shown_and_escaped(self) -> None:
+        tray = object.__new__(Tray)
+        tray.connected = True
+        tray.state = MouseState(profile=2)
+        tray._message = "MAD R"
+        tray.polling_rates = [1000]
+        tray.style = "hex"
+        tray.caps = None
+        tray.profile_names = ("Everyday", "Under_score", "Adventure", "Creative")
+        items = Tray._items(tray)
+        profile = self._item(items, ID_PROFILE)
+        labels = {child["id"]: child["label"] for child in profile["children"]}
+        self.assertEqual(labels[61], "1 · Everyday")
+        self.assertEqual(labels[62], "2 · Under__score")
+        self.assertEqual(profile["label"], "2 · Under__score")
+
+    def test_set_profile_names_invalidates_the_menu_cache(self) -> None:
+        tray = object.__new__(Tray)
+        tray.profile_names = ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
+        tray.visible = True
+        tray.connected = True
+        tray.state = MouseState(profile=2)
+        tray._menu_key = ("old",)
+        tray._revision = 3
+        tray.menu = SimpleNamespace(LayoutUpdated=Mock())
+        tray._emit_menu_properties = Mock()
+        Tray.set_profile_names(
+            tray, ("Everyday", "Competitive", "Adventure", "Creative")
+        )
+        self.assertIsNone(tray._menu_key)
+        self.assertEqual(tray._revision, 4)
+        tray.menu.LayoutUpdated.assert_called_once_with(4, 0)
+        tray._emit_menu_properties.assert_called_once()
+
+        tray._revision = 4
+        tray._menu_key = None
+        tray.menu.LayoutUpdated.reset_mock()
+        tray._emit_menu_properties.reset_mock()
+        Tray.set_profile_names(
+            tray, ("Everyday", "Competitive", "Adventure", "Creative")
+        )
+        self.assertEqual(tray._revision, 4)
+        tray.menu.LayoutUpdated.assert_not_called()
 
     @staticmethod
     def _item(items, item_id):

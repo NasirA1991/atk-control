@@ -177,6 +177,17 @@ class DeviceWorker:
         return controller.path if controller else None
 
     @property
+    def device_info(self) -> DeviceInfo | None:
+        """The connected interface's discovery record, including HID_UNIQ.
+
+        Only local enrollment matching uses the unique identifier.  It is
+        intentionally not included in state snapshots or diagnostics.
+        """
+        with self._lock:
+            controller = self._controller
+        return controller.info if controller is not None else None
+
+    @property
     def capabilities(self):
         """The controller's own capabilities, snapshotted with the state.
 
@@ -1131,6 +1142,10 @@ class DemoWorker:
     @property
     def device_path(self) -> str | None:
         return "/dev/hidraw-demo"
+
+    @property
+    def device_info(self) -> DeviceInfo | None:
+        return self.available_devices()[0] if self.available_devices() else None
 
     @property
     def capabilities(self):

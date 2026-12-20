@@ -1,0 +1,527 @@
+from __future__ import annotations
+
+import json
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from atk_control.game_profiles import (
+    DeviceIdentity,
+    GameProfileService,
+    GameProfileStore,
+    ProfileView,
+    default_profile_names,
+    identity_from_device,
+    identity_keys,
+    names_for_device,
+    normalize_profile_names,
+    profile_choice_label,
+    profile_name,
+)
+from atk_control.protocol import DeviceInfo
+from atk_control.state import MouseState
+
+
+def state_for(
+    *,
+    via_receiver: bool = True,
+    wired: bool = False,
+    rf_id: str = "A4 19 7C",
+    cid: int = 2,
+    mid: int = 0x54,
+    vendor_id: int = 0x373B,
+    product_id: int = 0x1040,
+    profile: int = 2,
+) -> MouseState:
+    return MouseState(
+        vendor_id=vendor_id,
+        product_id=product_id,
+        cid=cid,
+        mid=mid,
+        model_name="MAD R +",
+        via_receiver=via_receiver,
+        wired=wired,
+        rf_id=rf_id,
+        receiver_pid=0x1040 if via_receiver else None,
+        protocol="v1",
+        profile=profile,
+    )
+
+
+def info_for(unique_id: str = "") -> DeviceInfo:
+    return DeviceInfo(
+        path="/dev/hidraw-test",
+        vendor_id=0x373B,
+        product_id=0x1040,
+        product_name="MAD R + receiver",
+        unique_id=unique_id,
+    )
+
+
+class NameTests(unittest.TestCase):
+    def test_empty_fields_and_trimming_restore_defaults(self) -> None:
+        self.assertEqual(
+            normalize_profile_names(["  Play ", "", "  ", "Last"]),
+            ("Play", "Profile 2", "Profile 3", "Last"),
+        )
+
+    def test_duplicate_names_are_rejected_case_insensitively(self) -> None:
+        for values in (
+            ("Profile 2", "", "Profile 3", "Profile 4"),
+            ("É", "e\u0301", "Profile 3", "Profile 4"),
+            ("Play", " play ", "Profile 3", "Profile 4"),
+        ):
+            with self.assertRaises(ValueError):
+                normalize_profile_names(values)
+
+    def test_invalid_names_and_length_are_rejected(self) -> None:
+        for values in (
+            ("a" * 25, "B", "C", "D"),
+            ("a\nb", "B", "C", "D"),
+            ("a\u202eb", "B", "C", "D"),
+        ):
+            with self.assertRaises(ValueError):
+                normalize_profile_names(values)
+        with self.assertRaises(ValueError):
+            normalize_profile_names(["one", "two"])
+
+    def test_unicode_normalization_is_applied(self) -> None:
+        self.assertEqual(
+            normalize_profile_names(["e\u0301", "Profile 2", "Profile 3", "Profile 4"])[0],
+            "é",
+        )
+
+    def test_display_labels_keep_defaults_short_and_show_custom_slots(self) -> None:
+        names = ("Everyday", "Competitive", "Profile 3", "Creative")
+        self.assertEqual(profile_name(names, 1), "Everyday")
+        self.assertEqual(profile_choice_label(names, 2), "2 · Competitive")
+        self.assertEqual(profile_choice_label(names, 3), "Profile 3")
+        self.assertEqual(profile_choice_label(default_profile_names(), 4), "Profile 4")
+
+    def test_defaults(self) -> None:
+        self.assertEqual(
+            default_profile_names(),
+            ("Profile 1", "Profile 2", "Profile 3", "Profile 4"),
+        )
+
+
+class IdentityTests(unittest.TestCase):
+    def test_strong_identity_uses_pairing_or_hid_identifier(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            store = GameProfileStore.load(Path(folder) / "store.json")
+            identity = identity_from_device(state_for(), info_for("USB-1"))
+            assert identity is not None
+            strong, weak = identity_keys(identity, store.salt)
+            self.assertIsNotNone(strong)
+            self.assertRegex(strong or "", r"^[0-9a-f]{64}$")
+            self.assertRegex(weak, r"^[0-9a-f]{64}$")
+
+            other = DeviceIdentity(
+                protocol=identity.protocol,
+                vendor_id=identity.vendor_id,
+                product_id=identity.product_id,
+                cid=identity.cid,
+                mid=identity.mid,
+                link=identity.link,
+                receiver_pid=identity.receiver_pid,
+                rf_id="FF EE DD",
+                hid_unique="USB-1",
+            )
+            other_strong, other_weak = identity_keys(other, store.salt)
+            self.assertNotEqual(strong, other_strong)
+            self.assertEqual(weak, other_weak)
+
+    def test_only_strong_changes_with_salt_and_tokens(self) -> None:
+        identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        self.assertFalse(repr(identity).count("AA BB CC"))
+        strong, weak = identity_keys(identity, "00" * 16)
+        strong2, weak2 = identity_keys(identity, "11" * 16)
+        self.assertNotEqual(strong, strong2)
+        self.assertNotEqual(weak, weak2)
+        self.assertTrue(identity.has_strong)
+
+    def test_weak_identity_has_no_strong_key(self) -> None:
+        identity = DeviceIdentity(
+            protocol="v2", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2,
+        )
+        strong, weak = identity_keys(identity, "00" * 16)
+        self.assertIsNone(strong)
+        self.assertRegex(weak, r"^[0-9a-f]{64}$")
+        self.assertFalse(identity.has_strong)
+
+    def test_raw_pairing_identifier_is_not_in_repr(self) -> None:
+        identity = identity_from_device(state_for(), info_for("USB-RAW"))
+        assert identity is not None
+        rendered = repr(identity)
+        self.assertNotIn("A4 19 7C", rendered)
+        self.assertNotIn("USB-RAW", rendered)
+
+    def test_empty_state_has_no_identity(self) -> None:
+        self.assertIsNone(identity_from_device(MouseState()))
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "game-profiles.json"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def test_missing_file_is_empty_and_creates_no_file(self) -> None:
+        store = GameProfileStore.load(self.path)
+        self.assertTrue(store.writable)
+        self.assertIsNone(store.error)
+        self.assertEqual(store.summaries(), ())
+        self.assertFalse(self.path.exists())
+
+    def test_create_enrollment_persists_private_data_without_raw_identity(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = identity_from_device(state_for(), info_for("USB-RAW"))
+        assert identity is not None
+        enrollment_id = store.create_enrollment(identity, ["Everyday", "", "Profile 3", "Creative"])
+        self.assertIsNotNone(enrollment_id)
+        assert enrollment_id is not None
+        self.assertEqual(
+            store.names(enrollment_id),
+            ("Everyday", "Profile 2", "Profile 3", "Creative"),
+        )
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        raw = self.path.read_text(encoding="utf-8")
+        self.assertNotIn("A4 19 7C", raw)
+        self.assertNotIn("USB-RAW", raw)
+        loaded = GameProfileStore.load(self.path)
+        self.assertTrue(loaded.writable)
+        self.assertEqual(loaded.names(enrollment_id), store.names(enrollment_id))
+
+    def test_strong_match_is_automatic_and_weak_match_is_a_candidate(self) -> None:
+        store = GameProfileStore.load(self.path)
+        strong_identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        first = store.create_enrollment(strong_identity)
+        assert first is not None
+        resolution = store.resolve(strong_identity)
+        self.assertEqual(resolution.automatic, first)
+        self.assertEqual(resolution.candidates, ())
+        self.assertTrue(resolution.strong)
+
+        weak_identity = DeviceIdentity(
+            protocol="v2", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2,
+        )
+        weak_id = store.create_enrollment(weak_identity)
+        assert weak_id is not None
+        resolution = store.resolve(weak_identity)
+        self.assertIsNone(resolution.automatic)
+        self.assertEqual([candidate.id for candidate in resolution.candidates], [weak_id])
+        self.assertTrue(resolution.candidates[0].matched_strong is False)
+        self.assertFalse(resolution.strong)
+
+    def test_two_strong_units_with_the_same_model_keep_separate_names(self) -> None:
+        store = GameProfileStore.load(self.path)
+        first_identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        second_identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="DD EE FF",
+        )
+        first = store.create_enrollment(first_identity)
+        second = store.create_enrollment(second_identity)
+        assert first is not None and second is not None
+        self.assertTrue(store.set_names(first, ["First", "Profile 2", "Profile 3", "Profile 4"]))
+        self.assertTrue(store.set_names(second, ["Second", "Profile 2", "Profile 3", "Profile 4"]))
+        reloaded = GameProfileStore.load(self.path)
+        self.assertEqual(reloaded.resolve(first_identity).automatic, first)
+        self.assertEqual(reloaded.resolve(second_identity).automatic, second)
+        self.assertEqual(reloaded.names(first)[0], "First")
+        self.assertEqual(reloaded.names(second)[0], "Second")
+
+    def test_duplicate_strong_keys_are_ambiguous(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        first = store.create_enrollment(identity)
+        second = store.create_enrollment(identity)
+        assert first is not None and second is not None
+        resolution = store.resolve(identity)
+        self.assertIsNone(resolution.automatic)
+        self.assertEqual({candidate.id for candidate in resolution.candidates}, {first, second})
+        self.assertTrue(all(candidate.matched_strong for candidate in resolution.candidates))
+
+    def test_new_strong_mouse_matching_weak_record_requires_confirmation(self) -> None:
+        store = GameProfileStore.load(self.path)
+        weak = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2,
+        )
+        old_id = store.create_enrollment(weak)
+        assert old_id is not None
+        strong = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        resolution = store.resolve(strong)
+        self.assertIsNone(resolution.automatic)
+        self.assertEqual([candidate.id for candidate in resolution.candidates], [old_id])
+        self.assertTrue(resolution.strong)
+        self.assertFalse(resolution.candidates[0].matched_strong)
+
+    def test_rename_preserves_enrollment_and_other_data(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        enrollment_id = store.create_enrollment(identity)
+        assert enrollment_id is not None
+        self.assertTrue(store.set_names(enrollment_id, ["Arena", "Profile 2", "Profile 3", "Profile 4"]))
+        self.assertEqual(store.names(enrollment_id)[0], "Arena")
+        reloaded = GameProfileStore.load(self.path)
+        self.assertEqual(reloaded.names(enrollment_id)[0], "Arena")
+
+    def test_invalid_names_are_rejected_without_changing_the_file(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        enrollment_id = store.create_enrollment(identity)
+        assert enrollment_id is not None
+        before = self.path.read_bytes()
+        self.assertFalse(store.set_names(enrollment_id, ["Play", " play ", "Profile 3", "Profile 4"]))
+        self.assertIn("different", store.error or "")
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(store.names(enrollment_id), default_profile_names())
+
+    def test_write_failure_rolls_back_in_memory_names(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        enrollment_id = store.create_enrollment(identity)
+        assert enrollment_id is not None
+        before = self.path.read_bytes()
+        with mock.patch(
+            "atk_control.game_profiles._atomic_write_json",
+            side_effect=OSError("disk full"),
+        ):
+            self.assertFalse(store.set_names(enrollment_id, ["New", "Profile 2", "Profile 3", "Profile 4"]))
+        self.assertEqual(store.names(enrollment_id), default_profile_names())
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_malformed_file_is_kept_and_store_becomes_read_only(self) -> None:
+        self.path.write_text('{"version": 1, "salt": "broken"', encoding="utf-8")
+        before = self.path.read_bytes()
+        store = GameProfileStore.load(self.path)
+        self.assertFalse(store.writable)
+        self.assertIn("Could not read", store.error or "")
+        self.assertFalse(store.create_enrollment(state_identity()))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_newer_schema_is_not_overwritten(self) -> None:
+        self.path.write_text(
+            json.dumps({
+                "version": 2,
+                "salt": "00" * 16,
+                "enrollments": {},
+                "games": {},
+            }),
+            encoding="utf-8",
+        )
+        before = self.path.read_bytes()
+        store = GameProfileStore.load(self.path)
+        self.assertFalse(store.writable)
+        self.assertIn("newer", store.error or "")
+        self.assertFalse(store.create_enrollment(state_identity()))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_loaded_invalid_names_disable_the_store(self) -> None:
+        self.path.write_text(
+            json.dumps({
+                "version": 1,
+                "salt": "00" * 16,
+                "enrollments": {
+                    "abc": {
+                        "created": 1.0,
+                        "strong": None,
+                        "weak": "00" * 32,
+                        "names": ["one", "two"],
+                        "snapshots": {},
+                        "links": {},
+                        "automation": {
+                            "enabled": False,
+                            "source": "gamemode",
+                            "target": None,
+                        },
+                    }
+                },
+                "games": {},
+            }),
+            encoding="utf-8",
+        )
+        store = GameProfileStore.load(self.path)
+        self.assertFalse(store.writable)
+        self.assertIn("Could not read", store.error or "")
+
+    def test_enrollment_label_uses_custom_name(self) -> None:
+        summary = store_summary = GameProfileStore.load(self.path)
+        identity = DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        )
+        enrollment_id = store_summary.create_enrollment(identity)
+        assert enrollment_id is not None
+        assert summary.set_names(enrollment_id, ["Everyday", "Competitive", "Profile 3", "Profile 4"])
+        selected = summary.summaries()[0]
+        self.assertTrue(selected.label.startswith("Everyday · saved "))
+        self.assertEqual(selected.names[1], "Competitive")
+
+
+def state_identity() -> DeviceIdentity:
+    return DeviceIdentity(
+        protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+        link="receiver", receiver_pid=2, rf_id="AA BB CC",
+    )
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "game-profiles.json"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def service(self) -> GameProfileService:
+        return GameProfileService(GameProfileStore.load(self.path))
+
+    def test_strong_mouse_is_auto_enrolled_and_names_persist(self) -> None:
+        service = self.service()
+        callbacks: list[bool] = []
+        service.on_change = lambda: callbacks.append(True)
+        state = state_for()
+        info = info_for("USB-1")
+        self.assertTrue(service.observe(state, info, generation=1))
+        self.assertEqual(callbacks, [])
+        self.assertIsNotNone(service.active_id)
+        self.assertIsNotNone(service.view.active_id)
+        self.assertTrue(service.view.automatic)
+        self.assertTrue(self.path.exists())
+        self.assertEqual(service.names, default_profile_names())
+        self.assertTrue(service.save_names(["Everyday", "Competitive", "", "Creative"]))
+        self.assertEqual(service.names[:2], ("Everyday", "Competitive"))
+        self.assertEqual(service.names[2], "Profile 3")
+        self.assertTrue(callbacks)
+        reloaded = GameProfileService(GameProfileStore.load(self.path))
+        self.assertTrue(reloaded.observe(state, info, generation=7))
+        self.assertEqual(reloaded.names, service.names)
+        self.assertTrue(reloaded.view.automatic)
+
+    def test_firmware_change_does_not_invalidate_local_names(self) -> None:
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        active = service.active_id
+        assert active is not None
+        self.assertTrue(service.save_names(["Everyday", "Profile 2", "Profile 3", "Profile 4"]))
+        changed = state_for()
+        changed.firmware = "3.01"
+        service.observe(changed, info_for("USB-1"), generation=1)
+        self.assertEqual(service.active_id, active)
+        self.assertEqual(service.names[0], "Everyday")
+
+    def test_weak_mouse_requires_confirmation_each_connection(self) -> None:
+        service = self.service()
+        state = state_for(rf_id="")
+        info = info_for()
+        service.observe(state, info, generation=1)
+        self.assertIsNone(service.active_id)
+        self.assertTrue(service.view.can_create)
+        created = service.create_new()
+        self.assertIsNotNone(created)
+        self.assertEqual(service.active_id, created)
+        self.assertTrue(service.save_names(["Everyday", "Profile 2", "Profile 3", "Profile 4"]))
+        service.observe(state, info, generation=2)
+        self.assertIsNone(service.active_id)
+        self.assertTrue(service.view.candidates)
+        self.assertEqual(service.view.candidates[0].id, created)
+        self.assertTrue(service.confirm(created or ""))
+        self.assertEqual(service.active_id, created)
+
+    def test_ambiguous_strong_mouse_is_not_auto_selected(self) -> None:
+        store = GameProfileStore.load(self.path)
+        identity = identity_from_device(state_for(), info_for())
+        assert identity is not None
+        first = store.create_enrollment(identity)
+        second = store.create_enrollment(identity)
+        assert first is not None and second is not None
+        store.set_names(first, ["First", "Profile 2", "Profile 3", "Profile 4"])
+        store.set_names(second, ["Second", "Profile 2", "Profile 3", "Profile 4"])
+        service = GameProfileService(GameProfileStore.load(self.path))
+        service.observe(state_for(), info_for(), generation=3)
+        self.assertIsNone(service.active_id)
+        self.assertEqual(len(service.view.candidates), 2)
+        self.assertTrue(service.confirm(first))
+        self.assertEqual(service.active_id, first)
+
+    def test_new_strong_device_without_weak_matches_is_auto_enrolled(self) -> None:
+        service = self.service()
+        weak_state = state_for(rf_id="")
+        service.observe(weak_state, info_for(), generation=1)
+        self.assertIsNone(service.active_id)
+        service.observe(state_for(rf_id="AA BB CC"), info_for(), generation=1)
+        self.assertIsNotNone(service.active_id)
+        self.assertTrue(service.view.automatic)
+        self.assertEqual(service.names, default_profile_names())
+
+    def test_saving_without_a_selected_identity_fails(self) -> None:
+        service = self.service()
+        service.observe(state_for(rf_id=""), info_for(), generation=1)
+        self.assertFalse(service.save_names(["Everyday", "Profile 2", "Profile 3", "Profile 4"]))
+        self.assertIsNotNone(service.view.error)
+        self.assertFalse(self.path.exists())
+
+    def test_reload_error_exposes_no_names_and_never_writes(self) -> None:
+        self.path.write_text("not json", encoding="utf-8")
+        service = self.service()
+        service.observe(state_for(), info_for(), generation=1)
+        self.assertFalse(service.store.writable)
+        self.assertIsNone(service.active_id)
+        self.assertIsNotNone(service.view.error)
+        self.assertFalse(service.save_names(["A", "B", "C", "D"]))
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "not json")
+
+    def test_name_formatting_for_service_uses_space(self) -> None:
+        self.assertEqual(profile_choice_label(("Everyday", "Profile 2", "Profile 3", "Profile 4"), 1),
+                         "1 · Everyday")
+
+    def test_names_for_device_does_not_create_or_confirm_weak_records(self) -> None:
+        store = GameProfileStore.load(self.path)
+        state = state_for(rf_id="")
+        info = info_for()
+        self.assertIsNone(names_for_device(store, state, info))
+        self.assertFalse(self.path.exists())
+        strong_identity = identity_from_device(state_for(), info)
+        assert strong_identity is not None
+        store.create_enrollment(strong_identity)
+        self.assertEqual(
+            names_for_device(store, state_for(), info),
+            default_profile_names(),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

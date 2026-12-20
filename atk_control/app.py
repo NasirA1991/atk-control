@@ -16,7 +16,13 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import config  # noqa: E402
+from .game_profiles import (  # noqa: E402
+    GameProfileService,
+    GameProfileStore,
+    default_profile_names,
+)
 from .logging_setup import configure as configure_logging  # noqa: E402
+from .protocol import DeviceInfo  # noqa: E402
 from .state import MouseState  # noqa: E402
 from .worker import DemoWorker, DeviceWorker  # noqa: E402
 
@@ -48,6 +54,8 @@ class AtkApplication(Adw.Application):
         self._last_error_notification = 0.0
         self._permission_prompted = False
         self._preferences_cache: tuple[tuple[int, int, int] | None, dict] | None = None
+        self.profile_store: GameProfileStore | None = None
+        self.profile_service: GameProfileService | None = None
         GLib.set_application_name(config.APP_NAME)
         GLib.set_prgname("atk-control")
         self.connect("startup", self._on_startup)
@@ -60,6 +68,16 @@ class AtkApplication(Adw.Application):
         if not self.demo:
             config.migrate_autostart()
         preferences = config.load()
+        try:
+            store = GameProfileStore.load()
+            service = GameProfileService(store)
+            service.on_change = self._profile_service_changed
+            self.profile_store = store
+            self.profile_service = service
+        except Exception:
+            # The store validates its own format.  An unexpected failure must
+            # not prevent the mouse from remaining usable.
+            logger.exception("local game profiles unavailable")
         live = float(preferences.get("live_refresh_seconds", 3.0))
         full = float(preferences.get("full_refresh_seconds", 30.0))
         if self.demo:
@@ -174,7 +192,11 @@ class AtkApplication(Adw.Application):
                 raise RuntimeError("the device worker has not started")
             from .ui import MainWindow
 
-            self.window = MainWindow(self.worker, initial_page=self.page)
+            self.window = MainWindow(
+                self.worker,
+                initial_page=self.page,
+                profile_service=self._profile_service(),
+            )
             self.window.set_icon_name("atk-control")
             self.window.connect("close-request", self._on_close_request)
             self.window.connect("notify::visible", self._on_window_visibility)
@@ -182,6 +204,7 @@ class AtkApplication(Adw.Application):
             self.window.on_link(*self._latest_link)
             if self._latest_state is not None:
                 self.window.on_state(self._latest_state, set(), caps=self._caps())
+            self.window.on_profiles_changed()
         return self.window
 
     def _on_close_request(self, window) -> bool:
@@ -228,6 +251,33 @@ class AtkApplication(Adw.Application):
     def _toast_from_thread(self, message: str) -> None:
         GLib.idle_add(self._apply_toast, message)
 
+    def _profile_service(self) -> GameProfileService | None:
+        return getattr(self, "profile_service", None)
+
+    def _profile_names(self) -> tuple[str, ...]:
+        service = self._profile_service()
+        return service.names if service is not None else default_profile_names()
+
+    def _worker_device_info(self) -> DeviceInfo | None:
+        info = getattr(self.worker, "device_info", None)
+        return info if isinstance(info, DeviceInfo) else None
+
+    def _sync_tray_profile_names(self) -> None:
+        """Update the tray submenu labels without changing the hardware state."""
+        tray = getattr(self, "tray", None)
+        setter = getattr(tray, "set_profile_names", None)
+        if callable(setter):
+            try:
+                setter(self._profile_names())
+            except Exception:
+                logger.exception("failed to update local profile labels in the tray")
+
+    def _profile_service_changed(self) -> None:
+        """A local name/identity edit succeeded; refresh local surfaces only."""
+        if self.window is not None:
+            self.window.on_profiles_changed()
+        self._sync_tray_profile_names()
+
     @staticmethod
     def _battery_device_key(state: MouseState) -> str:
         if state.cid is not None and state.mid is not None:
@@ -248,9 +298,22 @@ class AtkApplication(Adw.Application):
             return False
         self._latest_state = state
         self._latest_link = (True, None)
+        view_changed = False
+        service = self._profile_service()
+        if service is not None:
+            try:
+                view_changed = service.observe(
+                    state, self._worker_device_info(), generation=generation
+                )
+            except Exception:
+                logger.exception("could not resolve the current local profile identity")
+        # Keep the tray menu cache honest before its ordinary state update.
+        self._sync_tray_profile_names()
         caps = self._caps()
         if self.window is not None:
             self.window.on_state(state, changed, caps=caps)
+            if view_changed:
+                self.window.on_profiles_changed()
         if self.tray is not None:
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
@@ -286,6 +349,13 @@ class AtkApplication(Adw.Application):
         if generation is not None and current is not None and generation != current:
             return False
         self._latest_link = (connected, error)
+        service = self._profile_service()
+        if not connected and service is not None:
+            try:
+                service.disconnect()
+            except Exception:
+                logger.exception("could not clear the local profile identity")
+        self._sync_tray_profile_names()
         if connected:
             self._latest_state = self.worker.state if self.worker else None
             self._permission_prompted = False
@@ -293,6 +363,8 @@ class AtkApplication(Adw.Application):
             self._latest_state = None
         if self.window is not None:
             self.window.on_link(connected, error)
+            if not connected:
+                self.window.on_profiles_changed()
         permission_blocked = bool(
             not connected
             and self.worker is not None

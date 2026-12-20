@@ -19,13 +19,20 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import capabilities, config, devices, diagnostics  # noqa: E402
 from .controller import (  # noqa: E402
     BUTTON_ACTION_ORDER,
     BUTTON_ACTIONS,
     removes_last_left_click,
+)
+from .game_profiles import (  # noqa: E402
+    PROFILE_COUNT,
+    default_profile_name,
+    normalize_profile_names,
+    profile_choice_label,
+    profile_name,
 )
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
@@ -694,9 +701,32 @@ class TrayStyleChooser(Adw.Dialog):
 
 
 class MainWindow(Adw.ApplicationWindow):
-    def __init__(self, worker, initial_page: str | None = None) -> None:
+    def __init__(
+        self,
+        worker,
+        initial_page: str | None = None,
+        profile_service=None,
+    ) -> None:
         super().__init__(title="ATK Control")
         self.worker = worker
+        self._profile_service = profile_service
+        self._profile_names_key: tuple[str | None, tuple[str, ...]] | None = None
+        self._profile_candidates_key: tuple[str, ...] | None = None
+        self._profile_candidate_ids: list[str] = []
+        self._profile_entries_loading = False
+        # These widgets are created when the app supplies a profile service.
+        # Older embedders and tests can still build the window without it.
+        self.profile_local_box: Gtk.Box | None = None
+        self.profile_name_entries: list[Gtk.Entry] = []
+        self.profile_name_active_labels: list[Gtk.Label] = []
+        self.profile_identity_box: Gtk.Box | None = None
+        self.profile_identity_label: Gtk.Label | None = None
+        self.profile_identity_actions: Gtk.Box | None = None
+        self.profile_identity_dropdown: Gtk.DropDown | None = None
+        self.profile_identity_use_saved: Gtk.Button | None = None
+        self.profile_identity_new: Gtk.Button | None = None
+        self.profile_names_note: Gtk.Label | None = None
+        self.profile_save_names: Gtk.Button | None = None
         self._state: MouseState | None = None
         self._caps_snapshot: devices.Capabilities | None = None
         self._connected = False
@@ -1197,6 +1227,8 @@ class MainWindow(Adw.ApplicationWindow):
         card.set_margin_bottom(14)
         self.sidebar_device = self._label("NO DEVICE", "sidebar-device", wrap=True)
         self.sidebar_link = self._label("Plug in a receiver", "sidebar-link", wrap=True)
+        self.sidebar_link.set_ellipsize(Pango.EllipsizeMode.END)
+        self.sidebar_link.set_max_width_chars(20)
         self.sidebar_battery = self._label("—", "metric-value")
         self.sidebar_battery.set_halign(Gtk.Align.START)
         card.append(self._label("DEVICE", "eyebrow"))
@@ -1281,6 +1313,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.metric_dpi = self._metric("DPI", "—", "ACTIVE RESOLUTION", "dpi", "dpi")
         self.metric_polling = self._metric("POLLING", "—", "REPORT RATE", "performance", "polling")
         self.metric_profile = self._metric("PROFILE", "—", "ONBOARD BANK", "device", "profile")
+        self.metric_values["profile"].set_ellipsize(Pango.EllipsizeMode.END)
+        self.metric_values["profile"].set_max_width_chars(18)
         for widget in (self.metric_dpi, self.metric_polling, self.metric_profile):
             metrics.append(widget)
         self.metrics = metrics
@@ -1862,6 +1896,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.profile_buttons.append(button)
             self.profile_box.append(button)
         profile_body.append(self.profile_box)
+        if self._profile_service is not None:
+            self._build_local_profile_section(profile_body)
         root.insert_child_after(self.profile_card, features)
         root.insert_child_after(support, self.profile_card)
 
@@ -1877,6 +1913,88 @@ class MainWindow(Adw.ApplicationWindow):
         ))
         root.append(about)
         return page
+
+    def _build_local_profile_section(self, body: Gtk.Box) -> None:
+        """Build the local enrollment and name controls on Device."""
+        local = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        local.append(Gtk.Separator())
+        local.append(self._label(
+            "Profile names and game links stay in ATK Control. They are never "
+            "written to the mouse.",
+            "row-sub", wrap=True,
+        ))
+
+        identity = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        identity_label = self._label("", "row-sub", wrap=True)
+        identity.append(identity_label)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        dropdown = Gtk.DropDown.new_from_strings([])
+        dropdown.set_hexpand(True)
+        dropdown.set_visible(False)
+        self._set_a11y_label(dropdown, "Saved local mouse")
+        actions.append(dropdown)
+        use_saved = Gtk.Button(label="Use saved mouse")
+        use_saved.add_css_class("pill")
+        use_saved.set_visible(False)
+        use_saved.connect("clicked", lambda *_: self._use_saved_profile_identity())
+        actions.append(use_saved)
+        start_new = Gtk.Button(label="Start new saved mouse")
+        start_new.add_css_class("pill")
+        start_new.set_tooltip_text(
+            "Create a local identity for this connection. It does not change "
+            "mouse settings."
+        )
+        start_new.connect("clicked", lambda *_: self._start_new_profile_identity())
+        actions.append(start_new)
+        identity.append(actions)
+        identity.set_visible(False)
+        local.append(identity)
+        self.profile_identity_box = identity
+        self.profile_identity_label = identity_label
+        self.profile_identity_actions = actions
+        self.profile_identity_dropdown = dropdown
+        self.profile_identity_use_saved = use_saved
+        self.profile_identity_new = start_new
+
+        for slot in range(1, PROFILE_COUNT + 1):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            row.set_valign(Gtk.Align.CENTER)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            text.set_hexpand(True)
+            text.append(self._label(f"Profile {slot}", "row-title"))
+            active = self._label("", "row-sub")
+            text.append(active)
+            row.append(text)
+            entry = Gtk.Entry(
+                placeholder_text=default_profile_name(slot),
+                width_chars=24,
+            )
+            entry.connect("changed", self._profile_name_changed)
+            entry.connect("activate", lambda *_: self._save_profile_names())
+            self._set_a11y_label(entry, f"Local name for profile {slot}")
+            self.profile_name_entries.append(entry)
+            self.profile_name_active_labels.append(active)
+            row.append(entry)
+            local.append(row)
+
+        save_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        save_row.set_valign(Gtk.Align.CENTER)
+        note = self._label(
+            "Names stay in ATK Control. Clear a name to reset it.",
+            "row-sub", wrap=True,
+        )
+        note.set_hexpand(True)
+        save_row.append(note)
+        save = Gtk.Button(label="Save names")
+        save.add_css_class("suggested-action")
+        save.connect("clicked", lambda *_: self._save_profile_names())
+        save_row.append(save)
+        local.append(save_row)
+
+        self.profile_local_box = local
+        self.profile_names_note = note
+        self.profile_save_names = save
+        body.append(local)
 
     def _build_preferences(self) -> Gtk.Widget:
         page, root = self._page("Preferences", "")
@@ -2271,6 +2389,187 @@ class MainWindow(Adw.ApplicationWindow):
         if not self._loading:
             self.worker.submit("profile", number)
 
+    # ------------------------------------------------------ local identities
+    def _profile_name_changed(self, *_args) -> None:
+        if self._profile_entries_loading:
+            return
+        self._update_profile_name_state()
+
+    def _update_profile_name_state(self) -> None:
+        service = self._profile_service
+        if service is None or self.profile_save_names is None or self.profile_names_note is None:
+            return
+        view = service.view
+        values: tuple[str, ...] | None = None
+        validation_error: str | None = None
+        try:
+            values = normalize_profile_names(
+                [entry.get_text() for entry in self.profile_name_entries]
+            )
+        except ValueError as exc:
+            validation_error = str(exc)
+        can_save = view.can_save
+        for entry in self.profile_name_entries:
+            entry.set_sensitive(can_save)
+        if not can_save:
+            self.profile_save_names.set_sensitive(False)
+            if view.error:
+                note = view.error
+            elif view.active_id is None:
+                note = "Choose the saved mouse for this connection first."
+            else:
+                note = "Local profile names are unavailable."
+        else:
+            changed = values is not None and tuple(values) != tuple(view.names)
+            self.profile_save_names.set_sensitive(bool(values is not None and changed))
+            if validation_error is not None:
+                note = validation_error
+            elif view.error:
+                note = view.error
+            else:
+                note = "Names stay in ATK Control. Clear a name to reset it."
+        self.profile_names_note.set_text(note)
+
+    def _save_profile_names(self) -> None:
+        service = self._profile_service
+        if service is None:
+            return
+        try:
+            values = normalize_profile_names(
+                [entry.get_text() for entry in self.profile_name_entries]
+            )
+        except ValueError as exc:
+            if self.profile_names_note is not None:
+                self.profile_names_note.set_text(str(exc))
+            return
+        if not service.view.can_save:
+            self._update_profile_name_state()
+            return
+        if tuple(values) == tuple(service.view.names):
+            self._update_profile_name_state()
+            return
+        if service.save_names(values):
+            self.toast("Profile names saved.")
+        else:
+            self.toast(service.view.error or "Could not save profile names.")
+        self._refresh_profile_controls()
+
+    def _refresh_profile_identity(self, view) -> None:
+        box = self.profile_identity_box
+        if box is None or self.profile_identity_label is None:
+            return
+        show = bool(view.identity_available and view.active_id is None)
+        box.set_visible(show)
+        if not show:
+            return
+        candidates = view.candidates
+        if view.error:
+            message = view.error
+        elif candidates:
+            if view.strong_identity:
+                message = (
+                    "This connection matches saved local mice ambiguously. Choose "
+                    "the one you are using."
+                )
+            else:
+                message = (
+                    "This connection does not expose a unique mouse ID. Choose the "
+                    "saved mouse you are using."
+                )
+        elif not view.can_create:
+            message = view.error or "Local profile names are unavailable."
+        else:
+            message = (
+                "No saved mouse matches this connection. Start a new local "
+                "identity to use names and game links."
+            )
+        self.profile_identity_label.set_text(message)
+
+        signature = tuple((candidate.id, candidate.label) for candidate in candidates)
+        if signature != self._profile_candidates_key:
+            old_id: str | None = None
+            dropdown = self.profile_identity_dropdown
+            if dropdown is not None and self._profile_candidate_ids:
+                selected = dropdown.get_selected()
+                if 0 <= selected < len(self._profile_candidate_ids):
+                    old_id = self._profile_candidate_ids[selected]
+            self._profile_candidate_ids = [candidate.id for candidate in candidates]
+            self._profile_candidates_key = signature
+            if dropdown is not None:
+                labels = [candidate.label for candidate in candidates]
+                dropdown.set_model(Gtk.StringList.new(labels))
+                if labels:
+                    dropdown.set_selected(
+                        self._profile_candidate_ids.index(old_id)
+                        if old_id in self._profile_candidate_ids
+                        else 0
+                    )
+        dropdown = self.profile_identity_dropdown
+        use_saved = self.profile_identity_use_saved
+        start_new = self.profile_identity_new
+        if dropdown is not None:
+            dropdown.set_visible(bool(candidates))
+        if use_saved is not None:
+            use_saved.set_visible(bool(candidates))
+        if start_new is not None:
+            start_new.set_visible(bool(view.can_create and view.active_id is None))
+        if self.profile_identity_actions is not None:
+            self.profile_identity_actions.set_visible(
+                bool(candidates or (view.can_create and view.active_id is None))
+            )
+
+    def _refresh_profile_controls(self) -> None:
+        service = self._profile_service
+        if service is None or self.profile_local_box is None:
+            return
+        view = service.view
+        key = (view.active_id, tuple(view.names))
+        if key != self._profile_names_key:
+            self._profile_names_key = key
+            self._profile_entries_loading = True
+            try:
+                for slot, entry in enumerate(self.profile_name_entries, 1):
+                    name = view.names[slot - 1] if slot <= len(view.names) else default_profile_name(slot)
+                    entry.set_text("" if name == default_profile_name(slot) else name)
+            finally:
+                self._profile_entries_loading = False
+        active_profile = self._state.profile if self._state is not None else None
+        for slot, label in enumerate(self.profile_name_active_labels, 1):
+            label.set_text("Active" if active_profile == slot else "")
+        self._update_profile_name_state()
+        self._refresh_profile_identity(view)
+
+    def _use_saved_profile_identity(self) -> None:
+        service = self._profile_service
+        dropdown = self.profile_identity_dropdown
+        if service is None or dropdown is None:
+            return
+        selected = dropdown.get_selected()
+        if selected < 0 or selected >= len(self._profile_candidate_ids):
+            return
+        if service.confirm(self._profile_candidate_ids[selected]):
+            self.toast("Using the selected saved mouse.")
+        self._refresh_profile_controls()
+
+    def _start_new_profile_identity(self) -> None:
+        service = self._profile_service
+        if service is None:
+            return
+        created = service.create_new()
+        if created is None:
+            self.toast(service.view.error or "Could not save this mouse locally.")
+        else:
+            self.toast("Saved this mouse locally. No mouse settings were changed.")
+        self._refresh_profile_controls()
+
+    def on_profiles_changed(self) -> None:
+        """Refresh only local-profile surfaces after a local metadata change."""
+        if self._state is not None:
+            self._update_overview(self._state, self._caps())
+            self._update_device(self._state)
+        else:
+            self._refresh_profile_controls()
+
     def _autostart_toggled(self, switch: Gtk.Switch, _param) -> None:
         if self._reverting_switch is switch:
             self._reverting_switch = None
@@ -2486,6 +2785,10 @@ class MainWindow(Adw.ApplicationWindow):
         self._state_generation = None
         self._last_state_signature = None
         self._last_device_signature = None
+        self._profile_names_key = None
+        self._profile_candidates_key = None
+        self._profile_candidate_ids = []
+        self._refresh_profile_controls()
         self.stack.set_sensitive(True)
         current = self.stack.get_visible_child_name()
         if current != "preferences":
@@ -2656,8 +2959,17 @@ class MainWindow(Adw.ApplicationWindow):
         self.sidebar_battery.set_text(
             f"{state.battery}%" if state.battery is not None else "—"
         )
-        profile = f"Profile {state.profile}" if state.profile else self._support_label(state)
+        names = self._profile_service.names if self._profile_service is not None else None
+        if state.profile:
+            profile = (
+                profile_choice_label(names, state.profile)
+                if names
+                else f"Profile {state.profile}"
+            )
+        else:
+            profile = self._support_label(state)
         self.sidebar_link.set_text(f"{link}\n{profile}")
+        self.sidebar_link.set_tooltip_text(f"{link}\n{profile}")
         locked = bool(state.read_only or state.telemetry_only)
         if state.telemetry_only:
             for key in ("dpi", "polling", "profile"):
@@ -2669,9 +2981,22 @@ class MainWindow(Adw.ApplicationWindow):
             self.metric_values["dpi"].set_wrap(True)
             self.metric_values["dpi"].set_text(resolution)
             self.metric_values["polling"].set_text(f"{state.polling_rate:,} Hz")
-            self.metric_values["profile"].set_text(
-                f"{state.profile}/4" if state.profile else "—"
-            )
+            if state.profile:
+                self.metric_values["profile"].set_text(
+                    profile_name(names, state.profile)
+                    if names
+                    else f"{state.profile}/4"
+                )
+                if names:
+                    self.metric_buttons["profile"].set_tooltip_text(
+                        profile_choice_label(names, state.profile)
+                    )
+                else:
+                    self.metric_buttons["profile"].set_tooltip_text(
+                        f"Profile {state.profile} of 4"
+                    )
+            else:
+                self.metric_values["profile"].set_text("—")
         available = {"dpi": state.dpi_writable, "polling": True, "profile": state.profile is not None}
         for key in available:
             self._update_metric_a11y(key)
@@ -2982,9 +3307,16 @@ class MainWindow(Adw.ApplicationWindow):
         self.dongle_firmware_value.set_visible(bool(dongle))
         self._update_device_choices(state)
         self.profile_card.set_visible(state.profile is not None and not state.telemetry_only)
+        names = self._profile_service.names if self._profile_service is not None else None
         for number, button in enumerate(self.profile_buttons, start=1):
             self._set_active(button, state.profile == number)
             button.set_sensitive(not state.read_only and not state.telemetry_only)
+            choice = (
+                profile_choice_label(names, number) if names else f"Profile {number}"
+            )
+            button.set_tooltip_text(f"Switch to {choice}")
+            self._set_a11y_label(button, f"Switch to {choice}")
+        self._refresh_profile_controls()
 
     def _update_device_choices(self, state: MouseState | None = None) -> None:
         if not hasattr(self.worker, "available_devices"):

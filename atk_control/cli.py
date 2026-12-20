@@ -13,6 +13,11 @@ from datetime import datetime
 
 from . import capabilities, config, devices, diagnostics
 from .controller import BUTTON_ACTION_ORDER, Controller, V2Controller, controller_for
+from .game_profiles import (
+    GameProfileStore,
+    names_for_device,
+    profile_choice_label,
+)
 from .logging_setup import configure as configure_logging
 from .protocol import (
     DeviceNotFound,
@@ -24,6 +29,16 @@ from .protocol import (
 from .state import MouseState, read_only_reason
 
 logger = logging.getLogger(__name__)
+
+
+def _local_profile_names(controller, state) -> tuple[str, ...] | None:
+    """Resolve automatically matched local names without writing any data."""
+    try:
+        store = GameProfileStore.load()
+        return names_for_device(store, state, getattr(controller, "info", None))
+    except Exception:
+        logger.debug("local profile names unavailable", exc_info=True)
+        return None
 
 
 def _state_dict(state: MouseState) -> dict:
@@ -199,6 +214,14 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
     print(f"Link       : {state.link_label}")
     print(f"Battery    : {state.battery if state.battery is not None else '?'}%"
           + (" charging" if state.charging else ""))
+    if state.profile is not None:
+        names = _local_profile_names(controller, state)
+        label = (
+            profile_choice_label(names, state.profile)
+            if names
+            else f"Profile {state.profile}"
+        )
+        print(f"Profile    : {label}")
     if state.voltage_mv:
         print(f"Voltage    : {state.voltage_mv} mV")
     firmware = state.firmware or (
@@ -582,7 +605,10 @@ def main(argv: list[str] | None = None) -> int:
             degrees, enabled = controller.set_angle(args.degrees, not args.off)
             return _set_and_print("Sensor rotation", f"{degrees} deg, {_onoff(enabled)}")
         if args.command == "profile":
-            return _set_and_print("Profile", controller.set_profile(args.number))
+            number = controller.set_profile(args.number)
+            names = _local_profile_names(controller, controller.state)
+            label = profile_choice_label(names, number) if names else str(number)
+            return _set_and_print("Profile", label)
         if args.command == "light":
             mode = {"off": 0, "steady": 1, "breathing": 2}[args.mode]
             brightness = {"low": 0, "medium": 1, "high": 2}[args.brightness]

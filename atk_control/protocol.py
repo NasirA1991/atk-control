@@ -452,6 +452,10 @@ class DeviceInfo:
     unsupported_reason: str = ""
     usage_pages: tuple[int, ...] = ()
     report_ids: tuple[int, ...] = ()
+    # HID_UNIQ is used only as a local enrollment hint.  It is deliberately
+    # absent from diagnostics, CLI JSON and mouse state snapshots.  Receivers
+    # commonly report an empty value.
+    unique_id: str = ""
 
     @property
     def hidraw_name(self) -> str:
@@ -639,6 +643,7 @@ def discover_all(
                 unsupported_reason="" if supported else _unsupported_descriptor_reason(descriptor),
                 usage_pages=_descriptor_usage_pages(descriptor),
                 report_ids=_descriptor_report_ids(descriptor),
+                unique_id=uevent.get("HID_UNIQ", "").strip(),
             )
         )
     # A receiver and the directly cabled mouse can both be present; the worker

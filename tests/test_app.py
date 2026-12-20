@@ -15,6 +15,12 @@ except (ImportError, ValueError) as exc:  # GTK/Adwaita not installed
     _IMPORT_ERROR = exc
 
 from atk_control import config
+from atk_control.game_profiles import (
+    GameProfileService,
+    GameProfileStore,
+    default_profile_names,
+)
+from atk_control.protocol import DeviceInfo
 from atk_control.state import MouseState
 
 
@@ -49,6 +55,52 @@ class _FailingTray(_FakeTray):
     def start(self) -> bool:
         self.starts += 1
         return False
+
+
+class _ProfileTray(_FakeTray):
+    def __init__(self) -> None:
+        super().__init__()
+        self.names: tuple[str, ...] = default_profile_names()
+        self.name_updates: list[tuple[str, ...]] = []
+
+    def set_profile_names(self, names) -> None:
+        self.names = tuple(names)
+        self.name_updates.append(self.names)
+
+
+class _ProfileWorker:
+    permission_denied = False
+    capabilities = None
+    connected = True
+    generation = 1
+
+    def __init__(self) -> None:
+        self.state = MouseState(
+            vendor_id=0x373B,
+            product_id=0x1040,
+            cid=2,
+            mid=54,
+            model_name="MAD R +",
+            via_receiver=True,
+            receiver_pid=0x1040,
+            rf_id="A4 19 7C",
+            battery=76,
+        )
+        self.info = DeviceInfo(
+            path="/dev/hidraw-test",
+            vendor_id=0x373B,
+            product_id=0x1040,
+            product_name="MAD 8K Dongle",
+            unique_id="",
+        )
+        self.submits: list[tuple] = []
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return self.info
+
+    def submit(self, *args, **kwargs) -> None:
+        self.submits.append((args, kwargs))
 
 
 @unittest.skipIf(AtkApplication is None, "GTK/Adwaita unavailable")
@@ -219,6 +271,54 @@ class TrayLifecycleTests(unittest.TestCase):
         app._apply_link(True, None)
         self.assertEqual(tray.starts, 1)
         self.assertEqual(tray.stops, 0)
+
+
+@unittest.skipIf(AtkApplication is None, "GTK/Adwaita unavailable")
+class LocalProfileAppTests(unittest.TestCase):
+    def test_state_auto_selects_a_strong_mouse_and_rename_updates_tray(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": folder}
+        ), patch("atk_control.app.config.load", return_value={}):
+            worker = _ProfileWorker()
+            store = GameProfileStore.load()
+            service = GameProfileService(store)
+            app = AtkApplication.__new__(AtkApplication)
+            app.worker = worker
+            app.tray = _ProfileTray()
+            app.window = Mock()
+            app._permission_prompted = False
+            app._tray_fallback_shown = False
+            app._latest_state = None
+            app._latest_link = (False, None)
+            app._low_battery_notified = set()
+            app._preferences_cache = None
+            app.send_notification = Mock()
+            app.profile_store = store
+            app.profile_service = service
+            service.on_change = app._profile_service_changed
+
+            self.assertFalse(app._apply_state(worker.state, set(), generation=1))
+            self.assertIsNotNone(service.active_id)
+            self.assertTrue(app.window.on_state.called)
+            self.assertTrue(app.window.on_profiles_changed.called)
+            self.assertEqual(worker.submits, [])
+            self.assertEqual(app._latest_link, (True, None))
+
+            self.assertTrue(
+                service.save_names(
+                    ["Everyday", "Competitive", "Adventure", "Creative"]
+                )
+            )
+            self.assertEqual(
+                app.tray.names,
+                ("Everyday", "Competitive", "Adventure", "Creative"),
+            )
+            self.assertEqual(worker.submits, [])
+
+            self.assertFalse(app._apply_link(False, "test disconnect", generation=1))
+            self.assertIsNone(service.active_id)
+            self.assertEqual(app.tray.names, default_profile_names())
+            self.assertEqual(worker.submits, [])
 
 
 if __name__ == "__main__":
