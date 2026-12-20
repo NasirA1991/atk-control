@@ -27,6 +27,8 @@ gate is listed first.
 
 ## ATK HUB research and inventory
 
+- [Ultra Long Range Mode](ultra-range.md) and [model matrix](ultra-range.csv) — vendor evidence and read-only implementation plan.
+
 - [ATK HUB Web protocol notes](hub.md) — feature gates, protocol findings and
   offline research tools.
 - [HUB follow-up review](hub-followup-review.md) — readback verification,
