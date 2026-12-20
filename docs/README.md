@@ -27,6 +27,7 @@ supported hardware and quick installation. These guides go into detail.
 | [Identity inventory](audit/catalog.md) | Look up HUB models by protocol, CID/MID or USB ID |
 | [Technical review](audit/technical-review.md) | Reproductions, hardware checks and recommendations |
 | [HUB follow-up review](audit/hub-followup-review.md) | Readback verification, capability conflicts and release readiness |
+| [0.10.0 technical review](audit/technical-review-0.10.md) | Capability audit, HUB 3.2.37 evidence, defects and roadmap |
 | [Protocol notes](PROTOCOL.md) | v1 and v2 hardware protocol, registers and evidence |
 | [Security policy](../SECURITY.md) | Permission scope, local-only design and reporting vulnerabilities |
 | [Changelog](../CHANGELOG.md) | Release history and notable fixes |

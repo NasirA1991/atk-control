@@ -26,6 +26,14 @@ class HubCatalogTests(unittest.TestCase):
         self.assertIs(flags["DpiRgb"], False)
         self.assertIs(flags["BottomButton"], True)
 
+    def test_xy_dpi_sensor_list_is_extracted_from_compx_controller(self) -> None:
+        text = (
+            "getMouseFeatureSupport(){return [u.XyDpi]:[n.PAW3395,"
+            "n.PAW3955MASTER].includes(this.sensor)}"
+        )
+        self.assertEqual(hub_catalog.xy_dpi_sensors(text),
+                         {"PAW3395", "PAW3955MASTER"})
+
 
 if __name__ == "__main__":
     unittest.main()

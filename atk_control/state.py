@@ -139,10 +139,15 @@ def read_only_reason(state: MouseState) -> str | None:
         return "HUB identity recognised. Only read-only observations are available."
     if state.telemetry_only:
         return "Battery-only support; settings are not available yet."
-    if state.support == "recognised" or state.experimental:
+    if state.support in ("recognised", "experimental") or state.experimental:
         return (
             "This model is recognized, but its settings are not verified yet; "
             "settings are read-only."
+        )
+    if state.support == "verified":
+        return (
+            "This verified model is read-only on the current connection; "
+            "check the interface or reconnect."
         )
     return (
         "This model is not in the supported model database yet; settings are "

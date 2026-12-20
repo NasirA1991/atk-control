@@ -6,7 +6,7 @@ import re
 from dataclasses import replace
 
 from . import devices, protocol
-from .hub_data import HUB, V1_ANGLE_MINIMUM
+from .hub_data import HUB, V1_ANGLE_MINIMUM, V1_XY_DPI_SENSORS
 from .state import MouseState
 
 WRITE_FEATURE = {
@@ -26,6 +26,7 @@ WRITE_FEATURE = {
 # coverage. HUB's DpiRgb exclusion does not describe individual stage colors.
 LED_EXCEPTIONS = {("v1", 1, 3), ("v1", 1, 62), ("v2", 2, 1)}
 WHEEL_MINIMUM = {(2, 134): (1, 0), (2, 135): (1, 0)}
+V1_SENSOR_ALIASES = {"PAW3955": "PAW3955MASTER"}
 
 
 def identify(state: MouseState, model: devices.Model | None) -> None:
@@ -80,6 +81,18 @@ def system_extras(state: MouseState, data: bytes) -> None:
             state.fast_trigger = bool(mode & 1), bool(mode & 2)
 
 
+def xy_dpi_allowed(state: MouseState) -> bool:
+    """Apply HUB's model rule, including its Compx sensor-derived XyDpi step."""
+    if state.vendor_flags.get("XyDpi") is False:
+        return False
+    if state.protocol == "v1":
+        entry = (HUB.get(("v1", state.cid, state.mid))
+                 if state.cid is not None and state.mid is not None else None)
+        sensor = entry[1] if entry else state.sensor
+        return V1_SENSOR_ALIASES.get(sensor, sensor) in V1_XY_DPI_SENSORS
+    return state.vendor_flags.get("XyDpi", True)
+
+
 def resolve(state: MouseState, model: devices.Model | None,
             receiver: devices.Receiver | None) -> devices.Capabilities:
     """Project the same feature decisions into legacy flags and range lists."""
@@ -127,7 +140,7 @@ def resolve(state: MouseState, model: devices.Model | None,
     dpi = state.stages_observed and bool(state.stages)
     codec = bool(model and model.dpi_writable)
     state.dpi_writable = decide("dpi", dpi, codec, "unverified sensor codec")
-    decide("xy_dpi", dpi, codec and state.vendor_flags.get("XyDpi", True))
+    decide("xy_dpi", dpi, codec and xy_dpi_allowed(state))
     caps.bottom_button &= state.vendor_flags.get("BottomButton", True)
     state.supports_stage_count = decide("stage_count", dpi, codec and not v2)
     caps.stage_colors &= dpi and len(state.stage_colors) == len(state.stages)

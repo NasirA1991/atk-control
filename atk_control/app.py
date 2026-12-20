@@ -450,7 +450,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tray", action="store_true", help="start hidden in the tray")
     parser.add_argument("--no-tray", action="store_true", help="disable the tray icon")
-    parser.add_argument("--demo", action="store_true", help="use a simulated MAD R")
+    parser.add_argument("--demo", action="store_true", help="use a simulated MAD R+")
     parser.add_argument(
         "--page",
         choices=["overview", "buttons", "performance", "dpi", "lighting", "device", "preferences"],

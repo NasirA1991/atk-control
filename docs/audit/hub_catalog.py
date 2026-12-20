@@ -1,6 +1,6 @@
 """Compare pinned public HUB filter declarations with local models, offline.
 
-Run with PYTHONPATH=. and the directory containing the two published files.
+Run with PYTHONPATH=. and the directory containing the pinned HUB modules.
 Never execute vendor code or use this inventory to authorize hardware writes.
 """
 import hashlib
@@ -15,6 +15,11 @@ FILTERS = (
      devices.MODEL_BY_CIDMID),
     ("Bitmouse", "filter-Bb91Xg54.js", "22ea7d988484a1fd40b155e1b33073aa032af0c1953259a87f1d38b0cd866493",
      devices.V2_MODEL_BY_CIDMID),
+)
+
+SHARED_UTILS = (
+    "utils-Ci1u0yIL.js",
+    "1977fa27b9042f8e8904fde865afed6ddb136939ef75613b8ffddbd59ed352eb",
 )
 
 
@@ -43,6 +48,18 @@ def entries(text):
         yield identity, f"{vid:04x}:{pid:04x}", name, sensor, flags
 
 
+def xy_dpi_sensors(text):
+    """Return the Compx sensor names that HUB enables for split X/Y DPI."""
+    match = re.search(r"\[u\.XyDpi\]:\[([^\]]+)\]\.includes\(this\.sensor\)", text)
+    if match is None:
+        raise ValueError("Compx X/Y DPI sensor list not found")
+    return {
+        name.rsplit(".", 1)[-1].strip()
+        for name in match.group(1).split(",")
+        if name.strip()
+    }
+
+
 def inventory(folder):
     for family, filename, digest, local in FILTERS:
         data = (folder / filename).read_bytes()
@@ -64,9 +81,17 @@ def generate(folder):
             if name != "Mouse":
                 print(f"    {(protocol, cid, mid)!r}: {(name, sensor, flags)!r},")
     print("}")
+    compx = (folder / FILTERS[0][1]).read_bytes().decode()
+    print("\nV1_XY_DPI_SENSORS = frozenset({")
+    for sensor in sorted(xy_dpi_sensors(compx)):
+        print(f"    {sensor!r},")
+    print("})")
     shared = (folder / "useDevice-Bb8fueP-.js").read_bytes()
     if hashlib.sha256(shared).hexdigest() != "0f1b3339f87d1de53902a33f3db23f52337e327e8e9475f1dc3b9fa4c1ffe929":
         raise ValueError("Unreviewed shared UI")
+    shared_utils = (folder / SHARED_UTILS[0]).read_bytes()
+    if hashlib.sha256(shared_utils).hexdigest() != SHARED_UTILS[1]:
+        raise ValueError("Unreviewed shared utility module")
     table = shared.decode().split("tV={3:{", 1)[1].split("}}", 1)[0] + "}"
     print("\nV1_ANGLE_MINIMUM = {")
     for cid, mid, major, minor in re.findall(
@@ -81,7 +106,9 @@ def render(folder):
     print("See [methods and feature gates](hub.md) before using this table. "
           "Each row is a static filter. A dash means no explicit flag was extracted. "
           "Unlisted means no curated profile. Named rows can still match the [read-only catalog](../CAPABILITIES.md). "
-          "Recognised entries are read-only. USB IDs describe HUB filters, "
+          "Recognised entries are read-only. Compx HUB filters use FF04, while "
+          "ATK Control's V1 transport is the FF02 report-8 collection; a name "
+          "is a label, not proof that the interface is present. USB IDs describe HUB filters, "
           "which can differ from a paired receiver.\n")
     for family, local, rows in inventory(folder):
         keys = {r[0] for r in rows}

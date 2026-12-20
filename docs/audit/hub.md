@@ -3,6 +3,7 @@
 Reviewed 2026-12-20 against ATK Control 0.9.22 and [ATK HUB Web](https://hub.atk.pro/) 3.2.37. [Look up a model, USB ID or feature flag](catalog.md). For confirmed hardware results use the [hardware guide](../HARDWARE.md).
 
 > This audit describes the reviewed 0.9.22 baseline. See the [0.10.0 implementation and independent hardware checks](../CAPABILITIES.md) for expanded recognition, firmware gates and optional Bitmouse discovery.
+> The [0.10.0 technical review](technical-review-0.10.md) records the latest HUB 3.2.37 recheck, the split-axis correction and the remaining release risks.
 
 ## Coverage
 
@@ -26,13 +27,13 @@ Source — [Compx controller and model filters](https://bpcdn.atkgear.com/hub-v3
 
 | Field | Driver evidence | ATK Control decision |
 |---|---|---|
-| Wheel anti-mistouch (`bhop`) | Byte 6 in 10 ms units, check byte 7. Zero means off. HUB uses CID 1 except MID 26, with separate firmware exceptions for 2,134 and 2,135 from 1.00. | Experimental readback only for A9 Ultimate 1,3, A9 Ultra Max 2.0 Tri-Mode 1,37 and F1 V3 Ultimate+ 1,62. Require a valid pair. |
-| DPI toggle and fast trigger | Byte 8 bit 7 is DPI toggle. Bits 0 and 1 describe left and right fast trigger. Byte 9 checks the entire value. | Read only the toggle for 1,62. HUB explicitly enables fast trigger on 1,63, a different F1 V3 Ultimate+ variant. Never replace the whole field to change one option. |
+| Wheel anti-mistouch (`bhop`) | Byte 6 in 10 ms units, check byte 7. Zero means off. HUB uses CID 1 except MID 26, with separate firmware exceptions for 2,134 and 2,135 from 1.00. | 0.10 reads this field for every V1 identity that passes the HUB gate. It remains read-only; nonzero values still need owner confirmation. Require a valid pair. |
+| DPI toggle and fast trigger | Byte 8 bit 7 is DPI toggle. Bits 0 and 1 describe left and right fast trigger. Byte 9 checks the entire value. | 0.10 reads both fields when the HUB model flags enable them. Read-only discovery, no setters. Never replace the whole field to change one option. |
 | Sensor rotation | HUB checks the field and model policy. For CID 2 it also consults the firmware map. The bundled fallback for MAD R + 2,54 is 3.00. | Require model permission and a valid angle row. Check older firmware reports before setting minimum versions. Previewing a horizontal stroke before enabling a saved angle would help users calibrate. |
 | Dynamic sensitivity | Shared UI admits PAW3955 MASTER and PAW3950 Ultra with configuration data. The Compx setter checks MASTER specifically. Settings and points begin at 0x1b30 and 0x1b34. | Start with 1,62. Exclude A9 MAG 2,134 and X1 MAG 2,135 despite MASTER sensors. Both explicitly disable this feature. |
 | Virtual sensor position | The two layouts start at 0x1b48 and 0x1b50. The controller accepts MASTER or the second layout flag. | Establish axis order, sign, limits and enabled state from paired captures. Do not assume every Ultra has this capability. |
-| Lighting and buttons | 1,3, 1,37, 1,62, 2,83 and 2,115 disable DPI RGB. 1,62 also disables the bottom button. The MAD 8K receiver 373b:1040 has noDongleRGB. | Reconcile vendor exclusions with owner evidence before changing existing controls. Keep receiver lighting independent of stage colours. |
-| X/Y DPI | The shared Compx sensor list includes PAW3395, 3395 Ultra, 3950, 3950DM, 3950 Ultra and 3955 MASTER. | Verify separate X/Y operation on SE variants. Successful equal-axis readback proves only that case. |
+| Lighting and buttons | 1,3, 1,37, 1,62, 2,83 and 2,115 disable DPI RGB. 1,62 also disables the bottom button. The MAD 8K receiver 373b:1040 has noDongleRGB. | 0.10 honors the HUB exclusions except for reviewed LED paths (1,3; 1,62; 2,1). It also honors the 1,62 bottom-button exclusion. Direct owner reports still document lighting, stage colours and six button records for 1,62, so these flags need owner reconciliation rather than silent trust. Keep receiver lighting independent of stage colours. |
+| X/Y DPI | The shared Compx sensor list includes PAW3395, 3395 Ultra, 3950, 3950DM, 3950 Ultra and 3955 MASTER. HUB's merge honors an explicit `XyDpi: false` before this derived value. | The 0.10 resolver applies this rule to V1 profiles and labels. It now keeps SE, 3311 and 3315 variants on one axis. Separate X/Y operation still has no owner confirmation on those sensors; equal-axis readback proves only that case. |
 
 The two new readings require no additional query. Unsupported identities, short fields and failed checks yield unknown. A valid zero remains distinguishable from unknown. No new setters are included. The system blocks in [A9 Ultimate #11](https://github.com/NasirA1991/atk-control/issues/11) and [F1 V3 Ultimate+ #19](https://github.com/NasirA1991/atk-control/issues/19) decode as wheel guard off. The F1 also decodes as DPI toggle off. [R1 SE+ #29](https://github.com/NasirA1991/atk-control/issues/29) has the same last four bytes but neither field is enabled for that identity. The regression suite replays just these system blocks. Nonzero cases remain synthetic. A capture alone cannot confirm the physical effect.
 

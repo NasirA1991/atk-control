@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import devices, diagnostics
+from . import capabilities, devices, diagnostics
 from .controller import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_ACTIONS,
@@ -969,7 +969,7 @@ OPERATIONS: dict[str, Callable[..., Any]] = {
 
 
 class DemoWorker:
-    """Interactive fake MAD R used by --demo, docs and screenshot jobs."""
+    """Interactive fake MAD R+ used by --demo, docs and screenshot jobs."""
 
     def __init__(self, on_state: StateCallback, on_link: LinkCallback,
                  on_toast: ToastCallback | None = None,
@@ -982,16 +982,16 @@ class DemoWorker:
 
     @staticmethod
     def _demo_state() -> MouseState:
-        return MouseState(
+        state = MouseState(
             vendor_id=0x373B,
             product_id=0x1040,
             usb_name="Compx MAD 8K DONGLE",
             cid=2,
-            mid=49,
-            model_name="MAD R",
+            mid=54,
+            model_name="MAD R +",
             brand="ATK",
             sensor="PAW3395",
-            firmware="1.24",
+            firmware="3.00",
             usb_bcd="1.12",
             via_receiver=True,
             receiver_name="MAD 8K Dongle",
@@ -1007,6 +1007,8 @@ class DemoWorker:
             stages=[(400, 400), (800, 800), (1600, 1600), (3200, 3200)],
             active_stage=2,
             stage_count=4,
+            polling_observed=True,
+            stages_observed=True,
             stage_colors=["#4cd7d0", "#8ee36b", "#ff8a4c", "#ffd166"],
             polling_rate=8000,
             lod_code=1,
@@ -1038,6 +1040,11 @@ class DemoWorker:
             supports_lighting=True,
             supports_stage_colors=True,
         )
+        model = devices.MODEL_BY_CIDMID.get((2, 54))
+        receiver = devices.receiver_for(0x1040)
+        capabilities.identify(state, model)
+        capabilities.resolve(state, model, receiver)
+        return state
 
     @property
     def connected(self) -> bool:
@@ -1053,14 +1060,11 @@ class DemoWorker:
 
     @property
     def capabilities(self):
-        return devices.capabilities_for(
-            model=devices.MODEL_BY_CIDMID.get((2, 49)),
-            receiver=devices.receiver_for(0x1040),
-            sensor_name=self._state.sensor,
-            active_polling=self._state.polling_rate,
-            debounce=self._state.debounce_ms,
-            sleep=self._state.sleep_seconds,
-            usb_name=self._state.usb_name,
+        state = copy.deepcopy(self._state)
+        return capabilities.resolve(
+            state,
+            devices.MODEL_BY_CIDMID.get((2, 54)),
+            devices.receiver_for(0x1040),
         )
 
     def start(self) -> None:

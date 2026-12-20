@@ -1,6 +1,6 @@
 # ATK HUB 3.2.37 mouse inventory
 
-See [methods and feature gates](hub.md) before using this table. Each row is a static filter. A dash means no explicit flag was extracted. Unlisted means no curated profile. Named rows can still match the [read-only catalog](../CAPABILITIES.md). Recognised entries are read-only. USB IDs describe HUB filters, which can differ from a paired receiver.
+See [methods and feature gates](hub.md) before using this table. Each row is a static filter. A dash means no explicit flag was extracted. Unlisted means no curated profile. Named rows can still match the [read-only catalog](../CAPABILITIES.md). Recognised entries are read-only. Compx HUB filters use FF04, while ATK Control's V1 transport is the FF02 report-8 collection; a name is a label, not proof that the interface is present. USB IDs describe HUB filters, which can differ from a paired receiver.
 
 ## Compx
 

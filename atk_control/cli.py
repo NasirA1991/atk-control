@@ -36,13 +36,9 @@ def _state_dict(state: MouseState) -> dict:
 class _PersistingController:
     """Delegate to Controller and flush onboard storage after each write."""
 
-    WRITE_METHODS = {
-        "set_polling", "set_stage_dpi", "set_active_stage", "set_stage_color",
-        "set_lift_off_code", "set_debounce", "set_motion_sync", "set_sleep",
-        "set_ripple", "set_straight_line", "set_angle", "set_performance_mode",
-        "set_sensor_mode", "set_button_action", "reset_buttons", "add_stage",
-        "remove_last_stage", "set_led_mode",
-    }
+    # Keep this facade in step with the controller's write map.  Selecting a
+    # profile is a bank switch, not a setting, so it does not need a commit.
+    WRITE_METHODS = set(capabilities.WRITE_FEATURE) - {"commit_settings", "set_profile"}
 
     def __init__(self, inner: Controller | V2Controller) -> None:
         self._inner = inner
@@ -524,9 +520,10 @@ def main(argv: list[str] | None = None) -> int:
             return _status(controller, bool(getattr(args, "json", False)))
         if args.command == "caps":
             if args.probe:
-                if not isinstance(controller, V2Controller):
+                target: object = getattr(controller, "_inner", controller)
+                if not isinstance(target, V2Controller):
                     raise ProtocolError("Feature probe requires Bitmouse V2")
-                controller.probe_features()
+                target.probe_features()
             state = controller.state
             if state.telemetry_only:
                 print(f"{state.model_name} · {state.sensor} (read-only)")

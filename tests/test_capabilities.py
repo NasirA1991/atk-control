@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from test_controller import FakeTransport, _FakeV2Transport
 
 from atk_control import capabilities, cli, controller, devices, diagnostics, protocol
-from atk_control.hub_data import HUB, V1_ANGLE_MINIMUM
+from atk_control.hub_data import HUB, V1_ANGLE_MINIMUM, V1_XY_DPI_SENSORS
 from atk_control.protocol import DeviceInfo, ProtocolError, pack_pair
 from atk_control.state import MouseState
 
@@ -190,6 +190,23 @@ class CompxTests(unittest.TestCase):
             ctl.set_button_action(5, "back")
         self.assertFalse(ctl.transport.writes)
 
+    def test_compx_sensor_list_controls_split_axis_dpi(self):
+        self.assertEqual(
+            V1_XY_DPI_SENSORS,
+            frozenset({"PAW3395", "PAW3395Ultra", "PAW3950", "PAW3950DM",
+                       "PAW3950Ultra", "PAW3955MASTER"}),
+        )
+        for identity, allowed in (((2, 54), True), ((1, 62), True),
+                                  ((2, 31), False), ((2, 32), False), ((2, 67), False)):
+            with self.subTest(identity=identity):
+                ctl = session("v1", identity)
+                state = ctl.read_full()
+                self.assertEqual(state.can_write("xy_dpi"), allowed)
+                if not allowed:
+                    with self.assertRaisesRegex(ProtocolError, "Separate X/Y DPI"):
+                        ctl.set_stage_dpi(0, 800, 1600)
+                    self.assertFalse(ctl.transport.writes)
+
 
 class BitmouseTests(unittest.TestCase):
     def test_full_width_mid_and_operation(self):
@@ -327,7 +344,8 @@ class SurfaceTests(unittest.TestCase):
         ctl.read_full()
         ctl.transport.read_features = Mock(return_value=protocol.feature_bits(3))
         out = io.StringIO()
-        with patch.object(cli, "_open", return_value=ctl), contextlib.redirect_stdout(out):
+        wrapped = cli._PersistingController(ctl)
+        with patch.object(cli, "_open", return_value=wrapped), contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["caps", "--probe"]), 0)
         self.assertIn("Reverse scrolling: advertised", out.getvalue())
         self.assertIn("DPI toggle : off", out.getvalue())

@@ -234,6 +234,15 @@ HUB: dict[tuple[str, int, int], tuple[str, str, dict[str, bool]]] = {
     ('v2', 8, 1): ('ATK ZERO +', 'PAW3955MASTER', {'BottomButton': False, 'DpiRgb': False}),
 }
 
+V1_XY_DPI_SENSORS = frozenset({
+    'PAW3395',
+    'PAW3395Ultra',
+    'PAW3950',
+    'PAW3950DM',
+    'PAW3950Ultra',
+    'PAW3955MASTER',
+})
+
 V1_ANGLE_MINIMUM = {
     (2, 36): (3, 0),
     (2, 37): (3, 0),

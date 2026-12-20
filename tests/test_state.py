@@ -29,6 +29,13 @@ class ReadOnlyReasonTests(unittest.TestCase):
                 self.assertIn("recognized", reason or "")
                 self.assertIn("not verified yet", reason or "")
 
+    def test_supported_but_locked_states_do_not_blame_the_database(self) -> None:
+        experimental = read_only_reason(MouseState(read_only=True, support="experimental"))
+        self.assertIn("recognized, but its settings are not verified", experimental or "")
+        verified = read_only_reason(MouseState(read_only=True, support="verified"))
+        self.assertIn("verified model is read-only", verified or "")
+        self.assertNotIn("supported model database", verified or "")
+
     def test_unknown_read_only_states_name_the_missing_database_entry(self) -> None:
         reason = read_only_reason(MouseState(read_only=True, support="unknown"))
         self.assertIn("not in the supported model database", reason or "")

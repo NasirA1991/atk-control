@@ -12,7 +12,7 @@ If the numbers also match multiple entries, save a support report and check **Co
 
 **Verified** means an owner tested the variant. **Experimental** allows changes with limited testing. **Read-only** blocks changes.
 
-The list covers 231 named identities. **Read-only (HUB identity)** means the app can match a reported identity and display catalog information on a supported connection. These 175 variants have no approved settings profile. The remaining 23 generic “Mouse” entries in the [vendor inventory](audit/catalog.md) have no reliable model name. [How feature access works](CAPABILITIES.md)
+The list covers 231 named identities. **Read-only (HUB identity)** means the app can match a reported identity and display catalog information on a supported connection. These 175 variants have no approved settings profile. The remaining 23 generic “Mouse” entries in the [vendor inventory](audit/catalog.md) have no reliable model name. Compx HUB names come from FF04 filters, while this app's V1 connection is the FF02 report-8 collection; a name is not proof that the FF02 interface is present. [How feature access works](CAPABILITIES.md)
 
 ## Verified
 
@@ -52,7 +52,7 @@ Missing a model or found a broken setting? Send a [device support report](DEVICE
 
 ## Features
 
-- **DPI and polling.** X/Y DPI stages, the active stage, and a report rate within the receiver and sensor limits.
+- **DPI and polling.** X/Y DPI stages where the HUB sensor rule permits independent axes (SE, 3311 and 3315 sensors stay linked), the active stage, and a report rate within the receiver and sensor limits.
 - **Sensor controls.** Lift-off distance, debounce, sleep timer, Motion Sync, ripple control, straight-line correction and rotation where supported.
 - **Sensor modes.** Basic, Competitive and Competitive MAX where the firmware allows them; Competitive MAX 13K can be read but not selected.
 - **Buttons.** Remap the five main buttons plus the optional bottom button, or restore defaults.

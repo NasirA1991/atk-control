@@ -749,8 +749,16 @@ class DemoWorkerTests(unittest.TestCase):
 
     def test_starts_connected(self) -> None:
         self.assertTrue(self.links[0][0])
-        self.assertEqual(self.states[0].model_name, "MAD R")
+        self.assertEqual(self.states[0].model_name, "MAD R +")
         self.assertEqual(self.states[0].polling_rate, 8000)
+
+    def test_demo_state_uses_the_capability_resolver(self) -> None:
+        state = self.states[0]
+        self.assertEqual(state.support, "verified")
+        self.assertFalse(state.read_only)
+        self.assertTrue(state.feature_access)
+        self.assertTrue(state.can_write("angle"))
+        self.assertEqual(state.feature_access["lighting"], "writable")
 
     def test_set_polling(self) -> None:
         self.worker.submit("polling", 4000)
