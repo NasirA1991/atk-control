@@ -17,7 +17,7 @@ WRITE_FEATURE = {
     "set_sleep": "sleep", "set_straight_line": "straight_line",
     "set_ripple": "ripple", "set_angle": "angle",
     "set_sensor_mode": "sensor_mode", "set_performance_mode": "sensor_mode",
-    "set_button_action": "buttons", "reset_buttons": "buttons",
+    "set_button_action": "buttons", "reset_buttons": "buttons_reset",
     "add_stage": "stage_count", "remove_last_stage": "stage_count",
     "set_led_mode": "lighting", "set_profile": "profile", "commit_settings": "profile",
 }
@@ -93,6 +93,15 @@ def xy_dpi_allowed(state: MouseState) -> bool:
     return state.vendor_flags.get("XyDpi", True)
 
 
+def dpi_restriction(state: MouseState, caps: devices.Capabilities, x: int, y: int) -> str | None:
+    """Check every serialized DPI pair, including copied or unchanged values."""
+    if x != y and not state.can_write("xy_dpi"):
+        return "Separate X/Y DPI is unavailable"
+    if x not in caps.dpi_options or y not in caps.dpi_options:
+        return f"{x}×{y} DPI is not supported by {caps.sensor.name}"
+    return None
+
+
 def resolve(state: MouseState, model: devices.Model | None,
             receiver: devices.Receiver | None) -> devices.Capabilities:
     """Project the same feature decisions into legacy flags and range lists."""
@@ -140,7 +149,7 @@ def resolve(state: MouseState, model: devices.Model | None,
     dpi = state.stages_observed and bool(state.stages)
     codec = bool(model and model.dpi_writable)
     state.dpi_writable = decide("dpi", dpi, codec, "unverified sensor codec")
-    decide("xy_dpi", dpi, codec and xy_dpi_allowed(state))
+    decide("xy_dpi", dpi, codec and xy_dpi_allowed(state), "X and Y must match on this model")
     caps.bottom_button &= state.vendor_flags.get("BottomButton", True)
     state.supports_stage_count = decide("stage_count", dpi, codec and not v2)
     caps.stage_colors &= dpi and len(state.stage_colors) == len(state.stages)
@@ -178,6 +187,10 @@ def resolve(state: MouseState, model: devices.Model | None,
     decide("lighting", caps.dpi_lighting, led_allowed, "HUB excludes DPI lighting")
     caps.button_remap &= any(b.readable for b in state.buttons)
     state.supports_button_remap = decide("buttons", bool(state.buttons), caps.button_remap)
+    restorable = not v2 or all(button.action_id for button in state.buttons)
+    decide("buttons_reset", bool(state.buttons), caps.button_remap and restorable,
+           "cannot restore custom or unreadable assignments" if not restorable
+           else "button remapping unavailable")
     for key, observed in (("wheel_guard", state.wheel_guard_ms), ("dpi_toggle", state.dpi_toggle_enabled),
                           ("fast_trigger", state.fast_trigger)):
         decide(key, observed is not None, False, "discovery only")

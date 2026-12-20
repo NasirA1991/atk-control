@@ -218,9 +218,11 @@ array. Supported actions:
 `dpi_down`, `disabled`.
 
 Macros, keyboard shortcuts and other ATK HUB button classes are not implemented.
-Assigning a different standard action replaces the existing assignment; use
-`buttons-reset` to restore defaults. The GUI disables remapping for a corrupted
-button record until defaults are restored.
+Assigning a standard action replaces the existing assignment. Check
+`atkctl caps` for separate `buttons` and `buttons_reset` permissions.
+On Bitmouse, reset is locked when the app cannot restore a custom or
+unreadable mapping if the operation fails. Use ATK HUB to manage those
+assignments. Other readable slots may still be remapped.
 
 A change that would leave no button on Left click is refused, because it can
 leave you unable to click. Map another button to `left` first, or pass

@@ -1220,7 +1220,9 @@ class MainWindow(Adw.ApplicationWindow):
     def _update_buttons(self, state: MouseState) -> None:
         editable = bool(state.supports_button_remap and not state.read_only)
         self.button_readonly_note.set_visible(not editable)
-        self.reset_buttons_button.set_sensitive(editable)
+        self.reset_buttons_button.set_sensitive(
+            editable and (not state.feature_access or state.can_write("buttons_reset")))
+        self.reset_buttons_button.set_tooltip_text(state.feature_reasons.get("buttons_reset"))
         for index, widgets in enumerate(self.button_rows):
             if index >= len(state.buttons):
                 widgets["row"].set_visible(False)
@@ -1323,6 +1325,8 @@ class MainWindow(Adw.ApplicationWindow):
         angle_box.append(self.angle_value)
         angle_body.append(angle_box)
         root.append(self.angle_card)
+        self.angle_lock = self._label("", "row-sub", wrap=True)
+        root.append(self.angle_lock)
 
         self.lod_card, lod_body = self._card(
             "Lift-off distance",
@@ -1477,6 +1481,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.light_speed_box.append(button)
         body.append(self.light_speed_box)
         root.append(self.lighting_card)
+        self.lighting_lock = self._label("", "row-sub", wrap=True)
+        root.append(self.lighting_lock)
 
         colours, colours_body = self._card(
             "Stage colours",
@@ -2280,6 +2286,10 @@ class MainWindow(Adw.ApplicationWindow):
             self._update_dpi(state, caps)
             self._update_lighting(state)
             self._update_device(state)
+            for key, note in (("angle", self.angle_lock), ("lighting", self.lighting_lock)):
+                reason = state.feature_reasons.get(key)
+                note.set_visible(bool(reason and state.feature_access.get(key) == "read-only"))
+                note.set_text(f"Read-only · {reason}" if reason else "")
             if state.feature_access:
                 self._apply_access(state)
             self._last_device_signature = self._device_signature()
@@ -2510,12 +2520,19 @@ class MainWindow(Adw.ApplicationWindow):
         self.dpi_active_meta.set_text(
             f"Stage {state.active_stage + 1} of {state.stage_count} · {state.dpi:,} × {state.dpi_y:,}"
         )
-        self.dpi_active_note.set_text(
-            f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
-            + ("" if writable else " · read-only")
-        )
+        linked = bool(writable and state.feature_access and not state.can_write("xy_dpi"))
+        note = f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
+        if linked:
+            note += " · X and Y move together"
+        elif not writable:
+            note += " · read-only"
+        self.dpi_active_note.set_text(note)
         can_change_count = bool(state.supports_stage_count)
-        self.add_stage_button.set_sensitive(writable and can_change_count and state.stage_count < 8)
+        restriction = (capabilities.dpi_restriction(state, caps, *state.stages[-1])
+                       if state.stages and state.feature_access and can_change_count else None)
+        self.add_stage_button.set_sensitive(
+            writable and can_change_count and state.stage_count < 8 and not restriction)
+        self.add_stage_button.set_tooltip_text(restriction)
         self.remove_stage_button.set_sensitive(writable and can_change_count and state.stage_count > 1)
         step = 10 if caps.sensor.family == "ultra" and caps.sensor.max_dpi <= 42000 else 50
         for index, row in enumerate(self.dpi_rows):
@@ -2552,7 +2569,12 @@ class MainWindow(Adw.ApplicationWindow):
             else:
                 row["color"].set_visible(False)
             row["status"].set_text("ACTIVE" if active else "")
-            row["activate"].set_sensitive(writable and not active)
+            restriction = (capabilities.dpi_restriction(state, caps, x, y)
+                           if state.protocol == "v2" and state.feature_access else None)
+            row["activate"].set_sensitive(writable and not active and not restriction)
+            row["activate"].set_tooltip_text(restriction)
+            row["color"].set_sensitive(writable and not restriction)
+            row["color"].set_tooltip_text(restriction)
             row["activate"].set_label("Active" if active else "Use")
         self._update_light_dots(state)
 

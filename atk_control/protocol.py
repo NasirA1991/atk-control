@@ -17,6 +17,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import re
 import select
 import time
 from dataclasses import dataclass
@@ -984,7 +985,9 @@ class V2Transport(CompxTransport):
 
     def read_sensor_mode(self) -> int:
         payload = self.read_memory(74, 1)
-        return payload[0] if payload else 0
+        if not payload:
+            raise ProtocolError("Missing sensor mode")
+        return payload[0]
 
     def read_lighting(self) -> bytes:
         payload = self.read_memory(76, 3)
@@ -1037,17 +1040,16 @@ class V2Transport(CompxTransport):
             raise ValueError("unsupported v2 polling rate")
         self._command(V2_CMD_SET_RATE, 3, 1, bytes((code,)))
         config = self.read_config()
-        return V2_CODE_TO_RATE.get(config[2], hertz)
+        if len(config) < 18 or config[2] not in V2_CODE_TO_RATE:
+            raise ProtocolError("Invalid polling rate confirmation")
+        return V2_CODE_TO_RATE[config[2]]
 
     def set_dpi(self, stage: int, x: int, y: int, color: str, active: bool) -> None:
         if not 0 <= stage <= 7:
             raise ValueError("stage out of range")
-        rgb = (255, 255, 255)
-        if color.startswith("#") and len(color) == 7:
-            try:
-                rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))  # type: ignore[assignment]
-            except ValueError:
-                rgb = (255, 255, 255)
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ProtocolError("Colour must be #rrggbb")
+        rgb = bytes.fromhex(color[1:])
         data = bytes((stage,)) + x.to_bytes(2, "little") + y.to_bytes(2, "little")
         data += bytes((rgb[2], rgb[1], rgb[0], 0, 1 if active else 0))
         self._command(V2_CMD_SET_DPI, 12, 10, data)

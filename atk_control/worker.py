@@ -16,6 +16,7 @@ from .controller import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_ACTIONS,
     Controller,
+    StaleSession,
     V2Controller,
     controller_for,
 )
@@ -530,6 +531,11 @@ class DeviceWorker:
         self._emit_state(state, set())
         return True
 
+    def _invalidate_edits(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._pending.clear()
+
     def _apply_operation(self, controller, queued: _PendingOperation) -> str:
         operation = OPERATIONS.get(queued.method)
         if operation is None:
@@ -546,11 +552,22 @@ class DeviceWorker:
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return "fatal"
+        except StaleSession as exc:
+            self._invalidate_edits()
+            self._recover_state(controller)
+            self._toast(f"{exc} Queued changes cancelled.")
+            return "fatal"
         except (ProtocolError, ValueError) as exc:
             # Re-read the confirmed state so a rejected write cannot leave the
             # UI showing an optimistic value that the mouse rejected.
-            self._recover_state(controller)
+            previous = self.state
+            recovered = self._recover_state(controller)
             self._toast(str(exc))
+            if not recovered or (previous.cid, previous.mid, previous.profile) != (
+                self._state.cid, self._state.mid, self._state.profile
+            ):
+                self._invalidate_edits()
+                return "fatal"
             return "failed" if controller is self._controller else "fatal"
         except Exception as exc:  # keep the HID loop alive
             logger.exception("setting operation failed")
@@ -805,6 +822,10 @@ class DeviceWorker:
                 self._last_full = now
             else:
                 state = controller.read_live()
+            if (self._state.profile, self._state.cid, self._state.mid) != (
+                state.profile, state.cid, state.mid
+            ):
+                self._invalidate_edits()
             if controller.info.is_receiver and state.receiver_online is False:
                 self._query_misses += 1
                 self._last_emit = now

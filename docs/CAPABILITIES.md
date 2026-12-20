@@ -21,6 +21,16 @@ The 56 local profiles include seven verified, 23 experimental and 26 read-only v
 5. Firmware minima are compared as numeric components. Compx rotation needs the checked angle row, a local profile and any bundled minimum for that identity. HUB uses `sensorAngle` with `cordedMode` as a fallback. An absent or malformed version fails a listed minimum. Where the bundle gives no threshold, existing reviewed model rules remain in force.
 6. An explicit `XyDpi` exclusion keeps both axes together. For Compx, HUB also derives `XyDpi` from its sensor list (`PAW3395`, `PAW3395Ultra`, `PAW3950`, `PAW3950DM`, `PAW3950Ultra` and `PAW3955MASTER`); the resolver applies that rule unless the filter explicitly sets `XyDpi` false. An excluded bottom button is omitted from remapping and reset. The DPI LED and stage colors have separate gates. For the LED, the reviewed paths for Compx 1,3 and 1,62 and Bitmouse 2,1 are retained despite HUB's `DpiRgb` flag. They still require a readable lighting row. These exceptions preserve existing behavior and need further per-control owner checks. Other explicit LED exclusions block writes.
 
+## Profile and write safety
+
+- Before editing, both controllers check the active profile. Through a receiver they also check the paired identity. Full reads compare profile numbers before and after collecting settings. A profile change during a live poll triggers a full refresh even if the active DPI index is unchanged.
+- A stale target cancels pending edits. Review the newly displayed profile before trying again. A device can change between individual HID transactions, so these checks cannot make a multi-command edit atomic.
+- The same DPI limits apply to typed values, a copied Compx stage and Bitmouse activation or colour packets. If a linked-axis mouse already holds unequal values, set the stage to a supported equal pair before copying or resending it.
+- Bitmouse reset needs a complete, restorable mapping and a fresh read after the reset. The `buttons_reset` decision is separate from `buttons`. A failed verification means the actual setting is uncertain. Refresh before retrying.
+- Rate, sensor mode, lighting and switch confirmations reject unknown codes. Compx polling also requires a valid checksum. No new write commands or model permissions are introduced.
+
+The [safety regression tests](../tests/test_hardware_safety.py) use simulated transports. Run them with `python3 -m unittest discover -s tests -p test_hardware_safety.py`. They cover profile changes, left-click protection, DPI records, malformed replies, queued edits and partial resets.
+
 ## Read-only research
 
 The [original HUB audit](audit/hub.md) records the public sources and discovery hypotheses. On 2026-12-20 the [HUB entry point](https://hub.atk.pro/) referenced 3.2.37. Fresh downloads matched the two pinned filter digests. The generator also checks the shared UI and utility module digests. Only static declarations and controller logic were inspected. The app runs no vendor JavaScript.
