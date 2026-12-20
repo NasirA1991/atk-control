@@ -40,6 +40,11 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
 from atk_control import session_recovery  # noqa: E402
+from atk_control.game_detection import (  # noqa: E402
+    TITLE_WATCHING,
+    TitleDetectionView,
+    TitleMatch,
+)
 from atk_control.game_profiles import (  # noqa: E402
     GameCandidate,
     GameProfileService,
@@ -50,6 +55,11 @@ from atk_control.game_profiles import (  # noqa: E402
 from atk_control.game_session import AutoRule, GameSessionManager  # noqa: E402
 from atk_control.ui import MainWindow  # noqa: E402
 from atk_control.worker import DemoWorker  # noqa: E402
+
+
+class _DemoDetection:
+    def __init__(self, view: TitleDetectionView) -> None:
+        self.view = view
 
 
 def _capture(widget: Gtk.Widget, output: Path) -> None:
@@ -176,6 +186,18 @@ def main(argv: list[str] | None = None) -> int:
                 slot_label=lambda slot: profile_name(service.names, slot),
             )
             window.game_session = manager
+            detection_view = TitleDetectionView(
+                enabled=True,
+                observing=True,
+                state=TITLE_WATCHING,
+                reason="",
+                source="steam-log",
+                running=frozenset(),
+                match=TitleMatch((), frozenset()),
+                link=True,
+            )
+            window.game_detection = _DemoDetection(detection_view)
+            window.on_game_detection_changed(detection_view)
             manager.on_link(True)
             manager.on_state(worker._demo_state())
             manager.refresh_rule()

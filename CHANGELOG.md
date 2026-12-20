@@ -9,13 +9,29 @@
   library, game links, last-observed settings previews and guarded manual
   sessions.
 - Added opt-in automatic switching on the shared GameMode portal. It is off by
-  default, never claims title detection and prefers review over restore when
-  the source is lost.
+  default, the GameMode trigger never claims title detection, and it prefers
+  review over restore when the source is lost.
 - Added a private recovery record for an interrupted or failed session. A
   recorded baseline is reviewed explicitly on the next launch and is never
   replayed automatically.
 - Kept Flatpak permissions unchanged. Host library discovery is disabled in
   the sandbox; manual game entries remain available.
+- Added opt-in Steam launch observation for linked titles on native installs.
+  It reads only new Steam AppID/process identifiers, validates the named
+  process, never stores command lines or game history, and only suggests a
+  profile. Steam user scopes are an observation fallback; title switching
+  stays explicitly unarmed until real launches validate the source.
+- Added `atkctl detect-games` for mouse-free observation of real launches, and
+  a local notice for the first per-mouse opt-in. The Game Profiles library now
+  distinguishes Steam titles that can be observed from manual-only sources.
+- Improved Game Profiles stability: closed library, editor and preview dialogs
+  release their signal handlers and objects, the tray chooser retention fix
+  was confirmed over a 30-minute run, and repeated scans and icon-cache
+  invalidation were measured.
+- Hardened enrolled-mouse identity: a receiver's USB serial or HID identifier
+  cannot stand in for the paired mouse, RF identifiers are normalized, and
+  placeholder or incomplete identifiers remain weak. GameMode source
+  callbacks are ignored after an observer stop/start.
 
 ## 0.10.0 — 2026-12-20
 

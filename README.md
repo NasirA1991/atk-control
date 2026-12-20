@@ -77,7 +77,7 @@ onboard profiles names on **Device**, add games manually or scan the local
 library on a native install, link them to a target profile and review each
 profile's last observed settings.
 
-<img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games and an opt-in GameMode switch">
+<img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and an opt-in GameMode switch">
 
 Game Profiles can start a manual session and return to the starting profile
 with **End and restore**. Automatic switching is **off by default** and opt-in
@@ -85,7 +85,10 @@ per enrolled mouse. It uses the shared GameMode signal; it cannot identify the
 running game, and any GameMode-enabled app can set that signal. ATK Control
 ignores a GameMode signal that is already active at startup, waits for a
 stable inactive baseline, and moves interrupted sessions to review instead of
-guessing.
+guessing. On native installs, an optional **Detect running Steam games**
+observer can recognize a linked Steam launch and offer a one-click **Use
+<profile>** suggestion. That observation never switches the mouse by itself,
+and title-specific automatic switching remains disabled.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in
@@ -119,9 +122,11 @@ and [scope and access rules](docs/CAPABILITIES.md#ultra-long-range-mode-fardista
 
 **Where did the window go?** Closing it may leave the app in the tray. Reopen it there or choose **Quit** before using the [command line](docs/CLI.md).
 
-**Does ATK Control know which game is running?** No. Automatic switching uses
-the shared GameMode signal, which has no game title. It is opt-in, uses one
-selected profile, and never claims title-specific automation. See
+**Does ATK Control know which game is running?** On native installs it can
+observe linked Steam launches and show a profile suggestion; it does not switch
+automatically from a game title. Automatic switching uses the shared GameMode
+signal, which has no game title. It is opt-in, uses one selected profile, and
+never claims title-specific automation. See
 [Game Profiles](docs/GAME_PROFILES.md#automatic-gamemode-switching-opt-in-default-off).
 
 **Are profile names saved on the mouse?** No. Names, game links and previews

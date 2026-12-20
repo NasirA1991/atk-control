@@ -16,6 +16,12 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import config  # noqa: E402
+from .game_detection import (  # noqa: E402
+    SteamScopeObserver,
+    TitleDetectionController,
+    TitleDetectionRule,
+    TitleLink,
+)
 from .game_profiles import (  # noqa: E402
     GameProfileService,
     GameProfileStore,
@@ -24,6 +30,7 @@ from .game_profiles import (  # noqa: E402
     profile_name,
 )
 from .game_session import AutoRule, GameSessionManager  # noqa: E402
+from .game_steam_log import SteamProcessLogObserver  # noqa: E402
 from .logging_setup import configure as configure_logging  # noqa: E402
 from .protocol import DeviceInfo  # noqa: E402
 from .state import MouseState  # noqa: E402
@@ -60,6 +67,7 @@ class AtkApplication(Adw.Application):
         self.profile_store: GameProfileStore | None = None
         self.profile_service: GameProfileService | None = None
         self.game_session: GameSessionManager | None = None
+        self.game_detection: TitleDetectionController | None = None
         self._quit_after_restore = False
         self._quit_dialog: Adw.AlertDialog | None = None
         GLib.set_application_name(config.APP_NAME)
@@ -110,6 +118,21 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("game-session controller unavailable")
                 self.game_session = None
+            if not self.demo:
+                try:
+                    self.game_detection = TitleDetectionController(
+                        rule_provider=self._game_detection_rule,
+                        on_change=self._game_detection_changed,
+                        observer_factories=(
+                            lambda callback, wanted: SteamProcessLogObserver(
+                                callback, wanted_app_ids=wanted
+                            ),
+                            lambda callback, _wanted: SteamScopeObserver(callback),
+                        ),
+                    )
+                except Exception:
+                    logger.exception("game-detection observer unavailable")
+                    self.game_detection = None
         self.worker.start()
 
         if not self.use_tray:
@@ -221,6 +244,7 @@ class AtkApplication(Adw.Application):
                 profile_service=self._profile_service(),
             )
             self.window.game_session = self.game_session
+            self.window.game_detection = self.game_detection
             self.window.set_icon_name("atk-control")
             self.window.connect("close-request", self._on_close_request)
             self.window.connect("notify::visible", self._on_window_visibility)
@@ -231,6 +255,8 @@ class AtkApplication(Adw.Application):
             self.window.on_profiles_changed()
             if self.game_session is not None:
                 self.window.on_game_session_changed(self.game_session.view)
+            if self.game_detection is not None:
+                self.window.on_game_detection_changed(self.game_detection.view)
         return self.window
 
     def _on_close_request(self, window) -> bool:
@@ -307,6 +333,13 @@ class AtkApplication(Adw.Application):
                 manager.refresh_rule()
             except Exception:
                 logger.exception("could not refresh the game-session rule")
+        detection = getattr(self, "game_detection", None)
+        if detection is not None:
+            try:
+                detection.set_link(self._latest_link[0])
+                detection.refresh_rule()
+            except Exception:
+                logger.exception("could not update the game-detection rule")
         if self.window is not None:
             self.window.on_profiles_changed()
         self._sync_tray_profile_names()
@@ -334,6 +367,25 @@ class AtkApplication(Adw.Application):
             source=str(automation.get("source", "gamemode")),
         )
 
+    def _game_detection_rule(self) -> TitleDetectionRule:
+        """Return the active enrollment's opt-in and linked Steam titles."""
+        service = self._profile_service()
+        if (
+            service is None
+            or service.active_id is None
+            or not service.store.writable
+            or not service.detection_enabled()
+        ):
+            return TitleDetectionRule()
+        return TitleDetectionRule(
+            enabled=service.detection_enabled(),
+            enrollment_id=service.active_id,
+            links=tuple(
+                TitleLink(provider, provider_id, title, slot)
+                for provider, provider_id, title, slot in service.detection_links()
+            ),
+        )
+
     def _game_slot_label(self, slot: int) -> str:
         return profile_name(self._profile_names(), slot)
 
@@ -347,6 +399,10 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("could not update the tray game-session item")
         self._continue_quit_after_restore()
+
+    def _game_detection_changed(self, view) -> None:
+        if self.window is not None:
+            self.window.on_game_detection_changed(view)
 
     def _game_session_notice(self, message: str) -> None:
         # Worker outcomes are already dispatched onto the main loop.
@@ -406,6 +462,12 @@ class AtkApplication(Adw.Application):
                 manager.on_state(state)
             except Exception:
                 logger.exception("could not update the game-session state")
+        detection = getattr(self, "game_detection", None)
+        if detection is not None:
+            try:
+                detection.refresh_rule()
+            except Exception:
+                logger.exception("could not update the game-detection rule")
         if self.tray is not None:
             if not self.tray.visible and not self._tray_fallback_shown:
                 self.tray.start()
@@ -454,6 +516,13 @@ class AtkApplication(Adw.Application):
                 manager.refresh_rule()
             except Exception:
                 logger.exception("could not update the game-session link state")
+        detection = getattr(self, "game_detection", None)
+        if detection is not None:
+            try:
+                detection.set_link(connected)
+                detection.refresh_rule()
+            except Exception:
+                logger.exception("could not update the game-detection link state")
         self._sync_tray_profile_names()
         if connected:
             self._latest_state = self.worker.state if self.worker else None
@@ -781,12 +850,10 @@ class AtkApplication(Adw.Application):
             except Exception:
                 pass
             self._quit_dialog = None
-        if (
-            self.window is not None
-            and getattr(self.window, "game_profiles_page", None) is not None
-        ):
+        page = getattr(self.window, "game_profiles_page", None)
+        if page is not None:
             try:
-                self.window.game_profiles_page.close()
+                page.close()
             except Exception:
                 logger.exception("could not close the game-profiles page")
         manager = getattr(self, "game_session", None)
@@ -795,6 +862,12 @@ class AtkApplication(Adw.Application):
                 manager.close()
             except Exception:
                 logger.exception("could not close the game-session controller")
+        detection = getattr(self, "game_detection", None)
+        if detection is not None:
+            try:
+                detection.close()
+            except Exception:
+                logger.exception("could not close the game-detection controller")
         if self.worker is not None:
             self.worker.stop()
         if self._held:

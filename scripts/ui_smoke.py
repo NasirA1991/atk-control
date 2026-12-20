@@ -28,7 +28,15 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from atk_control import config, session_recovery  # noqa: E402
+from atk_control.game_detection import (  # noqa: E402
+    TITLE_WATCHING,
+    TitleDetectionController,
+    TitleDetectionRule,
+    TitleLink,
+    TitleObservation,
+)
 from atk_control.game_profiles import (  # noqa: E402
+    GameCandidate,
     GameProfileService,
     GameProfileStore,
     profile_name,
@@ -283,6 +291,20 @@ def check_game_profiles(application: Adw.Application) -> None:
     assert first and second
     assert service.set_target_slot(1)
     assert service.set_game_links(1, [first, second])
+    assert service.merge_scan(
+        [
+            GameCandidate(
+                id="steam:smoke:730",
+                title="Counter-Strike 2",
+                source="Steam",
+                provider="steam",
+                provider_id="730",
+                context="smoke",
+            )
+        ]
+    )
+    assert service.set_game_links(3, ["steam:smoke:730"])
+    assert service.set_detection_enabled(True, consent=True)
     assert service.capture_snapshot(
         replace(worker.state, profile=1, dpi=800, polling_rate=1000)
     )
@@ -310,8 +332,51 @@ def check_game_profiles(application: Adw.Application) -> None:
     manager.on_state(worker.state)
     manager.refresh_rule()
     window.on_game_session_changed(manager.view)
+
+    class _DetectionObserver:
+        source_label = "steam-log"
+
+        def __init__(self, callback):
+            self.callback = callback
+            self.running = False
+
+        def start(self):
+            self.running = True
+
+        def stop(self):
+            self.running = False
+
+        def emit(self, observation):
+            self.callback(observation)
+
+    observers = []
+
+    def observer_factory(callback, _wanted):
+        observer = _DetectionObserver(callback)
+        observers.append(observer)
+        return observer
+
+    controller = TitleDetectionController(
+        rule_provider=lambda: TitleDetectionRule(
+            enabled=service.detection_enabled(),
+            enrollment_id=service.active_id,
+            links=tuple(
+                TitleLink(provider, provider_id, title, slot)
+                for provider, provider_id, title, slot in service.detection_links()
+            ),
+        ),
+        on_change=window.on_game_detection_changed,
+        observer_factories=(observer_factory,),
+    )
+    window.game_detection = controller
+    controller.set_link(True)
+    controller.refresh_rule()
+    assert observers and observers[0].running
     try:
         page = window.game_profiles_page
+        observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset()))
+        assert not page.detection_card.get_visible()
+        observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
         assert "Amber Summit" in page.linked_subtitle.get_text()
@@ -321,6 +386,21 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.start_button.get_visible()
         assert page.start_button.get_sensitive()
         assert not page.end_button.get_visible()
+        assert page.detection_switch.get_active()
+        assert page.detection_switch.get_sensitive()
+        assert "Watching Steam's activity log" in page.detection_subtitle.get_text()
+        assert page.detection_card.get_visible()
+        assert page.detected_title.get_text() == "Counter-Strike 2 is running"
+        assert page.detected_action.get_label() == "Use Adventure"
+        assert page._detected_target == 3
+
+        page._detected_action_clicked()
+        assert manager.view.phase == "active"
+        assert manager.view.target == 3
+        window.on_state(worker.state, set(), caps=worker.capabilities)
+        window.on_game_session_changed(manager.view)
+        assert manager.end_session()
+        window.on_state(worker.state, set(), caps=worker.capabilities)
 
         assert manager.manual_start()
         window.on_state(worker.state, set(), caps=worker.capabilities)
@@ -358,6 +438,7 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert manager.dismiss_recovery()
         window.on_game_session_changed(manager.view)
         assert not page.recovery_card.get_visible()
+        controller.close()
     finally:
         manager.close()
         window.destroy()

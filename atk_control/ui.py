@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
+from typing import Any
 
 import cairo
 import gi
@@ -750,7 +751,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.worker = worker
         self._profile_service = profile_service
         self._profile_names_key: tuple[str | None, tuple[str, ...]] | None = None
-        self._profile_candidates_key: tuple[str, ...] | None = None
+        self._profile_candidates_key: tuple[tuple[str, str], ...] | None = None
         self._profile_candidate_ids: list[str] = []
         self._profile_entries_loading = False
         # These widgets are created when the app supplies a profile service.
@@ -796,7 +797,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_device_signature: tuple[object, ...] | None = None
         self._permission_dialog: Adw.AlertDialog | None = None
         self.game_profiles_page: GameProfilesPage | None = None
-        self.game_session = None
+        self.game_session: Any = None
+        self.game_detection: Any = None
 
         self.set_default_size(1140, 900)
         self.set_size_request(860, 620)
@@ -2681,6 +2683,11 @@ class MainWindow(Adw.ApplicationWindow):
         """Refresh the Game Profiles session surfaces after a session change."""
         if self.game_profiles_page is not None:
             self.game_profiles_page.on_session_changed(view)
+
+    def on_game_detection_changed(self, view=None) -> None:
+        """Refresh the observed-title surfaces after a detection change."""
+        if self.game_profiles_page is not None:
+            self.game_profiles_page.on_detection_changed(view)
 
     def _autostart_toggled(self, switch: Gtk.Switch, _param) -> None:
         if self._reverting_switch is switch:

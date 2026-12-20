@@ -72,13 +72,55 @@ Run only with the owner's approval.
 - [ ] Open **Device**, change a setting while a manual session is active, then
   end it. The explicit End should still restore the starting profile.
 
-## C. Automatic GameMode — controlled writes, opt-in
+## C. Steam launch observation — suggestion only
+
+Observation itself writes no mouse settings. Clicking **Use profile** starts an
+approved manual session from section B, so treat that action as a write.
+
+- [ ] With detection off, confirm there is no Steam log monitor, no systemd
+  subscription and no extra suggestion card. Close and reopen the app to verify
+  the setting is still off.
+- [ ] Turn on **Detect running Steam games**. Confirm the local notice explains
+  that only AppID/process identifiers are read, no command lines or history
+  are stored, and nothing switches automatically. Confirm the consent remains
+  remembered for that saved mouse.
+- [ ] Open **Link games**. Steam rows say **launch detection** when the native
+  observer is present; manual, desktop-shortcut, RetroArch and other rows say
+  **manual only**. In Flatpak every row is manual-only and the switch explains
+  that host Steam observation is unavailable.
+- [ ] Native diagnostic: run `atkctl detect-games` before and during a normal
+  Steam launch. Confirm it opens no mouse, reports `started` and, after the
+  game exits, `ended`, and never prints a launch command. Run
+  `atkctl detect-games --source scopes` separately for a systemd-scope check.
+- [ ] Launch one linked Steam title with detection on. Confirm the page shows
+  the title and **Use <profile>** while the mouse profile is unchanged. Do not
+  click the button for this check.
+- [ ] With a linked Steam title already running before detection is enabled
+  (or before the app starts), enable detection and confirm that title is not
+  suggested until it exits and launches again.
+- [ ] Click **Use <profile>** only under section B approval. Confirm a manual
+  session starts for that profile, the starting profile is recorded, and
+  **End and restore** returns to it. Detection must not switch again by itself.
+- [ ] Start two games linked to different profiles. Confirm the card reports a
+  conflict and offers no one-click switch. A game linked to the already active
+  profile should offer no switch action.
+- [ ] Rotate or truncate the Steam log while a suggestion is visible. Confirm
+  the suggestion clears and no profile write occurs. Disconnect the mouse and
+  confirm detection stops and resumes only after reconnect.
+- [ ] Run a real-launch matrix (native Steam Linux, Proton, non-Steam shortcut,
+  Flatpak Steam, and a host without systemd) and record starts, missed starts,
+  lingering helpers, crashes and exit timing. Do not claim title compatibility
+  from simulated logs or scopes. Title automation remains disabled until this
+  matrix and the [monitor audit](audit/integration-0.11.md) have real evidence.
+
+## D. Automatic GameMode — controlled writes, opt-in
 
 Confirm GameMode portal version 4 and a working GameMode client first. The
 portal is shared; other applications can set it.
 
 - [ ] With automatic switching off, launch a GameMode session. Confirm no
-  profile switch and the warning remains visible.
+  profile switch and the session status stays off with the shared-signal
+  limitation explained.
 - [ ] Enable automatic switching with target != current. Launch a GameMode
   client. After the 1-second start debounce and confirmed readback, confirm the
   target is active. Open the app and verify the status and tray action.
@@ -102,7 +144,7 @@ portal is shared; other applications can set it.
 - [ ] Change the target during an active session. Confirm the current session
   keeps its original starting and target profiles. Change it between sessions.
 
-## D. Disable, quit and rearm
+## E. Disable, quit and rearm
 
 - [ ] An owned automatic session prevents turning the automatic switch off in
   the page until you end it. End it, then disable the switch; the return should
@@ -118,7 +160,7 @@ portal is shared; other applications can set it.
 - [ ] After a discarded session, restart the app. Confirm the recovery card
   appears, no automatic restore occurs, and the current profile is shown.
 
-## E. Recovery and failures
+## F. Recovery and failures
 
 - [ ] Simulate a crash during a start (use a disposable config and owner
   approval). On restart, inspect the previous-session card and current profile.
@@ -133,7 +175,7 @@ portal is shared; other applications can set it.
   the session goes to review, no automatic retry occurs, and queued edits are
   not committed as part of the failed switch.
 
-## F. Field-level profile scope — research only
+## G. Field-level profile scope — research only
 
 The UI deliberately says **SCOPE UNVERIFIED** until this is proven. Do not
 imply proven per-profile storage in user docs or screenshots.
@@ -145,7 +187,7 @@ imply proven per-profile storage in user docs or screenshots.
   enable automatic switching based on this test.
 - [ ] Return the original settings and verify them.
 
-## G. Performance verification
+## H. Performance verification
 
 The benchmark tooling from the audit branch is kept separate from this feature.
 The checked results are in
@@ -153,15 +195,22 @@ The checked results are in
 
 - [ ] Idle with the feature off: no GameMode observer subscriptions, no session
   timers, no extra threads or file descriptors beyond the documented app base.
-- [ ] Idle with the feature enabled and a valid GameMode portal: one observer,
-  no periodic timers after the initial baseline, and no measured idle CPU
-  regression within benchmark noise.
+- [ ] Idle with GameMode enabled and a valid portal: one observer, no periodic
+  timers after the initial baseline, and no measured idle CPU regression
+  within benchmark noise.
+- [ ] Idle with Steam observation enabled: one log monitor (or one systemd
+  subscription), no periodic scan, no extra process scan, and no measured idle
+  CPU regression within benchmark noise. Disable it and confirm the source
+  stops.
 - [ ] After repeated start/end cycles, confirm at most one source observer and
-  no accumulating session timers or objects. The existing tray style-chooser
-  retention issue is independent and is not fixed here.
+  no accumulating session timers or objects. The 0.10.0 tray style-chooser
+  retention defect should remain fixed: closed choosers must be released.
+- [ ] Run `scripts/ui_lifetime_probe.py` and confirm the library, editor,
+  preview and recovery dialogs leave no retained instances; repeated scans
+  finish and the icon cache can be invalidated.
 - [ ] The fake HID probe must still show the same read counts and zero writes.
 
-## H. What to report
+## I. What to report
 
 Attach the model, firmware, link, original settings, target, final readback,
 whether the restore was confirmed, and any UI/status observation. Do not attach

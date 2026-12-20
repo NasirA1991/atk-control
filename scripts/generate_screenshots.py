@@ -43,7 +43,14 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
 from atk_control import capabilities, config, devices  # noqa: E402
+from atk_control.game_detection import (  # noqa: E402
+    TITLE_WATCHING,
+    TitleDetectionView,
+    TitleLink,
+    TitleMatch,
+)
 from atk_control.game_profiles import (  # noqa: E402
+    GameCandidate,
     GameProfileService,
     GameProfileStore,
     effective_target_slot,
@@ -72,6 +79,13 @@ SHOTS = (
 )
 
 _profile_data_ready = False
+
+
+class _DemoDetection:
+    """A synthetic observation view for the documented Game Profiles demo."""
+
+    def __init__(self, view: TitleDetectionView) -> None:
+        self.view = view
 
 
 def _feature_state():
@@ -109,11 +123,47 @@ def _profile_service(worker: DemoWorker):
     )
     if service.active_id is not None and not _profile_data_ready:
         service.save_names(("Competitive", "Everyday", "Adventure", "Creative"))
-        first = service.add_manual_game("Amber Summit", context_path="/tmp/amber")
-        second = service.add_manual_game("Deep Blue", context_path="/tmp/blue")
-        if first and second:
-            service.set_target_slot(1)
-            service.set_game_links(1, [first, second])
+        service.merge_scan(
+            [
+                GameCandidate(
+                    id="steam:demo:101",
+                    title="Amber Summit",
+                    source="Steam",
+                    provider="steam",
+                    provider_id="101",
+                    context="demo",
+                ),
+                GameCandidate(
+                    id="desktop:demo:blue",
+                    title="Deep Blue",
+                    source="Desktop",
+                    provider="desktop",
+                    provider_id="demo-blue",
+                    context="demo",
+                ),
+                GameCandidate(
+                    id="retroarch:demo:rally",
+                    title="Desert Rally",
+                    source="RetroArch",
+                    provider="retroarch",
+                    provider_id="demo-rally",
+                    context="demo",
+                ),
+                GameCandidate(
+                    id="libraries:demo:winds",
+                    title="Tidal Winds",
+                    source="Lutris",
+                    provider="desktop",
+                    provider_id="demo-winds",
+                    context="demo",
+                ),
+            ],
+            scanned_at=time.time() - 300,
+        )
+        service.add_manual_game("Night Flight", context_path="/tmp/night-flight")
+        service.set_target_slot(1)
+        service.set_game_links(1, ["steam:demo:101", "desktop:demo:blue"])
+        service.set_detection_enabled(True, consent=True)
         service.capture_snapshot(
             replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=4000),
             now=time.time() - 180,
@@ -254,6 +304,20 @@ def main(argv: list[str] | None = None) -> int:
             manager.on_state(worker._demo_state())
             manager.refresh_rule()
             window.on_game_session_changed(manager.view)
+            running = frozenset({"101"}) if mode == "game-profiles" else frozenset()
+            link = TitleLink("steam", "101", "Amber Summit", 1)
+            detection_view = TitleDetectionView(
+                enabled=True,
+                observing=True,
+                state=TITLE_WATCHING,
+                reason="",
+                source="steam-log",
+                running=running,
+                match=TitleMatch((link,) if running else (), frozenset({1})),
+                link=True,
+            )
+            window.game_detection = _DemoDetection(detection_view)
+            window.on_game_detection_changed(detection_view)
             if mode == "game-active":
                 def start_session() -> bool:
                     if not manager.manual_start():

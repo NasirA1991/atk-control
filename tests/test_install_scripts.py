@@ -76,7 +76,13 @@ class UserInstallTests(unittest.TestCase):
             )
 
             installed = destdir / "usr" / "share" / "atk-control"
-            for name in ("capabilities.py", "hub_data.py", "tray_icons.py"):
+            for name in (
+                "capabilities.py",
+                "game_detection.py",
+                "game_steam_log.py",
+                "hub_data.py",
+                "tray_icons.py",
+            ):
                 self.assertTrue((installed / "atk_control" / name).is_file(), name)
             self.assertTrue((installed / "data" / "udev" / "71-atk-control.rules").is_file())
             self.assertTrue(

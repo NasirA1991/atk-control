@@ -41,6 +41,7 @@ atkctl --device /dev/hidraw22 status
 | `atkctl caps` | Sensor, DPI range, polling choices, link ceiling and control availability |
 | `atkctl battery` | Charge percentage, charging state and voltage when available |
 | `atkctl watch` | Repeated readings until Ctrl+C or the requested count |
+| `atkctl detect-games` | Observe native Steam launch activity for local game titles without opening a mouse |
 | `atkctl report` | Support report on stdout |
 | `atkctl support` | Local Markdown file and a link to request support |
 
@@ -75,6 +76,34 @@ The experimental fields `wheel_guard_ms`, `fast_trigger` (left and right) and `d
 distinguishes "not probed" from a failed reply, and `ultra_long_range_reply_length`
 records the declared width. Use `atkctl caps --probe` or the toggle command for
 a current CLI reading. `status` does not add a range request to every invocation.
+
+### Steam launch observation
+
+`atkctl detect-games` is a mouse-free diagnostic for the opt-in Game Profiles
+detector. It watches only **new** native Steam activity for linked Steam games
+and prints `started` and `ended` lines with the local title and AppID. It does
+not open a HID device, start a game or launcher, or change a profile. Do not
+add `--device`; there is nothing to open.
+
+```bash
+atkctl detect-games
+atkctl detect-games --source scopes
+atkctl detect-games --all --duration 30
+```
+
+The default source is the native Steam activity log, with Steam's systemd user
+scopes as an observation fallback. `--source log` or `--source scopes` picks
+one source. `--all` includes unlinked Steam titles in the local library; by
+default only linked titles are observed. `--log PATH` is intended for
+diagnostics and tests with a synthetic Steam-format log. `--duration SECONDS`
+stops automatically.
+
+Only the timestamped `AppID`/`PID` prefix is parsed. Command-line suffixes are
+discarded and never printed; no history is stored. Steam running inside Flatpak
+is not observed, and the command adds no sandbox permissions. The command
+returns 1 when no matching Steam library title is available. See the
+[Game Profiles guide](GAME_PROFILES.md) and
+[manual test plan](GAME_PROFILES_TESTING.md).
 
 ### Saving a report
 

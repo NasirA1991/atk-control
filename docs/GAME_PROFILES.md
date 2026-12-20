@@ -4,7 +4,9 @@
 keeps profile names, game entries, links and last-observed settings previews on
 this computer. It can start a manual gaming session or, when you opt in to a
 shared GameMode signal, switch to the selected profile and return to the
-starting profile afterwards.
+starting profile afterwards. On native installs it can also observe Steam
+launch activity and suggest the profile linked to the running title; that
+suggestion never switches the mouse by itself.
 
 Game Profiles is available as a **Beta** page in the sidebar. Demo data is used
 in these screenshots.
@@ -18,6 +20,7 @@ in these screenshots.
 | Profile names, game records, links, automation settings | `~/.config/atk-control/game-profiles.json` (or the XDG equivalent) | Written atomically with mode `0600`. Only hashed identity keys, never raw RF identifiers or `HID_UNIQ`. |
 | Imported game icons | `~/.config/atk-control/game-icons/` | Copies of files you chose. The original launcher icon is not modified. |
 | Last-observed profile settings | Inside the same local store | A snapshot of what was last seen. It is never replayed to the mouse. |
+| Steam launch observation | Enabled per saved mouse in the same store | Off by default. Reads only Steam AppID/process identifiers while enabled; never stores command lines or a game history. |
 | Unresolved session record | `~/.config/atk-control/game-session-recovery.json` | Private, atomic, and kept only while a session needs review. |
 
 Names and links are **never written to the mouse**. The CLI displays a saved
@@ -43,6 +46,10 @@ command itself still uses the onboard number.
 5. **Review settings.** **Mouse settings** shows the active profile live, and
    the target's last verified snapshot with its age. **SCOPE UNVERIFIED** is
    intentional: field-level storage has not been tested across two banks.
+6. **Optional: observe Steam launches.** Turn on **Detect running Steam games**
+   and accept the local notice. This is off by default and only suggests a
+   profile; it never switches automatically. Linked titles show **launch
+   detection** in the library, while other sources show **manual only**.
 
 ![Game library](screenshots/game-library.png)
 
@@ -63,6 +70,35 @@ A manual session is still available if you edit settings while it is active.
 **End and restore** remains your explicit return action. A manual profile
 change (from the app or the mouse's profile button) ends the session instead of
 overwriting that choice.
+
+### Detected Steam games — suggestion only
+
+With **Detect running Steam games** on, a linked Steam title appears in a
+small card while its launch is observed. **Use Competitive** (or the linked
+profile's name) starts an ordinary manual session for that profile. Nothing
+switches until you choose that action, and the session still has an explicit
+**End and restore** action. Detection is not title automation.
+
+- The primary native source is Steam's local launch activity log. ATK Control
+  starts at the end of the file, reads only new `AppID`/`PID` lines for linked
+  Steam titles, and validates the named process's user, PID namespace and
+  start time before displaying it. It does not store command lines, scan
+  `/proc` broadly or signal processes.
+- If the activity log is unavailable, native ATK Control can use Steam's
+  systemd user scopes. Scope names carry an AppID but not a title, and a scope
+  can outlive or precede playable gameplay. Coverage varies by Steam launch
+  path. ATK Control never opens Flatpak Steam logs or starts systemd services.
+- Detected titles are checked against the current mouse's links. Two running
+  games linked to different profiles are shown as a conflict and produce no
+  one-click switch. A game linked to the already active profile has no switch
+  action. Ambiguous or lost evidence never changes the mouse.
+- Only launches observed after detection is enabled can suggest a session. A
+  game already running when the source attaches is baseline and is ignored
+  until it exits and launches again. Source loss, log rotation or an
+  inaccessible log clears the suggestion; no automatic action follows it.
+- Use **Detect running Steam games** off for manual-only operation. The
+  `atkctl detect-games` diagnostic shows the same observations without opening
+  a mouse. See the [manual test plan](GAME_PROFILES_TESTING.md).
 
 ### Automatic GameMode switching — opt in, default off
 
@@ -128,10 +164,11 @@ start while an unresolved record exists.
 | Manual game entries and file icons | Yes | Yes | File picker; icons are copied into the private store. |
 | Manual profile switching | Yes | Yes | The model must expose a writable profile control. Read-only and telemetry-only devices cannot switch. |
 | GameMode automatic switching | Yes, opt-in | Yes, opt-in | Requires a strong mouse identity and GameMode portal version 4 with a valid `Active` boolean. Default off. |
-| Title-specific automatic switching | Not implemented | Not implemented | GameMode has no title identity. PPD and Steam process logs are not used. |
+| Steam launch observation | Yes, opt-in | Unavailable | Native source is Steam's local activity log, with Steam user scopes as fallback. Only linked Steam titles are shown; detection only suggests a profile. |
+| Title-specific automatic switching | Not implemented | Not implemented | GameMode has no title identity. Steam evidence is observation-only until real launch and exit tests cover the supported combinations. PPD holds and launcher logs are not used. |
 
-Automatic sessions need a stable identity. For a wireless mouse, ATK Control
-checks the RF pairing before switching and compares it again after the switch.
+Automatic GameMode sessions need a stable identity. For a wireless mouse, ATK
+Control checks the RF pairing before switching and compares it again after the switch.
 A receiver’s USB serial alone can follow the dongle across different mice.
 For a wired mouse the app uses its HID unique identifier. If identification is
 incomplete, confirm the mouse in **Device** for that connection and use manual
@@ -163,14 +200,18 @@ The host permissions for `--device=all` remain necessary for configuration.
 A Flatpak cannot scan the host's launcher files or icon directories. Manual
 entries, linked files chosen through the desktop file picker and the explicit
 local store work; automatic library discovery is shown as unavailable. The
-private store is inside the app's own configuration directory.
+private store is inside the app's own configuration directory. Steam launch
+observation is disabled there because the sandbox cannot read the host's
+Steam activity log or user systemd manager; linked games remain manual.
 
 ## Limits and non-goals
 
 - **No title automation.** A shared GameMode latch cannot say which game is
-  running. No process, window-focus or launcher log heuristic is used.
-- **No Power Profiles Daemon or Steam-log runtime observer.** They are
-  system-wide, private, fragile or unvalidated for this purpose.
+  running. Steam launch observation suggests a profile but never switches the
+  mouse. No window-focus, launcher, PPD or historical-log heuristic is used.
+- **No Power Profiles Daemon observer.** Its holds are system-wide and carry
+  no title identity. The optional native Steam activity observer above is
+  observation-only and never switches profiles.
 - **No automatic return after lost evidence.** If the source or device is lost,
   the session stops and asks for review. It never replays an old mutation.
 - **No automatic replay from snapshots.** Preview values are observations, not
