@@ -8,7 +8,7 @@ support easier to understand. It also strengthens device and profile safety,
 improves recovery after interrupted edits, redesigns the tray icon chooser and
 refreshes the installation, packaging and documentation paths.
 
-<img src="https://raw.githubusercontent.com/NasirA1991/atk-control/v0.10.0/docs/screenshots/tray-styles.png" width="760" alt="Fifteen ATK Control tray icon styles">
+![Fifteen ATK Control tray icon styles](docs/screenshots/tray-styles.png)
 
 ### Highlights
 
@@ -97,9 +97,9 @@ refreshes the installation, packaging and documentation paths.
 
 - Refreshed the README, installation, hardware, protocol, testing and
   troubleshooting guides for the 0.10.0 interface.
-- Added the searchable [device list](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/devices.csv),
-  the [feature-parity matrix](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/FEATURE_PARITY.md)
-  and the [engineering audit archive](https://github.com/NasirA1991/atk-control/tree/v0.10.0/docs/audit).
+- Added the searchable [device list](docs/devices.csv),
+  the [feature-parity matrix](docs/FEATURE_PARITY.md)
+  and the [engineering audit archive](docs/audit/README.md).
 - Regenerated the screenshot gallery from the versioned 0.10.0 client, with
   no temporary development version label.
 
@@ -122,14 +122,14 @@ refreshes the installation, packaging and documentation paths.
 Update through your existing installation method, then restart ATK Control and
 reconnect the receiver or mouse once. Your 0.9.22 preferences and custom
 autostart entries are preserved. Per-user and Flatpak installations should
-keep the shared udev rule; see the [installation guide](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/INSTALLATION.md#update-or-remove)
+keep the shared udev rule; see the [installation guide](docs/INSTALLATION.md#update-or-remove)
 for its removal instructions.
 
-**Documentation:** [Installation guide](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/INSTALLATION.md) ·
-[README](https://github.com/NasirA1991/atk-control/blob/v0.10.0/README.md) ·
-[Supported devices](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/devices.csv) ·
-[Feature guide](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/FEATURE_PARITY.md) ·
-[Screenshots](https://github.com/NasirA1991/atk-control/blob/v0.10.0/docs/SCREENSHOTS.md)
+**Documentation:** [Installation guide](docs/INSTALLATION.md) ·
+[README](README.md) ·
+[Supported devices](docs/devices.csv) ·
+[Feature guide](docs/FEATURE_PARITY.md) ·
+[Screenshots](docs/SCREENSHOTS.md)
 
 Thanks to [@dahjin](https://github.com/dahjin) for the VXE R1 SE+ 2,32 report
 and follow-up testing in [issue #29](https://github.com/NasirA1991/atk-control/issues/29),

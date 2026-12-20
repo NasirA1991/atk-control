@@ -30,6 +30,17 @@ def extract_section(text: str, version: str) -> str:
 
 
 def render(body: str, version: str, repo: str) -> str:
+    # GitHub Releases has no repository-relative base for changelog links.
+    def expand_link(match: re.Match[str]) -> str:
+        label, path = match.groups()
+        base = (
+            f"https://raw.githubusercontent.com/{repo}"
+            if label.startswith("!")
+            else f"https://github.com/{repo}/blob"
+        )
+        return f"{label}({base}/v{version}/{path})"
+
+    body = re.sub(r"(!?\[[^\]\n]*\])\(((?:docs/|README\.md)[^\s)]*)\)", expand_link, body)
     return (
         f"## ATK Control {version}\n\n"
         f"{body}\n\n"
@@ -47,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--repo",
         default=os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO),
-        help="GitHub repository used in the footer links",
+        help="GitHub repository used for release links and images",
     )
     args = parser.parse_args(argv)
     version = args.version.removeprefix("v")

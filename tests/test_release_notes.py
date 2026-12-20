@@ -16,7 +16,7 @@ class ReleaseNotesTests(unittest.TestCase):
     def _run(self, changelog: Path, version: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "release_notes.py"),
-             version, "--changelog", str(changelog)],
+             version, "--changelog", str(changelog), "--repo", "example/project"],
             capture_output=True,
             text=True,
             check=False,
@@ -37,6 +37,22 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("- Current change", result.stdout)
             self.assertNotIn("- Next change", result.stdout)
             self.assertIn("**Full changelog:**", result.stdout)
+
+    def test_changelog_uses_local_files_and_release_pins_them_to_the_tag(self) -> None:
+        changelog = ROOT / "CHANGELOG.md"
+        body = changelog.read_text(encoding="utf-8").split("## 0.10.0 —", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("](docs/screenshots/tray-styles.png)", body)
+        self.assertNotIn("/v0.10.0/", body)
+        result = self._run(changelog, "0.10.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "https://raw.githubusercontent.com/example/project/v0.10.0/docs/screenshots/tray-styles.png",
+            result.stdout,
+        )
+        base = "https://github.com/example/project/blob/v0.10.0/"
+        self.assertIn(base + "docs/INSTALLATION.md#update-or-remove", result.stdout)
+        self.assertIn(base + "README.md", result.stdout)
+        self.assertIn("https://github.com/NasirA1991/atk-control/issues/29", result.stdout)
 
     def test_release_candidate_is_not_the_final_release(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
