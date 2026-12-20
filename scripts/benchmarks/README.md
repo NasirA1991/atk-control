@@ -91,6 +91,14 @@ cache conditions.
 - **Physical mouse scenarios** are unavailable while another ATK Control
   process owns the advisory vendor lock. The report records that limitation
   rather than bypassing the lock.
+- **Keep the desktop unlocked and prevent idle blanking during long runs.** A
+  screen lock or display-power transition can pause GTK timers and distort
+  show/hide latency, memory and CPU samples. Use an idle/sleep inhibitor for
+  unattended stress runs (for example
+  `systemd-inhibit --what=idle:sleep --mode=block ...`).
+- **Average more than one idle sample.** A single 60-second window can contain
+  one-off runtime activity; repeat idle checks before treating an outlier as a
+  stable baseline.
 - A shared GitHub-hosted runner introduces CPU, graphics and cache noise that
   is too high for absolute performance budgets. The intended use is a repeated
   run on reference hardware; a manual CI smoke run could still catch gross
