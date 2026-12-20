@@ -61,6 +61,16 @@ def info_for(unique_id: str = "") -> DeviceInfo:
     )
 
 
+def wired_info_for(unique_id: str = "") -> DeviceInfo:
+    return DeviceInfo(
+        path="/dev/hidraw-test",
+        vendor_id=0x373B,
+        product_id=0x0002,
+        product_name="MAD R +",
+        unique_id=unique_id,
+    )
+
+
 class NameTests(unittest.TestCase):
     def test_empty_fields_and_trimming_restore_defaults(self) -> None:
         self.assertEqual(
@@ -160,6 +170,71 @@ class IdentityTests(unittest.TestCase):
         for pairing in ("", "00 00 00", "FF FF FF"):
             identity = identity_from_device(state_for(rf_id=pairing), info_for("USB-1"))
             self.assertFalse(identity.has_strong)
+
+    def test_receiver_strong_key_ignores_the_dongle_serial(self):
+        first = identity_from_device(state_for(), info_for("USB-1"))
+        second = identity_from_device(state_for(), info_for("USB-2"))
+        assert first is not None and second is not None
+        self.assertEqual(first, second)
+        self.assertEqual(
+            identity_keys(first, "00" * 16),
+            identity_keys(second, "00" * 16),
+        )
+
+    def test_rf_pairing_is_case_and_space_normalised(self):
+        identities = [
+            identity_from_device(state_for(rf_id=pairing), info_for())
+            for pairing in ("A4 19 7C", "a4197c", "a4  19\t7c")
+        ]
+        self.assertTrue(all(identity is not None for identity in identities))
+        self.assertEqual(len(set(identities)), 1)
+        assert identities[0] is not None
+        self.assertEqual(identities[0].rf_id, "A4 19 7C")
+
+    def test_incomplete_state_cannot_treat_a_receiver_serial_as_a_mouse(self):
+        identity = identity_from_device(
+            state_for(via_receiver=False, wired=False, rf_id=""),
+            info_for("USB-1"),
+        )
+        assert identity is not None
+        self.assertEqual(identity.link, "receiver")
+        self.assertEqual(identity.hid_unique, "")
+        self.assertFalse(identity.has_strong)
+
+    def test_wired_hid_identifier_is_strong_and_placeholder_serials_are_not(self):
+        first = identity_from_device(
+            state_for(
+                via_receiver=False, wired=True, rf_id="", product_id=0x0002
+            ),
+            wired_info_for("WIRED-1"),
+        )
+        second = identity_from_device(
+            state_for(
+                via_receiver=False, wired=True, rf_id="", product_id=0x0002
+            ),
+            wired_info_for("WIRED-2"),
+        )
+        assert first is not None and second is not None
+        self.assertTrue(first.has_strong)
+        self.assertNotEqual(identity_keys(first, "00" * 16), identity_keys(second, "00" * 16))
+        for placeholder in (
+            "",
+            "0",
+            "0000",
+            "000000000000",
+            "FFFF-FFFF-FFFF",
+            "0000:0000:0000.0000",
+            "unknown",
+            "none",
+        ):
+            identity = identity_from_device(
+                state_for(
+                    via_receiver=False, wired=True, rf_id="", product_id=0x0002
+                ),
+                wired_info_for(placeholder),
+            )
+            assert identity is not None
+            self.assertFalse(identity.has_strong, placeholder)
 
     def test_raw_pairing_identifier_is_not_in_repr(self) -> None:
         identity = identity_from_device(state_for(), info_for("USB-RAW"))
@@ -699,6 +774,55 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(reloaded.automation_enabled())
         self.assertTrue(reloaded.set_automation_enabled(False))
         self.assertFalse(reloaded.automation_enabled())
+
+    def test_detection_requires_consent_and_persists(self) -> None:
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertIsNotNone(service.active_id)
+        self.assertFalse(service.detection_enabled())
+        self.assertFalse(service.detection_consent())
+        self.assertFalse(service.set_detection_enabled(True))
+        self.assertFalse(service.detection_enabled())
+        self.assertTrue(service.set_detection_enabled(True, consent=True))
+        self.assertTrue(service.detection_enabled())
+        self.assertTrue(service.detection_consent())
+        reloaded = GameProfileService(GameProfileStore.load(self.path))
+        reloaded.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertTrue(reloaded.detection_enabled())
+        self.assertTrue(reloaded.detection_consent())
+        self.assertTrue(reloaded.set_detection_enabled(False))
+        self.assertFalse(reloaded.detection_enabled())
+        self.assertTrue(reloaded.detection_consent())
+        self.assertTrue(reloaded.set_detection_enabled(True))
+        self.assertTrue(reloaded.detection_enabled())
+
+    def test_detection_links_include_the_linked_title_and_target(self) -> None:
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertTrue(
+            service.merge_scan(
+                [
+                    GameCandidate(
+                        id="steam:ctx:730",
+                        title="Counter-Strike 2",
+                        source="Steam",
+                        provider="steam",
+                        provider_id="730",
+                        context="ctx",
+                    )
+                ]
+            )
+        )
+        manual = service.add_manual_game("Manual")
+        assert manual is not None
+        self.assertTrue(service.set_game_links(2, ["steam:ctx:730", manual]))
+        self.assertEqual(
+            service.detection_links(),
+            (
+                ("steam", "730", "Counter-Strike 2", 2),
+                ("manual", manual.split(":")[-1], "Manual", 2),
+            ),
+        )
 
 
 if __name__ == "__main__":

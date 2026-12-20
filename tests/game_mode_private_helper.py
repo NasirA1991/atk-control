@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import gi
+import gi  # noqa: E402
 
 gi.require_version("Gio", "2.0")
 gi.require_version("GLib", "2.0")

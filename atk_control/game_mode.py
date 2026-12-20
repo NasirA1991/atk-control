@@ -95,6 +95,7 @@ class GameModeObserver:
         self._owner: str | None = None
         self._version: int | None = None
         self._refresh_id = 0
+        self._epoch = 0
         self._last: GameModeObservation | None = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -102,6 +103,8 @@ class GameModeObserver:
         if self._running:
             return
         self._running = True
+        self._epoch += 1
+        epoch = self._epoch
         self._initialized = False
         self._last = None
         self._emit(GameModeObservation(GAMEMODE_CONNECTING))
@@ -115,11 +118,12 @@ class GameModeObserver:
             GAMEMODE_INTERFACE,
             self._cancellable,
             self._proxy_ready,
-            None,
+            epoch,
         )
 
     def stop(self) -> None:
         self._running = False
+        self._epoch += 1
         if self._cancellable is not None:
             self._cancellable.cancel()
         if self._proxy is not None:
@@ -158,19 +162,19 @@ class GameModeObserver:
             logger.exception("GameMode observer callback failed")
 
     # -- bus callbacks -----------------------------------------------------
-    def _proxy_ready(self, _source, result, _user_data=None) -> None:
-        if not self._running:
+    def _proxy_ready(self, _source, result, epoch=None) -> None:
+        if not self._running or epoch != self._epoch:
             return
         try:
             proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error as exc:
-            if self._running:
+            if self._running and epoch == self._epoch:
                 self._emit(GameModeObservation(
                     GAMEMODE_UNAVAILABLE,
                     reason=f"The GameMode portal is not available: {exc.message}",
                 ))
             return
-        if not self._running:
+        if not self._running or epoch != self._epoch:
             return
         self._proxy = proxy
         self._connection = proxy.get_connection()
@@ -196,6 +200,7 @@ class GameModeObserver:
             return
         self._refresh_id += 1
         refresh_id = self._refresh_id
+        epoch = self._epoch
         # Address the observed unique owner, not the well-known name: a portal
         # stop during this call must not D-Bus-activate a replacement.
         self._connection.call(
@@ -209,11 +214,18 @@ class GameModeObserver:
             -1,
             self._cancellable,
             self._properties_ready,
-            refresh_id,
+            (refresh_id, epoch),
         )
 
-    def _properties_ready(self, connection, result, refresh_id) -> None:
-        if not self._running or refresh_id != self._refresh_id:
+    def _properties_ready(self, connection, result, token) -> None:
+        if not isinstance(token, tuple) or len(token) != 2:
+            return
+        refresh_id, epoch = token
+        if (
+            not self._running
+            or epoch != self._epoch
+            or refresh_id != self._refresh_id
+        ):
             return
         try:
             reply = connection.call_finish(result)

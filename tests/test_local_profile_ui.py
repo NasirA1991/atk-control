@@ -16,7 +16,6 @@ except (ImportError, ValueError):  # GTK/Adwaita unavailable
 from atk_control.game_profiles import (
     GameProfileService,
     GameProfileStore,
-    identity_from_device,
 )
 from atk_control.protocol import DeviceInfo
 from atk_control.state import MouseState

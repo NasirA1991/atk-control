@@ -1835,6 +1835,7 @@ class DemoWorker:
             self._state.profile in (1, 2, 3, 4)
             and not self._state.read_only
             and not self._state.telemetry_only
+            and self._state.can_write("profile")
         )
 
     @property
@@ -1884,11 +1885,16 @@ class DemoWorker:
         """Simulate the guarded transaction without HID writes or recovery files."""
         if action not in ("start", "restore") or target not in (1, 2, 3, 4):
             return False
+        identity = identity_from_device(self._state, self.device_info)
+        if source == "gamemode" and (identity is None or not identity.has_strong):
+            return False
+        if expected_identity is not None and identity != expected_identity:
+            return False
         if generation is not None and generation != self._generation:
             return False
         if not self.can_switch_profiles:
             return False
-        baseline = int(self._state.profile)
+        baseline = int(self._state.profile or 0)
         write_attempted = False
         interference = False
         if action == "start":

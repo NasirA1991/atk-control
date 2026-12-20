@@ -239,6 +239,17 @@ class GameSessionManagerTests(unittest.TestCase):
         self.scheduler.advance(END_DEBOUNCE_SECONDS)
         self.assertEqual([req.action for req in self.worker.requests], ["restore"])
 
+    def test_manual_start_can_use_a_suggested_target(self):
+        self.assertTrue(self.manager.manual_start(target=3))
+        self.assertEqual(self.worker.requests[0].target, 3)
+        self.worker.complete("applied")
+        self.assertEqual(self.manager.view.phase, "active")
+        self.assertEqual(self.manager.view.source, "manual")
+        self.assertEqual(self.manager.view.target, 3)
+        self.assertEqual(self.manager.view.baseline, 1)
+        self.assertEqual(self.manager.view.auto_target, 2)
+        self.assertFalse(self.manager.manual_start(target=0))
+
     def test_enrollment_change_never_restores_to_new_mouse(self):
         self.start_auto()
         self.finish_auto_start()
@@ -501,6 +512,38 @@ class GameSessionManagerTests(unittest.TestCase):
             self.assertEqual(self.scheduler.timers, {})
             self.assertEqual(self.worker.requests, [])
             self.assertEqual(self.observer.started, 1)
+
+    def test_close_stops_the_observer_and_releases_the_manual_hook(self) -> None:
+        self.enable_auto()
+        self.assertTrue(self.observer.running)
+        self.manager.close()
+        self.assertFalse(self.observer.running)
+        self.assertIsNone(self.worker.on_manual_intent)
+        self.assertEqual(self.scheduler.timers, {})
+        self.assertEqual(self.worker.requests, [])
+
+    def test_observer_toggle_is_bounded(self) -> None:
+        for _cycle in range(10):
+            self.enable_auto()
+            self.assertTrue(self.observer.running)
+            self.rule = AutoRule("e1", False, 2)
+            self.manager.refresh_rule()
+            self.assertFalse(self.observer.running)
+            self.assertEqual(self.scheduler.timers, {})
+        self.assertEqual(self.observer.stopped, 10)
+
+    def test_missing_profile_switch_capability_blocks_manual_and_auto(self) -> None:
+        self.worker.can_switch_profiles = False
+        self.manager.on_link(True)
+        self.assertFalse(self.manager.view.can_start_manual)
+        self.assertFalse(self.manager.manual_start())
+        self.enable_auto()
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.scheduler.advance(SETTLE_SECONDS)
+        self.observer.emit(GAMEMODE_ACTIVE)
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.assertEqual(self.manager.view.phase, "waiting")
+        self.assertEqual(self.worker.requests, [])
 
     def test_manual_intent_during_pending_start_clears_a_written_record(self) -> None:
         self.start_auto()

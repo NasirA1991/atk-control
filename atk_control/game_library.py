@@ -225,6 +225,7 @@ def parse_vdf(text: str) -> dict[str, object]:
             if position >= len(tokens):
                 raise ValueError("missing VDF value")
             value_token = tokens[position]
+            value: object
             if value_token is _OPEN:
                 value, position = parse_object(position + 1, depth + 1)
             elif value_token is _CLOSE or not isinstance(value_token, str):

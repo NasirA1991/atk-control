@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from atk_control import devices, session_recovery
+from atk_control.protocol import DeviceInfo
 from atk_control.state import MouseState
 from atk_control.worker import AutomationOutcome, DeviceWorker
 
@@ -90,13 +91,21 @@ class AutomationWorkerTests(unittest.TestCase):
         self.manual: list[str] = []
         self.worker.on_manual_intent = lambda method: self.manual.append(method)
 
-    def _request(self, action: str, target: int, expected_current: int | None = None) -> bool:
+    def _request(
+        self,
+        action: str,
+        target: int,
+        expected_current: int | None = None,
+        *,
+        source: str = "manual",
+    ) -> bool:
         return self.worker.request_profile_transition(
             session_id="session",
             action=action,
             target=target,
             expected_current=expected_current,
             generation=self.worker.generation,
+            source=source,
             callback=self.outcomes.append,
         )
 
@@ -113,6 +122,26 @@ class AutomationWorkerTests(unittest.TestCase):
                 via_receiver=True, rf_id=rf_id,
             )
 
+    def _wire(self, unique_id="WIRED-1"):
+        controller = self.controller
+        controller.info = DeviceInfo(
+            path=controller.path,
+            vendor_id=0x373B,
+            product_id=0x0002,
+            product_name="MAD R +",
+            unique_id=unique_id,
+        )
+        for key, state in controller.banks.items():
+            controller.banks[key] = replace(
+                state,
+                vendor_id=0x373B,
+                product_id=0x0002,
+                via_receiver=False,
+                wired=True,
+                receiver_pid=None,
+                rf_id="",
+            )
+
     def test_auto_requires_reliable_identity(self):
         self._pair("")
         self.worker._store_state(self.controller.state)
@@ -120,6 +149,45 @@ class AutomationWorkerTests(unittest.TestCase):
             session_id="a", action="start", target=2, source="gamemode",
             callback=self.outcomes.append,
         ))
+
+    def test_auto_rejects_placeholder_wired_identifiers(self):
+        for serial in ("000000000000", "FFFF-FFFF-FFFF", "unknown"):
+            with self.subTest(serial=serial):
+                self._wire(serial)
+                self.worker._store_state(self.controller.state)
+                self.assertFalse(self._request("start", 2, source="gamemode"))
+
+    def test_same_model_wired_replacement_blocks_start(self):
+        self._wire("WIRED-1")
+        self.worker._store_state(self.controller.state)
+        self.assertTrue(self._request("start", 2, source="gamemode"))
+        self.controller.info.unique_id = "WIRED-2"
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "stale")
+        self.assertFalse(self.outcomes[-1].write_attempted)
+        self.assertNotIn(("set_profile", 2), self.controller.calls)
+
+    def test_receiver_info_blocks_dongle_serial_identity(self):
+        controller = self.controller
+        controller.info = DeviceInfo(
+            path=controller.path,
+            vendor_id=0x373B,
+            product_id=0x1040,
+            product_name="MAD 8K dongle",
+            unique_id="DONGLE-SERIAL",
+        )
+        for key, state in controller.banks.items():
+            controller.banks[key] = replace(
+                state,
+                vendor_id=0x373B,
+                product_id=0x1040,
+                via_receiver=False,
+                wired=False,
+                receiver_pid=None,
+                rf_id="",
+            )
+        self.worker._store_state(controller.state)
+        self.assertFalse(self._request("start", 2, source="gamemode"))
 
     def test_stale_rule_cannot_target_a_new_pairing(self):
         self._pair()

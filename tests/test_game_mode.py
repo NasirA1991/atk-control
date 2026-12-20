@@ -6,6 +6,7 @@ from atk_control.game_mode import (
     GAMEMODE_ACTIVE,
     GAMEMODE_INACTIVE,
     GAMEMODE_UNAVAILABLE,
+    GameModeObserver,
     interpret_properties,
 )
 
@@ -49,6 +50,16 @@ class GameModeInterpretationTests(unittest.TestCase):
         observation = interpret_properties({"Active": False}, version=4)
         self.assertEqual(observation.state, GAMEMODE_INACTIVE)
         self.assertEqual(observation.version, 4)
+
+    def test_stale_observer_generation_callbacks_are_ignored(self) -> None:
+        seen = []
+        observer = GameModeObserver(seen.append)
+        observer._running = True
+        observer._epoch = 2
+        observer._proxy_ready(None, None, 1)
+        observer._properties_ready(None, None, (0, 1))
+        self.assertEqual(seen, [])
+        self.assertIsNone(observer._proxy)
 
 
 if __name__ == "__main__":

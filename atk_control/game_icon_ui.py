@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-import threading
 import weakref
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -31,11 +31,13 @@ class GameIconLoader:
         self._cache: OrderedDict[str, Gdk.Texture | None] = OrderedDict()
         self._pending: dict[str, list[Callable[[Gdk.Texture | None], None]]] = {}
         self._closed = False
-        self._lock = threading.Lock()
 
     def request(
         self, icon: dict[str, str] | None, callback: Callable[[Gdk.Texture | None], None]
     ) -> None:
+        if self._closed:
+            callback(None)
+            return
         if not icon or icon.get("kind") != "file":
             callback(None)
             return
@@ -55,11 +57,10 @@ class GameIconLoader:
         future = self._executor.submit(
             game_icons.load_icon_pixbuf, Path(value), size=32
         )
-        future.add_done_callback(
-            lambda completed, key=value: GLib.idle_add(
-                self._finished, key, completed
-            )
-        )
+        def finished(completed) -> None:
+            GLib.idle_add(self._finished, value, completed)
+
+        future.add_done_callback(finished)
 
     def _finished(self, key: str, future) -> bool:
         if self._closed:
@@ -84,10 +85,19 @@ class GameIconLoader:
                 logger.exception("game icon callback failed")
         return False
 
+    def invalidate(self, value: str | None = None) -> None:
+        """Drop one cached path, or all paths after a library rescan."""
+        if value is None:
+            self._cache.clear()
+        else:
+            self._cache.pop(value, None)
+
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        self._pending.clear()
+        self._cache.clear()
         self._executor.shutdown(wait=False, cancel_futures=True)
 
 
@@ -132,11 +142,14 @@ class GameAvatar:
         self._image.set_visible(False)
         self.widget.append(self._fallback)
         self.widget.append(self._image)
+        self._file_icon: dict[str, str] | None = None
+        self._loader: GameIconLoader | None = None
         if self._show_theme_icon(icon):
             return
         if icon and icon.get("kind") == "file" and loader is not None:
-            reference = weakref.ref(self)
-            loader.request(icon, lambda texture, ref=reference: _apply_texture(ref, texture))
+            self._file_icon = icon
+            self._loader = loader
+            self.widget.connect("map", self._load_file_icon)
 
     def _show_theme_icon(self, icon: dict[str, str] | None) -> bool:
         if not icon or icon.get("kind") != "theme":
@@ -166,6 +179,15 @@ class GameAvatar:
         self._image.set_pixel_size(self.size)
         self._image.set_visible(True)
         self._fallback.set_visible(False)
+
+    def _load_file_icon(self, *_args) -> None:
+        icon = self._file_icon
+        loader = self._loader
+        if icon is None or loader is None:
+            return
+        self._file_icon = None
+        reference = weakref.ref(self)
+        loader.request(icon, partial(_apply_texture, reference))
 
 
 def _apply_texture(

@@ -61,6 +61,8 @@ class GLibScheduler:
         return GLib.timeout_add(max(1, int(seconds * 1000)), fire)
 
     def cancel(self, token: object) -> None:
+        if not isinstance(token, (int, str)):
+            return
         try:
             GLib.source_remove(int(token))
         except (TypeError, ValueError):
@@ -292,8 +294,14 @@ class GameSessionManager:
         self._settle_idle_phase()
         self._notify()
 
-    def manual_start(self) -> bool:
+    def manual_start(self, target: int | None = None) -> bool:
         if self._closed:
+            return False
+        if target is not None and (
+            isinstance(target, bool) or not isinstance(target, int) or not 1 <= target <= 4
+        ):
+            self._message = "That profile is not available."
+            self._notify()
             return False
         if not self._can_start_manual():
             self._message = self._start_refusal_message()
@@ -303,7 +311,7 @@ class GameSessionManager:
             self._cancel_timer()
         if self._source_state == GAMEMODE_ACTIVE:
             self._handled_active = True
-        return self._begin_start(SOURCE_MANUAL, automatic=False)
+        return self._begin_start(SOURCE_MANUAL, automatic=False, target=target)
 
     def end_session(self) -> bool:
         if self._closed or self._session is None or self._pending is not None:
@@ -352,8 +360,10 @@ class GameSessionManager:
             return False
         if self._recovery is None and not self._recovery_unreadable:
             return False
-        session_id = self._recovery.get("session_id") if self._recovery else None
         if self._recovery is not None:
+            session_id = self._recovery.get("session_id")
+            if not isinstance(session_id, str):
+                return False
             if not session_recovery.clear_if_session(session_id):
                 self._message = "Could not clear the previous session record."
                 self._notify()
@@ -754,11 +764,18 @@ class GameSessionManager:
             self._notify()
 
     # -- guarded start/end requests ----------------------------------------
-    def _begin_start(self, source: str, *, automatic: bool) -> bool:
+    def _begin_start(
+        self,
+        source: str,
+        *,
+        automatic: bool,
+        target: int | None = None,
+    ) -> bool:
         rule = self._rule
         if rule is None or self._session is not None or self._pending is not None:
             return False
-        if rule.target not in (1, 2, 3, 4) or not self._link:
+        chosen_target = rule.target if target is None else target
+        if chosen_target not in (1, 2, 3, 4) or not self._link:
             return False
         if self._recovery is not None or self._recovery_unreadable:
             self._message = "Resolve the previous gaming session before starting another."
@@ -779,7 +796,7 @@ class GameSessionManager:
         session = _Session(
             session_id=session_id,
             source=source,
-            target=rule.target,
+            target=chosen_target,
             baseline=None,
             generation=getattr(self.worker, "generation", None),
             enrollment_id=rule.enrollment_id,
@@ -789,7 +806,7 @@ class GameSessionManager:
             session_id=session_id,
             enrollment_id=rule.enrollment_id,
             source=source,
-            target=rule.target,
+            target=chosen_target,
             expected_current=None,
             session=session,
             from_auto=(source == SOURCE_GAMEMODE),
@@ -1218,6 +1235,10 @@ class GameSessionManager:
         session = self._session
         pending = self._pending
         record = self._recovery
+        phase: str
+        source: str | None
+        baseline: int | None
+        target: int | None
         if session is not None:
             phase = self._phase
             source = session.source

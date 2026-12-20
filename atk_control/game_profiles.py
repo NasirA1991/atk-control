@@ -14,6 +14,7 @@ import hmac
 import json
 import math
 import os
+import re
 import secrets
 import stat
 import tempfile
@@ -22,7 +23,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, cast
 
 from . import config
 from .game_preview import snapshot_from_state, validate_snapshot
@@ -147,12 +148,11 @@ class DeviceIdentity:
 
     @property
     def strong_material(self) -> str:
-        tokens: list[str] = []
-        if self.rf_id:
-            tokens.append("rf:" + self.rf_id)
-        if self.hid_unique:
-            tokens.append("hid:" + self.hid_unique)
-        return "\n".join(sorted(tokens))
+        # A receiver's USB serial identifies the dongle, not the mouse paired
+        # to it.  Only the pairing token may form a strong receiver key.
+        if self.link == "receiver":
+            return "rf:" + self.rf_id if self.rf_id else ""
+        return "hid:" + self.hid_unique if self.hid_unique else ""
 
     @property
     def context_material(self) -> str:
@@ -190,12 +190,13 @@ def identity_from_device(
         product_id = int(info.product_id or 0)
     if not vendor_id and not product_id and state.cid is None and state.mid is None:
         return None
-    if state.via_receiver:
+    info_is_receiver = bool(getattr(info, "is_receiver", False))
+    if state.via_receiver or info_is_receiver:
         link = "receiver"
-        rf_id = (state.rf_id or "").strip()
-        if rf_id.upper() in {"00 00 00", "FF FF FF"}:
-            rf_id = ""
+        rf_id = _normalize_rf_id(state.rf_id)
         receiver_pid = state.receiver_pid
+        if receiver_pid is None and info_is_receiver and info is not None:
+            receiver_pid = info.product_id
     elif state.wired:
         link = "wired"
         rf_id = ""
@@ -204,7 +205,12 @@ def identity_from_device(
         link = "unknown"
         rf_id = ""
         receiver_pid = None
-    hid_unique = (info.unique_id if info is not None else "").strip()
+    # A receiver's HID_UNIQ belongs to the dongle.  It must not make a mouse
+    # unique, nor make the same pairing look like a new device after a dongle
+    # serial change.
+    hid_unique = ""
+    if link != "receiver":
+        hid_unique = _normalize_hid_unique(info.unique_id if info is not None else "")
     return DeviceIdentity(
         protocol=(state.protocol or "v1"),
         vendor_id=vendor_id,
@@ -216,6 +222,37 @@ def identity_from_device(
         rf_id=rf_id,
         hid_unique=hid_unique,
     )
+
+
+def _normalize_rf_id(value: object) -> str:
+    """Return a stable three-byte pairing token, or empty when unreliable."""
+    if not isinstance(value, str):
+        return ""
+    compact = "".join(value.split()).upper()
+    if (
+        len(compact) != 6
+        or any(char not in "0123456789ABCDEF" for char in compact)
+        or compact in {"000000", "FFFFFF"}
+    ):
+        return ""
+    return " ".join(compact[index:index + 2] for index in range(0, 6, 2))
+
+
+def _normalize_hid_unique(value: object) -> str:
+    """Reject empty and obvious placeholder serials before using HID_UNIQ."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if len(value) < 4:
+        return ""
+    if any(unicodedata.category(char) in {"Cc", "Cs", "Cf"} for char in value):
+        return ""
+    compact = re.sub(r"[\s:.\-]", "", value).casefold()
+    if len(compact) < 4 or len(set(compact)) == 1:
+        return ""
+    if compact in {"unknown", "none", "null", "default", "notset", "n/a"}:
+        return ""
+    return value
 
 
 def _keyed_digest(salt: str, kind: str, material: str) -> str:
@@ -430,7 +467,7 @@ def _validate_game_record(game_id: str, raw: object) -> dict[str, Any]:
         "icon_custom": icon_custom,
         "manual": manual,
         "context_path": context_path,
-        "added": float(added),
+        "added": float(cast(float, added)),
     }
 
 
@@ -450,6 +487,22 @@ def _default_automation() -> dict[str, Any]:
         "source": DEFAULT_AUTOMATION_SOURCE,
         "target": None,
     }
+
+
+def _default_detection() -> dict[str, Any]:
+    return {"enabled": False, "consent": False}
+
+
+def _validate_detection(raw: object) -> dict[str, Any]:
+    if raw is None:
+        return _default_detection()
+    if not isinstance(raw, dict):
+        raise ValueError("Game detection data is invalid.")
+    enabled = raw.get("enabled", False)
+    consent = raw.get("consent", False)
+    if not isinstance(enabled, bool) or not isinstance(consent, bool):
+        raise ValueError("Game detection data is invalid.")
+    return {"enabled": enabled, "consent": consent}
 
 
 def _validate_automation(raw: object) -> dict[str, Any]:
@@ -512,14 +565,16 @@ def _validate_enrollment(raw: object) -> dict[str, Any]:
             raise ValueError("Game links are invalid.")
         links[game_id] = slot
     automation = _validate_automation(raw.get("automation"))
+    detection = _validate_detection(raw.get("detection"))
     return {
-        "created": float(created),
+        "created": float(cast(float, created)),
         "strong": strong,
         "weak": weak,
         "names": names,
         "snapshots": validated_snapshots,
         "links": links,
         "automation": automation,
+        "detection": detection,
     }
 
 
@@ -808,6 +863,7 @@ class GameProfileStore:
             "snapshots": {},
             "links": {},
             "automation": _default_automation(),
+            "detection": _default_detection(),
         }
         if not self._commit(candidate):
             return None
@@ -1092,6 +1148,48 @@ class GameProfileStore:
             return _default_automation()
         return dict(record["automation"])
 
+    def detection(self, enrollment_id: str | None) -> dict[str, Any]:
+        if not enrollment_id:
+            return _default_detection()
+        record = self._data["enrollments"].get(enrollment_id)
+        if record is None:
+            return _default_detection()
+        return dict(record["detection"])
+
+    def set_detection_enabled(
+        self,
+        enrollment_id: str,
+        enabled: object,
+        *,
+        consent: object = _UNSET,
+    ) -> bool:
+        if not self.writable:
+            return False
+        if enrollment_id not in self._data["enrollments"]:
+            self.error = "That local mouse is not available."
+            return False
+        if not isinstance(enabled, bool):
+            self.error = "Game detection state is invalid."
+            return False
+        detection = self._data["enrollments"][enrollment_id]["detection"]
+        if consent is not _UNSET and not isinstance(consent, bool):
+            self.error = "Game detection state is invalid."
+            return False
+        effective_consent = detection["consent"] if consent is _UNSET else consent
+        if enabled and not effective_consent:
+            self.error = "Confirm the local detection notice before enabling it."
+            return False
+        if detection["enabled"] == enabled and (
+            consent is _UNSET or detection["consent"] == consent
+        ):
+            self.error = None
+            return True
+        candidate = copy.deepcopy(self._data)
+        candidate["enrollments"][enrollment_id]["detection"]["enabled"] = enabled
+        if consent is not _UNSET:
+            candidate["enrollments"][enrollment_id]["detection"]["consent"] = consent
+        return self._commit(candidate)
+
     def snapshot(self, enrollment_id: str, slot: int) -> dict[str, Any] | None:
         if not enrollment_id:
             return None
@@ -1364,6 +1462,35 @@ class GameProfileService:
         self._publish(notify=True)
         return saved
 
+    def detection_links(self) -> tuple[tuple[str, str, str, int], ...]:
+        """Return linked games that a title detector can look up."""
+        links = self.links()
+        if not links:
+            return ()
+        result: list[tuple[str, str, str, int]] = []
+        for game_id, slot in links.items():
+            game = self.game(game_id)
+            if game is not None:
+                result.append((game.provider, game.provider_id, game.title, slot))
+        result.sort(key=lambda item: (item[2].casefold(), item[0], item[1], item[3]))
+        return tuple(result)
+
+    def detection_enabled(self) -> bool:
+        return bool(self.store.detection(self._active).get("enabled", False))
+
+    def detection_consent(self) -> bool:
+        return bool(self.store.detection(self._active).get("consent", False))
+
+    def set_detection_enabled(self, enabled: bool, *, consent: bool | None = None) -> bool:
+        if self._active is None or not self.store.writable:
+            return False
+        kwargs = {}
+        if consent is not None:
+            kwargs["consent"] = bool(consent)
+        saved = self.store.set_detection_enabled(self._active, bool(enabled), **kwargs)
+        self._publish(notify=True)
+        return saved
+
     def merge_scan(
         self,
         candidates: Sequence[GameCandidate],
@@ -1414,6 +1541,8 @@ class GameProfileService:
         return saved
 
     def snapshot(self, slot: int) -> dict[str, Any] | None:
+        if self._active is None:
+            return None
         return self.store.snapshot(self._active, slot)
 
     def capture_snapshot(

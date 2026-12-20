@@ -19,6 +19,18 @@ class ReceiverPairingTests(unittest.TestCase):
             self.assertTrue(status["online"])
             self.assertEqual(status["rf_id"], expected)
 
+    def test_zero_or_oversized_status_declarations_are_not_evidence(self):
+        for length in (0, 11, 255):
+            reply = bytes([3, 0, 0, 0, length, 1, 0xAA, 0xBB, 0xCC])
+            transport = SimpleNamespace(_simple_command=lambda _, frame=reply: frame)
+            self.assertIsNone(protocol.CompxTransport.receiver_online(transport))
+
+    def test_trailing_frame_bytes_are_not_pairing_identity(self):
+        frame = bytes([3, 0, 0, 0, 10, 1, 0xAA, 0xBB, 0xCC, 0, 0, 0, 0, 0, 0, 0])
+        transport = SimpleNamespace(_simple_command=lambda _, frame=frame: frame)
+        status = protocol.CompxTransport.receiver_online(transport)
+        self.assertEqual(status["rf_id"], "CC BB AA")
+
 
 class ChecksumTests(unittest.TestCase):
     def test_battery_query_from_capture(self) -> None:
