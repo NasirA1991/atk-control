@@ -122,6 +122,36 @@ class UserInstallTests(unittest.TestCase):
             text = (ROOT / path).read_text(encoding="utf-8")
             self.assertIn(f"org.gnome.Sdk//{runtime}", text, path)
 
+    def test_flatpak_manifest_installs_the_full_package_and_required_permissions(self) -> None:
+        manifest = (
+            ROOT / "packaging/flatpak/io.github.atkcontrol.AtkControl.yml"
+        ).read_text(encoding="utf-8")
+        for needed in (
+            "  - --device=all",
+            "  - --talk-name=org.kde.StatusNotifierWatcher",
+            "  - --own-name=io.github.atkcontrol.AtkControl.StatusNotifierItem",
+            "cp -r atk_control data /app/share/atk-control/",
+            "packaging/flatpak/atk-control.sh /app/bin/atk-control",
+            "packaging/flatpak/atkctl /app/bin/atkctl",
+            "packaging/flatpak/launcher.py /app/share/atk-control/launcher.py",
+            "data/applications/io.github.atkcontrol.AtkControl.desktop",
+            "data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml",
+            "LICENSE /app/share/licenses/atk-control/LICENSE",
+            "type: dir",
+            "path: ../..",
+        ):
+            self.assertIn(needed, manifest)
+        for workflow in (
+            ".github/workflows/flatpak.yml",
+            ".github/workflows/release.yml",
+        ):
+            text = (ROOT / workflow).read_text(encoding="utf-8")
+            self.assertIn(
+                "sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils",
+                text,
+                workflow,
+            )
+
     def test_staged_custom_prefix_desktop_uses_the_runtime_launcher(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             destdir = Path(temp) / "staging"
