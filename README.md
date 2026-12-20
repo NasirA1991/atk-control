@@ -71,9 +71,9 @@ These [0.10 development previews](docs/SCREENSHOTS.md) use demo data. Your mouse
 | **Buttons · Assign a click or DPI action** | **Lighting · Adjust the DPI indicator** |
 | ![Physical buttons and their assigned actions](docs/screenshots/buttons.png) | ![DPI indicator effects, brightness and speed](docs/screenshots/lighting.png) |
 | **Device · Check the mouse and receiver** | **Preferences · Set up battery alerts** |
-| ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Tray styles, startup options and battery notifications](docs/screenshots/preferences.png) |
+| ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Preferences with tray selector, monochrome appearance, startup options and battery notifications](docs/screenshots/preferences.png) |
 | **Connection help · Find a missing mouse** | **Tray · Choose how to show battery life** |
-| ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Seven tray styles including a ring, bars and a percentage](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
+| ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, percentage, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
 
 ## Common questions
 

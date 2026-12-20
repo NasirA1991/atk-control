@@ -49,6 +49,26 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(data["start_hidden"])
         self.assertNotIn("x", data)
 
+    def test_tray_style_and_appearance_round_trip_and_fallbacks(self) -> None:
+        self.assertTrue(config.save({
+            "tray_icon_style": "ring_number",
+            "tray_color_mode": "light",
+            "tray_status_colors": False,
+        }))
+        data = config.load()
+        self.assertEqual(data["tray_icon_style"], "ring_number")
+        self.assertEqual(data["tray_color_mode"], "light")
+        self.assertFalse(data["tray_status_colors"])
+        self.write({
+            "tray_icon_style": "quad",
+            "tray_color_mode": [],
+            "tray_status_colors": "false",
+        })
+        data = config.load()
+        self.assertEqual(data["tray_icon_style"], config.DEFAULT_TRAY_STYLE)
+        self.assertEqual(data["tray_color_mode"], config.DEFAULT_TRAY_COLOR_MODE)
+        self.assertTrue(data["tray_status_colors"])
+
     def test_low_battery_threshold_is_bounded(self) -> None:
         self.assertEqual(config.DEFAULTS["low_battery_threshold"], 15)
         self.write({"low_battery_threshold": 999})

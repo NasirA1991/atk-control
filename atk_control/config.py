@@ -26,14 +26,30 @@ TRAY_STYLES = [
     ("ring", "Ring"),
     ("number", "Number"),
     ("stack", "Stacked"),
+    ("mouse", "Mouse gauge"),
+    ("signature", "ATK signature"),
+    ("dial", "Performance dial"),
+    ("capsule", "Charge capsule"),
+    ("rail", "Side rail"),
+    ("hex_progress", "Hex progress"),
+    ("digits", "Digits only"),
+    ("ring_number", "Numeric ring"),
 ]
 DEFAULT_TRAY_STYLE = "hex"
+TRAY_COLOR_MODES = [
+    ("color", "Colour"),
+    ("light", "Light monochrome (dark panels)"),
+    ("dark", "Dark monochrome (light panels)"),
+]
+DEFAULT_TRAY_COLOR_MODE = "color"
 
 DEFAULTS: dict[str, Any] = {
     "start_hidden": False,
     "low_battery_notifications": True,
     "low_battery_threshold": 15,
     "tray_icon_style": DEFAULT_TRAY_STYLE,
+    "tray_color_mode": DEFAULT_TRAY_COLOR_MODE,
+    "tray_status_colors": True,
     "live_refresh_seconds": 3.0,
     "full_refresh_seconds": 30.0,
 }
@@ -95,6 +111,12 @@ def sanitize(stored: object) -> dict:
     style = stored.get("tray_icon_style")
     if isinstance(style, str) and style in {key for key, _label in TRAY_STYLES}:
         data["tray_icon_style"] = style
+    mode = stored.get("tray_color_mode")
+    if isinstance(mode, str) and mode in dict(TRAY_COLOR_MODES):
+        data["tray_color_mode"] = mode
+    data["tray_status_colors"] = _valid_bool(
+        stored.get("tray_status_colors"), DEFAULTS["tray_status_colors"]
+    )
     live = _valid_seconds(
         stored.get("live_refresh_seconds"), DEFAULTS["live_refresh_seconds"], 2.0, 120.0
     )

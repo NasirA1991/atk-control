@@ -79,6 +79,7 @@ class AtkApplication(Adw.Application):
         try:
             from .tray import Tray
 
+            preferences = config.load()
             tray = Tray(
                 app_name=config.APP_NAME,
                 on_open=self._show_window,
@@ -91,7 +92,11 @@ class AtkApplication(Adw.Application):
                 on_straight=self._tray_straight,
                 on_profile=self._tray_profile,
                 on_style=self._tray_style,
-                style=config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE),
+                style=preferences.get("tray_icon_style", config.DEFAULT_TRAY_STYLE),
+                color_mode=preferences.get(
+                    "tray_color_mode", config.DEFAULT_TRAY_COLOR_MODE
+                ),
+                status_colors=preferences.get("tray_status_colors", True),
                 on_unavailable=self._tray_unavailable,
             )
             self.tray = tray
@@ -373,6 +378,8 @@ class AtkApplication(Adw.Application):
             self.worker.submit("profile", profile)
 
     def _tray_style(self, style: str) -> None:
+        if style not in dict(config.TRAY_STYLES):
+            return
         preferences = config.load()
         preferences["tray_icon_style"] = style
         if not config.save(preferences):

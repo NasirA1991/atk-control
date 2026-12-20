@@ -1,27 +1,27 @@
 """StatusNotifierItem tray icon with a compact quick-action menu.
 
-Seven icons share the same data but not the same silhouette: a hexagonal battery
-gauge, a transparent four-bar level indicator, a reticle with percentage, a
-shape-only battery, a progress ring, a large percentage with a level bar and a
-stacked-cell meter. They are intentionally unlike the tray icon of RAWM Control.
+Artwork and native-size pixmaps are supplied by tray_icons.
 """
 
 from __future__ import annotations
 
 import logging
-import math
 import os
 from typing import Callable
 
-import cairo
 import dbus
 import dbus.mainloop.glib
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 
 from . import capabilities, devices
-from .config import DEFAULT_TRAY_STYLE, TRAY_STYLES
+from .config import DEFAULT_TRAY_COLOR_MODE, DEFAULT_TRAY_STYLE, TRAY_COLOR_MODES, TRAY_STYLES
 from .state import MouseState
+from .tray_icons import ICON_SIZE as ICON_SIZE
+from .tray_icons import _argb_pixmap as _argb_pixmap
+from .tray_icons import _stack_fill_count as _stack_fill_count
+from .tray_icons import render_tray_icon as render_tray_icon
+from .tray_icons import render_tray_pixmaps
 
 logger = logging.getLogger(__name__)
 
@@ -48,16 +48,7 @@ ID_DPI_BASE = 40
 ID_PROFILE_BASE = 60
 ID_STYLE_BASE = 80
 
-ICON_SIZE = 64
 STYLE_KEYS = [key for key, _label in TRAY_STYLES]
-ACCENT = (1.0, 0.42, 0.24)
-CYAN = (0.19, 0.84, 0.77)
-INK = (0.035, 0.04, 0.055)
-WHITE = (1.0, 1.0, 1.0)
-GREY = (0.55, 0.57, 0.62)
-RED = (1.0, 0.32, 0.31)
-YELLOW = (1.0, 0.72, 0.22)
-GREEN = (0.33, 0.86, 0.47)
 
 
 def _dbus_pixmap(pixmap: list[tuple[int, int, bytes]]):
@@ -73,366 +64,6 @@ def _dbus_pixmap(pixmap: list[tuple[int, int, bytes]]):
             signature="iiay",
         ))
     return dbus.Array(items, signature="(iiay)")
-
-
-def _argb_pixmap(surface: cairo.ImageSurface) -> list[tuple[int, int, bytes]]:
-    surface.flush()
-    data = bytes(surface.get_data())
-    width, height = surface.get_width(), surface.get_height()
-    stride = surface.get_stride()
-    out = bytearray(width * height * 4)
-    for y in range(height):
-        row = data[y * stride:y * stride + width * 4]
-        base = y * width * 4
-        end = base + width * 4
-        # Cairo ARGB32 is BGRA on little-endian hosts; SNI wants ARGB.
-        out[base:end:4] = row[3::4]
-        out[base + 1:end:4] = row[2::4]
-        out[base + 2:end:4] = row[1::4]
-        out[base + 3:end:4] = row[0::4]
-    return [(width, height, bytes(out))]
-
-
-def _canvas():
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, ICON_SIZE, ICON_SIZE)
-    ctx = cairo.Context(surface)
-    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-    ctx.set_line_join(cairo.LINE_JOIN_ROUND)
-    return surface, ctx
-
-
-def _rounded(ctx, x, y, w, h, r):
-    r = min(r, w / 2, h / 2)
-    ctx.new_sub_path()
-    ctx.arc(x + w - r, y + r, r, -math.pi / 2, 0)
-    ctx.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
-    ctx.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
-    ctx.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
-    ctx.close_path()
-
-
-def _hex(ctx, cx, cy, radius):
-    for index in range(6):
-        angle = -math.pi / 2 + index * math.pi / 3
-        x = cx + radius * math.cos(angle)
-        y = cy + radius * math.sin(angle)
-        if index == 0:
-            ctx.move_to(x, y)
-        else:
-            ctx.line_to(x, y)
-    ctx.close_path()
-
-
-def _text(ctx, value, cx, cy, size, color=WHITE, outline=0.0):
-    ctx.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    ctx.set_font_size(size)
-    ext = ctx.text_extents(value)
-    x = cx - ext.width / 2 - ext.x_bearing
-    y = cy - ext.height / 2 - ext.y_bearing
-    ctx.move_to(x, y)
-    ctx.text_path(value)
-    if outline:
-        ctx.set_line_width(outline)
-        ctx.set_source_rgba(*INK, 0.92)
-        ctx.stroke_preserve()
-    ctx.set_source_rgba(*color, 1.0)
-    ctx.fill()
-
-
-def _level_color(state: MouseState | None, connected: bool):
-    if not connected or state is None or state.battery is None:
-        return GREY
-    level = state.battery
-    if state.charging:
-        return CYAN
-    if level <= 15:
-        return RED
-    if level <= 35:
-        return YELLOW
-    return GREEN
-
-
-def _battery_text(state: MouseState | None, connected: bool) -> str:
-    if not connected or state is None or state.battery is None:
-        return "—"
-    return str(max(0, min(100, state.battery)))
-
-
-def _number_text(state: MouseState | None, connected: bool) -> str:
-    if not connected:
-        return "—"
-    if state is None or state.battery is None:
-        return "?"
-    return str(max(0, min(100, state.battery)))
-
-
-def _indicator_color(state: MouseState | None, connected: bool):
-    """Colour for the large Number numeral.
-
-    Normal readings stay white; only low and charging readings take a colour.
-    """
-    if not connected or state is None or state.battery is None:
-        return GREY
-    if state.charging:
-        return CYAN
-    if state.battery <= 15:
-        return RED
-    return WHITE
-
-
-def render_hex_icon(state: MouseState | None, connected: bool):
-    surface, ctx = _canvas()
-    color = _level_color(state, connected)
-    charging = connected and state is not None and bool(state.charging)
-    border = CYAN if charging else (ACCENT if connected else (0.42, 0.44, 0.48))
-    _hex(ctx, 32, 32, 29)
-    ctx.set_source_rgba(*INK, 0.94)
-    ctx.fill_preserve()
-    ctx.set_line_width(3.6)
-    ctx.set_source_rgba(*border, 0.98)
-    ctx.stroke()
-
-    # A clipped inner fill gives the gauge a clear level even in monochrome.
-    if connected and state is not None and state.battery is not None:
-        level = max(0, min(100, state.battery)) / 100.0
-        ctx.save()
-        _hex(ctx, 32, 32, 26)
-        ctx.clip()
-        ctx.set_source_rgba(*color, 0.16)
-        ctx.rectangle(4, 62 - 56 * level, 56, 56 * level)
-        ctx.fill()
-        ctx.restore()
-
-    value = _battery_text(state, connected)
-    size = 27 if len(value) <= 2 else 20
-    _text(ctx, value, 32, 35, size, WHITE, 1.8)
-
-    # A cyan border is the charging cue.
-    if charging:
-        ctx.set_source_rgba(*CYAN, 0.95)
-        ctx.arc(48, 12, 4.0, 0, 2 * math.pi)
-        ctx.fill()
-        ctx.set_line_width(1.4)
-        ctx.set_source_rgba(*INK, 0.9)
-        ctx.stroke()
-    if not connected:
-        ctx.set_line_width(3.0)
-        ctx.set_source_rgba(*ACCENT, 0.8)
-        ctx.move_to(21, 21)
-        ctx.line_to(43, 43)
-        ctx.move_to(43, 21)
-        ctx.line_to(21, 43)
-        ctx.stroke()
-    return _argb_pixmap(surface)
-
-
-def render_bars_icon(state: MouseState | None, connected: bool):
-    """Transparent four-bar level indicator: no frame, no text, no glyph."""
-    surface, ctx = _canvas()
-    color = _level_color(state, connected)
-    if connected and state is not None and state.battery is not None:
-        level = max(0, min(100, state.battery))
-    else:
-        level = 0
-
-    bar_width = 9.0
-    gap = 4.5
-    total = 4 * bar_width + 3 * gap
-    start_x = (ICON_SIZE - total) / 2
-    baseline = 55.0
-    heights = (16.0, 26.0, 36.0, 46.0)
-    for index, bar_height in enumerate(heights):
-        x = start_x + index * (bar_width + gap)
-        _rounded(ctx, x, baseline - bar_height, bar_width, bar_height, 3.0)
-        # One lit bar per quarter, plus a faint full track for context.
-        if connected and level >= (index + 1) * 25 - 8:
-            ctx.set_source_rgba(*color, 1.0)
-        elif connected and level > index * 25:
-            ctx.set_source_rgba(*color, 0.48)
-        else:
-            ctx.set_source_rgba(1.0, 1.0, 1.0, 0.13)
-        ctx.fill()
-    return _argb_pixmap(surface)
-
-
-def render_reticle_icon(state: MouseState | None, connected: bool):
-    """A transparent aiming reticle with the percentage inside."""
-    surface, ctx = _canvas()
-    color = _level_color(state, connected) if connected else (0.55, 0.57, 0.62)
-    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-    ctx.set_line_join(cairo.LINE_JOIN_ROUND)
-    ctx.set_line_width(4.2)
-    ctx.set_source_rgba(*color, 0.98)
-    arm = 14.0
-    near = 10.0
-    far = 54.0
-    for sx, sy, dx, dy in (
-        (near, near, 1, 1),
-        (far, near, -1, 1),
-        (far, far, -1, -1),
-        (near, far, 1, -1),
-    ):
-        ctx.move_to(sx + dx * arm, sy)
-        ctx.line_to(sx, sy)
-        ctx.line_to(sx, sy + dy * arm)
-    ctx.stroke()
-
-    value = _battery_text(state, connected)
-    size = 25 if len(value) <= 2 else 19
-    _text(ctx, value, 32, 34, size, WHITE, 2.0)
-
-    if connected and state is not None and state.charging:
-        ctx.set_line_width(2.4)
-        ctx.set_source_rgba(*CYAN, 1.0)
-        ctx.arc(32, 6.5, 3.0, 0, 2 * math.pi)
-        ctx.stroke()
-    return _argb_pixmap(surface)
-
-
-def render_battery_icon(state: MouseState | None, connected: bool):
-    """Shape-only battery: fill, no percentage, distinct offline/unknown."""
-    surface, ctx = _canvas()
-    known = connected and state is not None and state.battery is not None
-    color = _level_color(state, connected)
-
-    def body():
-        _rounded(ctx, 7, 17, 44, 30, 7)
-
-    body()
-    ctx.set_source_rgba(*INK, 0.96)
-    ctx.fill_preserve()
-    ctx.set_source_rgba(*color, 0.98)
-    ctx.set_line_width(3.6)
-    ctx.stroke()
-    _rounded(ctx, 51, 24, 6, 16, 3)
-    ctx.set_source_rgba(*INK, 0.96)
-    ctx.fill_preserve()
-    ctx.set_source_rgba(*color, 0.98)
-    ctx.set_line_width(2.8)
-    ctx.stroke()
-
-    if known and state is not None and state.battery is not None:
-        ctx.save()
-        body()
-        ctx.clip()
-        level = max(0, min(100, state.battery)) / 100.0
-        ctx.rectangle(11, 21, 36 * level, 22)
-        ctx.set_source_rgba(*color, 0.90)
-        ctx.fill()
-        ctx.restore()
-
-    if not connected:
-        ctx.set_source_rgba(*GREY, 1.0)
-        ctx.set_line_width(3.2)
-        ctx.move_to(21, 32)
-        ctx.line_to(37, 32)
-        ctx.stroke()
-    elif state is None or state.battery is None:
-        _text(ctx, "?", 26, 33.5, 24, WHITE, 1.6)
-    return _argb_pixmap(surface)
-
-
-def render_ring_icon(state: MouseState | None, connected: bool):
-    """Shape-only progress ring with a transparent center.
-
-    The ring itself carries the contrast; the empty center follows the panel
-    background instead of painting an opaque dark disc on a light theme.
-    """
-    surface, ctx = _canvas()
-    known = connected and state is not None and state.battery is not None
-    color = _level_color(state, connected)
-
-    ctx.set_line_width(7.0)
-    ctx.arc(32, 32, 22, 0, 2 * math.pi)
-    ctx.set_source_rgba(*GREY, 0.38)
-    ctx.stroke()
-    if known and state is not None and state.battery is not None:
-        ctx.set_line_width(7.0)
-        ctx.arc(
-            32, 32, 22, -math.pi / 2,
-            -math.pi / 2 + 2 * math.pi * max(0, min(100, state.battery)) / 100,
-        )
-        ctx.set_source_rgba(*color, 1.0)
-        ctx.stroke()
-    elif not connected:
-        ctx.set_line_width(3.2)
-        ctx.set_source_rgba(*GREY, 1.0)
-        ctx.move_to(24, 32)
-        ctx.line_to(40, 32)
-        ctx.stroke()
-    else:
-        _text(ctx, "?", 32, 35, 23, GREY, 0.0)
-    return _argb_pixmap(surface)
-
-
-def render_number_icon(state: MouseState | None, connected: bool):
-    """Large percentage with a thin level bar underneath."""
-    surface, ctx = _canvas()
-    known = connected and state is not None and state.battery is not None
-    value = _number_text(state, connected)
-    size = 31 if len(value) <= 2 else 22
-    _text(ctx, value, 32, 27.5, size, _indicator_color(state, connected), 2.0)
-
-    # The bar is fixed wider than the three-digit number so the digits never
-    # overhang it, and it keeps its footprint in every state.
-    bar_x, bar_y, bar_w, bar_h = 9.0, 49.5, 46.0, 5.0
-    _rounded(ctx, bar_x, bar_y, bar_w, bar_h, 2.5)
-    ctx.set_source_rgba(*GREY, 0.34)
-    ctx.fill()
-    if known and state is not None and state.battery is not None and state.battery > 0:
-        ctx.save()
-        _rounded(ctx, bar_x, bar_y, bar_w, bar_h, 2.5)
-        ctx.clip()
-        level = max(0, min(100, state.battery)) / 100.0
-        ctx.rectangle(bar_x, bar_y, bar_w * level, bar_h)
-        ctx.set_source_rgba(*_level_color(state, connected), 0.98)
-        ctx.fill()
-        ctx.restore()
-    return _argb_pixmap(surface)
-
-
-def _stack_fill_count(state: MouseState | None, connected: bool) -> int:
-    if not connected or state is None or state.battery is None or state.battery <= 0:
-        return 0
-    return min(5, math.ceil(max(0, min(100, state.battery)) / 20))
-
-
-def render_stack_icon(state: MouseState | None, connected: bool):
-    """Five stacked cells, one per 20%, using the normal charge colours."""
-    surface, ctx = _canvas()
-    filled = _stack_fill_count(state, connected)
-    fill_color = _level_color(state, connected)
-
-    cell_x, cell_w, cell_h, gap, top = 18.0, 28.0, 6.4, 3.0, 10.0
-    for index in range(5):
-        y = top + index * (cell_h + gap)
-        _rounded(ctx, cell_x, y, cell_w, cell_h, cell_h / 2)
-        ctx.set_source_rgba(*GREY, 0.50)
-        ctx.fill()
-        if filled >= 5 - index:
-            _rounded(ctx, cell_x, y, cell_w, cell_h, cell_h / 2)
-            ctx.set_source_rgba(*fill_color, 1.0)
-            ctx.fill()
-
-    if not connected or state is None or state.battery is None:
-        _text(ctx, _number_text(state, connected), 32, 34, 27, WHITE, 1.6)
-    return _argb_pixmap(surface)
-
-
-_RENDERERS = {
-    "hex": render_hex_icon,
-    "bars": render_bars_icon,
-    "reticle": render_reticle_icon,
-    "battery": render_battery_icon,
-    "ring": render_ring_icon,
-    "number": render_number_icon,
-    "stack": render_stack_icon,
-}
-
-
-def render_tray_icon(state: MouseState | None, connected: bool,
-                      style: str = DEFAULT_TRAY_STYLE):
-    return _RENDERERS.get(style, render_hex_icon)(state, connected)
 
 
 class TrayMenu(dbus.service.Object):
@@ -503,6 +134,8 @@ class Tray(dbus.service.Object):
         on_style: Callable[[str], None],
         style: str = DEFAULT_TRAY_STYLE,
         on_unavailable: Callable[[], None] | None = None,
+        color_mode: str = DEFAULT_TRAY_COLOR_MODE,
+        status_colors: bool = True,
     ) -> None:
         DBusGMainLoop(set_as_default=True)
         self.bus = dbus.SessionBus()
@@ -526,14 +159,16 @@ class Tray(dbus.service.Object):
         self.on_profile = on_profile
         self.on_style = on_style
         self.style = style if style in STYLE_KEYS else DEFAULT_TRAY_STYLE
+        self.color_mode = color_mode if color_mode in dict(TRAY_COLOR_MODES) else DEFAULT_TRAY_COLOR_MODE
+        self.status_colors = status_colors
         self.state: MouseState | None = None
         self.connected = False
         self.caps = devices.default_capabilities()
         self.polling_rates = [125, 250, 500, 1000]
         self._dpi_values: list[int] = []
         self._message = "Waiting for an ATK/VXE mouse"
-        self._icon = render_tray_icon(None, False, self.style)
-        self._icon_key: tuple[object, ...] = (self.style, False, None, None)
+        self._icon = self._render_icon()
+        self._icon_key: tuple[object, ...] = self._current_icon_key()
         self._menu_key: tuple[object, ...] | None = None
         self._revision = 1
         self._status = "Passive"
@@ -671,9 +306,9 @@ class Tray(dbus.service.Object):
         else:
             self._message = message or "No ATK/VXE mouse connected"
             self._status = "Passive"
-        icon_key = (self.style, self.connected, state.battery if state else None, state.charging if state else None)
+        icon_key = self._current_icon_key()
         if icon_key != self._icon_key:
-            self._icon = render_tray_icon(state, self.connected, self.style)
+            self._icon = self._render_icon()
             self._icon_key = icon_key
             self._emit("NewIcon")
         if self._message != message_before:
@@ -705,6 +340,29 @@ class Tray(dbus.service.Object):
             self.menu.LayoutUpdated(self._revision, 0)
             self._emit_menu_properties()
 
+    def _current_icon_key(self):
+        return (self.style, self.connected,
+                self.state.battery if self.state else None,
+                self.state.charging if self.state else None,
+                self.color_mode, self.status_colors)
+
+    def _render_icon(self):
+        return render_tray_pixmaps(
+            self.state, self.connected, self.style,
+            color_mode=self.color_mode, status_colors=self.status_colors,
+        )
+
+    def set_appearance(self, color_mode: str, status_colors: bool) -> None:
+        if color_mode not in dict(TRAY_COLOR_MODES):
+            return
+        if (self.color_mode, self.status_colors) == (color_mode, status_colors):
+            return
+        self.color_mode = color_mode
+        self.status_colors = status_colors
+        self._icon = self._render_icon()
+        self._icon_key = self._current_icon_key()
+        self._emit("NewIcon")
+
     def set_style(self, style: str) -> None:
         if style not in STYLE_KEYS:
             return
@@ -714,8 +372,8 @@ class Tray(dbus.service.Object):
             self._emit_menu_properties()
             return
         self.style = style
-        self._icon = render_tray_icon(self.state, self.connected, style)
-        self._icon_key = (style, self.connected, self.state.battery if self.state else None, self.state.charging if self.state else None)
+        self._icon = self._render_icon()
+        self._icon_key = self._current_icon_key()
         self._menu_key = None
         self._revision += 1
         self._emit("NewIcon")

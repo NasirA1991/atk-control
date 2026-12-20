@@ -164,6 +164,17 @@ class TrayLifecycleTests(unittest.TestCase):
             self.assertEqual(app._preferences()["tray_icon_style"], "number")
             self.assertEqual(load.call_count, 2)
 
+    def test_unknown_or_retired_tray_style_is_not_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": folder}
+        ):
+            config.save({"tray_icon_style": "ring"})
+            app = AtkApplication.__new__(AtkApplication)
+            app.tray = None
+            app.window = None
+            app._tray_style("quad")
+            self.assertEqual(config.load()["tray_icon_style"], "ring")
+
     def test_start_minimized_config_is_passed_to_the_application(self) -> None:
         with patch("atk_control.app.config.load", return_value={
             "start_hidden": True,

@@ -16,10 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from atk_control import config  # noqa: E402
-from atk_control.ui import MainWindow  # noqa: E402
+from atk_control.ui import MainWindow, TrayStyleChooser  # noqa: E402
 from atk_control.worker import DemoWorker  # noqa: E402
 
 
@@ -34,7 +34,11 @@ def walk(widget):
 def check(window: MainWindow) -> None:
     pages = {page.get_name() for page in window.stack.get_pages()}
     assert {"overview", "device", "preferences", "empty"} <= pages, pages
-    assert len(window.style_buttons) == len(config.TRAY_STYLES)
+    assert window.tray_style_name.get_text() == dict(config.TRAY_STYLES)[window._tray_style]
+    assert window.tray_style_preview.get_paintable().get_width() == 32
+    assert not hasattr(window, "style_buttons")
+    assert not hasattr(window, "tray_preview_dropdown")
+    assert not hasattr(window, "tray_panel_dropdown")
     labels = [
         widget.get_css_classes()
         for widget in walk(window)
@@ -60,7 +64,6 @@ def check(window: MainWindow) -> None:
     window.on_state(state, set(), None)
     assert window.stack.get_visible_child_name() == "preferences"
     assert all(button.get_sensitive() for button in window.nav_buttons.values())
-    assert all(button.get_sensitive() for button in window.style_buttons.values())
 
     extras = replace(state, cid=1, mid=62, model_name="ATK F1 V3 Ultimate+",
                      sensor="PAW3955", wheel_guard_ms=30, dpi_toggle_enabled=False,
@@ -106,8 +109,30 @@ def check(window: MainWindow) -> None:
 
     selected_style = window._tray_style
     window.set_tray_style("bars")
-    assert "active" in window.style_buttons["bars"].get_css_classes()
+    assert window.tray_style_name.get_text() == "Signal bars"
+    assert window.tray_style_preview.get_paintable().get_width() == 32
     window.set_tray_style(selected_style)
+
+    # Appearance is separate from style selection and reverts on a failed save.
+    persisted = config.load()
+    before_mode = window.tray_color_dropdown.get_selected()
+    with patch("atk_control.ui.config.save", return_value=False):
+        window.tray_color_dropdown.set_selected(
+            (before_mode + 1) % len(config.TRAY_COLOR_MODES)
+        )
+    assert window.tray_color_dropdown.get_selected() == before_mode
+    assert config.load() == persisted
+    light = list(dict(config.TRAY_COLOR_MODES)).index("light")
+    window.tray_color_dropdown.set_selected(light)
+    assert window._tray_color_mode == "light"
+    assert window.tray_status_row.get_sensitive()
+    window.tray_status_switch.set_active(False)
+    assert not window._tray_status_colors
+    window.tray_status_switch.set_active(True)
+    window.tray_color_dropdown.set_selected(
+        list(dict(config.TRAY_COLOR_MODES)).index("color")
+    )
+    assert not window.tray_status_row.get_sensitive()
 
     experimental = replace(state, support="experimental", protocol="v1",
                             read_only=False, telemetry_only=False)
@@ -185,6 +210,36 @@ def check(window: MainWindow) -> None:
         window._refresh_intervals_changed(window.live_refresh)
     assert window.live_refresh.get_value() == persisted["live_refresh_seconds"]
     assert window.full_refresh.get_value() == persisted["full_refresh_seconds"]
+
+    window.open_tray_chooser()
+    chooser = window._tray_chooser
+    assert chooser is not None
+    assert len(chooser.choices) == len(config.TRAY_STYLES)
+    assert len(chooser.pictures) == len(config.TRAY_STYLES)
+    assert all(picture.get_paintable().get_width() == 32 for picture in chooser.pictures)
+    assert chooser.flow.get_selection_mode() == Gtk.SelectionMode.SINGLE
+    assert chooser.flow.get_activate_on_single_click()
+    assert all(child.get_focusable() for child in chooser.choices.values())
+    assert sum(marker.get_visible() for marker in chooser.markers.values()) == 1
+
+    calls = []
+    keyboard = TrayStyleChooser(
+        window._tray_style,
+        window._tray_color_mode,
+        window._tray_status_colors,
+        calls.append,
+    )
+    keyboard.close = lambda: None
+    target = "bars" if window._tray_style != "bars" else "hex"
+    keyboard.flow.select_child(keyboard.choices[target])
+    assert keyboard.markers[target].get_visible()
+    assert sum(marker.get_visible() for marker in keyboard.markers.values()) == 1
+    assert keyboard._on_key(None, Gdk.KEY_Escape, 0, 0)
+    assert calls == []
+    keyboard.flow.select_child(keyboard.choices[target])
+    assert keyboard._on_key(None, Gdk.KEY_Return, 0, 0)
+    assert calls == [target]
+    chooser.close()
 
 
 def main() -> int:

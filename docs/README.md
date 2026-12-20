@@ -32,6 +32,7 @@
 | [0.10.0 technical review](audit/technical-review-0.10.md) | Capability audit, HUB 3.2.37 evidence, defects and roadmap |
 | [Hardware-safety review](audit/hardware-safety-review-0.10.md) | Independent review of the 0.10 safety follow-up and remaining blockers |
 | [Receiver safety follow-up](audit/receiver-review-0.10.md) | Simulated pairing changes during edits, saves and live reads |
+| [Tray picker review](audit/tray-picker-review-0.10.md) | Feature review, chooser redesign, icon comparison and validation |
 | [Protocol reference](PROTOCOL.md) | Identify transports, decode registers and review owner observations |
 | [Security](../SECURITY.md) | Understand device access and report privacy |
 | [Release checklist](RELEASING.md) | Prepare a version, publish packages and verify the result |

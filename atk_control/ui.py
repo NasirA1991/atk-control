@@ -190,23 +190,26 @@ window {
     border-color: #ff6b3d;
     color: #1b0d08;
 }
-.tray-style-button {
-    border-radius: 12px;
-    padding: 8px 6px 7px;
-    background-color: alpha(currentColor, 0.04);
+.tray-choice {
+    border-radius: 14px;
+    padding: 9px 7px;
+    background-color: alpha(currentColor, 0.035);
     border: 1px solid alpha(currentColor, 0.07);
 }
-.tray-style-button:hover {
-    background-color: alpha(currentColor, 0.08);
+.tray-choice:hover {
+    background-color: alpha(currentColor, 0.075);
 }
-.tray-style-button.active {
-    background-color: alpha(#ff6b3d, 0.14);
+.tray-choice.selected {
+    background-color: alpha(#ff6b3d, 0.12);
     border-color: #ff6b3d;
 }
-.tray-style-label {
-    font-size: 11px;
-    font-weight: 700;
-    opacity: 0.78;
+.tray-choice-label {
+    font-size: 12px;
+    font-weight: 650;
+    opacity: 0.82;
+}
+.tray-choice-check {
+    color: #ff8a62;
 }
 .header-device {
     font-size: 11px;
@@ -315,6 +318,45 @@ def _theme_fg(widget, alpha: float = 1.0) -> tuple[float, float, float, float]:
         return (color.red, color.green, color.blue, alpha)
     except Exception:
         return (1.0, 1.0, 1.0, alpha)
+
+
+TRAY_PREVIEW_BATTERY = 76
+_TRAY_PREVIEW_STATE = MouseState(battery=TRAY_PREVIEW_BATTERY, charging=False)
+
+
+def _tray_texture(
+    style: str,
+    size: int,
+    color_mode: str,
+    status_colors: bool,
+) -> Gdk.Texture | None:
+    """Render one fixed 76% sample of a tray style for GTK previews."""
+    try:
+        from .tray_icons import render_tray_icon
+
+        pixmap = render_tray_icon(
+            _TRAY_PREVIEW_STATE,
+            True,
+            style,
+            size=size,
+            color_mode=color_mode,
+            status_colors=status_colors,
+        )
+    except ImportError:
+        return None
+    width, height, data = pixmap[0]
+    rgba = bytearray(len(data))
+    rgba[0::4] = data[1::4]
+    rgba[1::4] = data[2::4]
+    rgba[2::4] = data[3::4]
+    rgba[3::4] = data[0::4]
+    return Gdk.MemoryTexture.new(
+        width,
+        height,
+        Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
+        GLib.Bytes.new(bytes(rgba)),
+        width * 4,
+    )
 
 
 class BatteryRail(Gtk.DrawingArea):
@@ -455,6 +497,186 @@ class LightingPreview(Gtk.DrawingArea):
         ctx.show_text(text)
 
 
+class TrayStyleChooser(Adw.Dialog):
+    """Keyboard-friendly tray icon picker with one preview per style."""
+
+    def __init__(
+        self,
+        current_style: str,
+        color_mode: str,
+        status_colors: bool,
+        on_choose,
+    ) -> None:
+        super().__init__()
+        self.set_title("Tray icon")
+        self.set_content_width(620)
+        self.set_content_height(470)
+        self._on_choose = on_choose
+        self._labels = dict(config.TRAY_STYLES)
+        self.choices: dict[str, Gtk.FlowBoxChild] = {}
+        self.markers: dict[str, Gtk.Image] = {}
+        self.pictures: list[Gtk.Picture] = []
+
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        content.set_margin_start(18)
+        content.set_margin_end(18)
+        content.append(self._label(
+            f"Preview at {TRAY_PREVIEW_BATTERY}% battery. "
+            "Use arrow keys to move, Enter to choose and Esc to cancel.",
+            "row-sub", wrap=True,
+        ))
+
+        self.flow = Gtk.FlowBox()
+        self.flow.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.flow.set_activate_on_single_click(True)
+        self.flow.set_homogeneous(True)
+        self.flow.set_max_children_per_line(4)
+        self.flow.set_min_children_per_line(2)
+        self.flow.set_row_spacing(8)
+        self.flow.set_column_spacing(8)
+        self.flow.set_valign(Gtk.Align.START)
+        self.flow.set_focusable(True)
+        self.flow.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Tray icon styles"],
+        )
+
+        for key, label in config.TRAY_STYLES:
+            texture = _tray_texture(key, 32, color_mode, status_colors)
+            picture = Gtk.Picture()
+            picture.set_size_request(32, 32)
+            picture.set_can_shrink(False)
+            picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+            picture.set_halign(Gtk.Align.CENTER)
+            picture.set_can_target(False)
+            if texture is not None:
+                picture.set_paintable(texture)
+            picture.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+            self.pictures.append(picture)
+
+            name = Gtk.Label(
+                label=label,
+                xalign=0.5,
+                justify=Gtk.Justification.CENTER,
+                wrap=True,
+            )
+            name.add_css_class("tray-choice-label")
+            name.set_can_target(False)
+            name.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            tile.set_valign(Gtk.Align.CENTER)
+            tile.append(picture)
+            tile.append(name)
+
+            marker = Gtk.Image(icon_name="object-select-symbolic")
+            marker.add_css_class("tray-choice-check")
+            marker.set_halign(Gtk.Align.END)
+            marker.set_valign(Gtk.Align.START)
+            marker.set_margin_top(4)
+            marker.set_margin_end(4)
+            marker.set_visible(False)
+            marker.set_can_target(False)
+            marker.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+
+            overlay = Gtk.Overlay()
+            overlay.set_child(tile)
+            overlay.add_overlay(marker)
+
+            child = Gtk.FlowBoxChild()
+            child.add_css_class("tray-choice")
+            child.set_focusable(True)
+            child.set_child(overlay)
+            child.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            self.choices[key] = child
+            self.markers[key] = marker
+            self.flow.append(child)
+
+        self.flow.connect("selected-children-changed", self._on_selection_changed)
+        self.flow.connect("child-activated", self._on_child_activated)
+        self.connect("map", self._on_map)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(self.flow)
+        content.append(scroller)
+        toolbar.set_content(content)
+        self.set_child(toolbar)
+
+        initial = self.choices.get(current_style)
+        if initial is None:
+            initial = next(iter(self.choices.values()))
+        self.flow.select_child(initial)
+        self._on_selection_changed(self.flow)
+
+        escape = Gtk.EventControllerKey.new()
+        escape.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        escape.connect("key-pressed", self._on_key)
+        self.add_controller(escape)
+
+    @staticmethod
+    def _label(text: str, css: str | None = None, wrap: bool = False) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0.0)
+        label.set_wrap(wrap)
+        if css:
+            label.add_css_class(css)
+        return label
+
+    def _on_selection_changed(self, _flow) -> None:
+        selected = self.flow.get_selected_children()
+        selected_child = selected[0] if selected else None
+        for key, child in self.choices.items():
+            active = child is selected_child
+            self.markers[key].set_visible(active)
+            if active:
+                child.add_css_class("selected")
+            else:
+                child.remove_css_class("selected")
+            label = self._labels[key]
+            child.update_property(
+                [Gtk.AccessibleProperty.LABEL],
+                [f"{label}, selected" if active else label],
+            )
+
+    def _on_child_activated(self, _flow, child) -> None:
+        for key, candidate in self.choices.items():
+            if candidate is child:
+                self._on_choose(key)
+                break
+        self.close()
+
+    def _on_key(self, _controller, keyval, _keycode, _state) -> bool:
+        if keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            focus = self.get_focus()
+            if focus is not None and not (
+                focus is self.flow or self.flow.is_ancestor(focus)
+            ):
+                return False
+            selected = self.flow.get_selected_children()
+            if selected:
+                self._on_child_activated(self.flow, selected[0])
+            return True
+        return False
+
+    def _on_map(self, *_args) -> None:
+        GLib.idle_add(self._focus_selected)
+
+    def _focus_selected(self) -> bool:
+        selected = self.flow.get_selected_children()
+        if selected and selected[0].get_mapped():
+            selected[0].grab_focus()
+        elif self.flow.get_mapped():
+            self.flow.grab_focus()
+        return False
+
+
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, worker, initial_page: str | None = None) -> None:
         super().__init__(title="ATK Control")
@@ -474,7 +696,12 @@ class MainWindow(Adw.ApplicationWindow):
         self._color_timers: dict[int, int] = {}
         self._color_guards: dict[int, RequestGuard | None] = {}
         self._state_generation: int | None = None
-        self._tray_style = config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE)
+        preferences = config.load()
+        self._tray_style = preferences["tray_icon_style"]
+        self._tray_color_mode = preferences["tray_color_mode"]
+        self._tray_status_colors = preferences["tray_status_colors"]
+        self._updating_tray_appearance = False
+        self._tray_chooser: TrayStyleChooser | None = None
         self._last_page = initial_page or "overview"
         self.metric_buttons: dict[str, Gtk.Button] = {}
         self.metric_labels: dict[str, tuple[str, str]] = {}
@@ -1639,34 +1866,54 @@ class MainWindow(Adw.ApplicationWindow):
         page, root = self._page("Preferences", "")
 
         tray, body = self._card("Tray icon")
-        flow = Gtk.FlowBox()
-        flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        flow.set_homogeneous(True)
-        flow.set_max_children_per_line(7)
-        flow.set_min_children_per_line(4)
-        flow.set_row_spacing(8)
-        flow.set_column_spacing(8)
-        self.style_buttons: dict[str, Gtk.Button] = {}
-        for key, label in config.TRAY_STYLES:
-            texture = self._tray_style_texture(key)
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            if texture is not None:
-                picture = Gtk.Picture.new_for_paintable(texture)
-                picture.set_size_request(52, 52)
-                picture.set_can_shrink(True)
-                picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-                box.append(picture)
-            box.append(self._label(label, "tray-style-label"))
-            button = Gtk.Button()
-            button.add_css_class("tray-style-button")
-            button.set_size_request(78, -1)
-            button.set_child(box)
-            self._set_a11y_label(button, f"Tray icon style: {label}")
-            button.connect("clicked", lambda _b, k=key: self._tray_style_selected(k))
-            self.style_buttons[key] = button
-            flow.append(button)
-        body.append(flow)
+        selected_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.tray_style_preview = Gtk.Picture()
+        self.tray_style_preview.set_size_request(32, 32)
+        self.tray_style_preview.set_can_shrink(False)
+        self.tray_style_preview.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.tray_style_preview.set_valign(Gtk.Align.CENTER)
+        self.tray_style_preview.set_tooltip_text(
+            f"Tray icon preview at {TRAY_PREVIEW_BATTERY}% battery"
+        )
+        selected_row.append(self.tray_style_preview)
+        self.tray_style_name = self._label("", "row-title")
+        self.tray_style_name.set_hexpand(True)
+        self.tray_style_name.set_valign(Gtk.Align.CENTER)
+        selected_row.append(self.tray_style_name)
+        self.tray_change_button = Gtk.Button(label="Change…")
+        self.tray_change_button.add_css_class("pill")
+        self.tray_change_button.set_valign(Gtk.Align.CENTER)
+        self._set_a11y_label(self.tray_change_button, "Change tray icon style")
+        self.tray_change_button.connect("clicked", lambda *_: self.open_tray_chooser())
+        selected_row.append(self.tray_change_button)
+        body.append(selected_row)
         root.append(tray)
+
+        appearance, body = self._card("Tray appearance")
+        self.tray_color_dropdown = Gtk.DropDown.new_from_strings(
+            [label for _key, label in config.TRAY_COLOR_MODES]
+        )
+        self.tray_color_dropdown.set_selected(
+            list(dict(config.TRAY_COLOR_MODES)).index(self._tray_color_mode)
+        )
+        self._setting_row(
+            "Colour mode",
+            "Choose colour, or a light or dark monochrome icon for your panel.",
+            self.tray_color_dropdown,
+            body,
+        )
+        self.tray_status_switch = Gtk.Switch()
+        self.tray_status_switch.set_active(self._tray_status_colors)
+        self.tray_status_row = self._setting_row(
+            "Status colours",
+            "Use cyan, red and yellow for charging and low battery in monochrome mode.",
+            self.tray_status_switch,
+            body,
+        )
+        self.tray_status_row.set_sensitive(self._tray_color_mode != "color")
+        self.tray_color_dropdown.connect("notify::selected", self._tray_appearance_changed)
+        self.tray_status_switch.connect("notify::active", self._tray_appearance_changed)
+        root.append(appearance)
 
         desktop, body = self._card("Desktop")
         self.autostart = Gtk.Switch()
@@ -1773,32 +2020,8 @@ class MainWindow(Adw.ApplicationWindow):
         body.append(hub_button)
         root.append(links)
 
-        self._update_tray_style_buttons()
+        self._update_tray_style_display()
         return page
-
-    @staticmethod
-    def _tray_style_texture(style: str) -> Gdk.Texture | None:
-        try:
-            from .tray import render_tray_icon
-
-            pixmap = render_tray_icon(
-                MouseState(battery=76, charging=False), True, style
-            )
-        except ImportError:
-            return None
-        width, height, data = pixmap[0]
-        rgba = bytearray(len(data))
-        rgba[0::4] = data[1::4]
-        rgba[1::4] = data[2::4]
-        rgba[2::4] = data[3::4]
-        rgba[3::4] = data[0::4]
-        return Gdk.MemoryTexture.new(
-            width,
-            height,
-            Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
-            GLib.Bytes.new(bytes(rgba)),
-            width * 4,
-        )
 
     # -------------------------------------------------------------- handlers
     def _worker_generation(self) -> int | None:
@@ -2130,24 +2353,83 @@ class MainWindow(Adw.ApplicationWindow):
 
     def set_tray_style(self, style: str) -> None:
         """Apply a tray-style change coming from the application or tray."""
+        if style not in dict(config.TRAY_STYLES):
+            style = config.DEFAULT_TRAY_STYLE
         self._tray_style = style
-        self._update_tray_style_buttons()
+        self._update_tray_style_display()
 
     def _tray_style_selected(self, style: str) -> None:
         app = self.get_application()
         app.activate_action("tray-style", GLib.Variant.new_string(style))
         self.set_tray_style(style)
 
-    def _update_tray_style_buttons(self) -> None:
-        for key, button in self.style_buttons.items():
-            active = key == self._tray_style
-            if active:
-                button.add_css_class("active")
-            else:
-                button.remove_css_class("active")
-            label = dict(config.TRAY_STYLES)[key]
-            suffix = ", selected" if active else ""
-            self._set_a11y_label(button, f"Tray icon style: {label}{suffix}")
+    def open_tray_chooser(self) -> None:
+        if self._tray_chooser is not None:
+            return
+        chooser = TrayStyleChooser(
+            self._tray_style,
+            self._tray_color_mode,
+            self._tray_status_colors,
+            self._tray_style_selected,
+        )
+        chooser.connect("closed", self._tray_chooser_closed)
+        self._tray_chooser = chooser
+        chooser.present(self)
+
+    def _tray_chooser_closed(self, *_args) -> None:
+        self._tray_chooser = None
+
+    def _update_tray_style_display(self) -> None:
+        styles = dict(config.TRAY_STYLES)
+        label = styles.get(self._tray_style, styles[config.DEFAULT_TRAY_STYLE])
+        self.tray_style_name.set_text(label)
+        texture = _tray_texture(
+            self._tray_style,
+            32,
+            self._tray_color_mode,
+            self._tray_status_colors,
+        )
+        if texture is not None:
+            self.tray_style_preview.set_paintable(texture)
+        self._set_a11y_label(
+            self.tray_style_preview,
+            f"Selected tray icon: {label}, preview at {TRAY_PREVIEW_BATTERY}% battery",
+        )
+        if self._tray_chooser is not None:
+            child = self._tray_chooser.choices.get(self._tray_style)
+            if child is not None and not child.is_selected():
+                self._tray_chooser.flow.select_child(child)
+
+    def _tray_appearance_changed(self, *_args) -> None:
+        if self._updating_tray_appearance:
+            return
+        mode = config.TRAY_COLOR_MODES[
+            self.tray_color_dropdown.get_selected()
+        ][0]
+        status_colors = self.tray_status_switch.get_active()
+        data = config.load()
+        data["tray_color_mode"] = mode
+        data["tray_status_colors"] = status_colors
+        if not config.save(data):
+            self._updating_tray_appearance = True
+            try:
+                self.tray_color_dropdown.set_selected(
+                    list(dict(config.TRAY_COLOR_MODES)).index(self._tray_color_mode)
+                )
+                self.tray_status_switch.set_active(self._tray_status_colors)
+            finally:
+                self._updating_tray_appearance = False
+            self.toast("Could not save tray appearance.")
+            return
+        self._tray_color_mode = mode
+        self._tray_status_colors = status_colors
+        self.tray_status_row.set_sensitive(mode != "color")
+        app = self.get_application()
+        if app is not None:
+            tray = getattr(app, "tray", None)
+            if tray is not None:
+                tray.set_appearance(mode, status_colors)
+        self._update_tray_style_display()
 
     # --------------------------------------------------------------- updates
     def _caps(self) -> devices.Capabilities:

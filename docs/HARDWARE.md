@@ -56,7 +56,7 @@ The VXE Dragonfly R2 and other recognised variants can provide limited informati
 | **Buttons** | Standard clicks, back and forward, DPI actions and disabled buttons. Some mice have a sixth button underneath. |
 | **Lighting** | Turn the DPI indicator off or choose steady or breathing effects. |
 | **Device** | Select the active cable or receiver, inspect firmware, switch among up to four profiles or save a support report. |
-| **Preferences** | Choose a tray style, startup behaviour, refresh intervals and low-battery alerts. |
+| **Preferences** | Choose a tray style, colour or monochrome appearance, startup behaviour, refresh intervals and low-battery alerts. |
 
 The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz, a 4K at 4,000 Hz and an 8K at 8,000 Hz. The mouse may impose a lower limit. Use [`atkctl caps`](CLI.md#read-only-commands) to check this connection.
 
