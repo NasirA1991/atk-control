@@ -184,6 +184,27 @@ class ConfigTests(unittest.TestCase):
                 custom,
             )
 
+    def test_migration_skips_unreadable_text_and_custom_links(self) -> None:
+        path = config.autostart_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\xff")
+        self.assertFalse(config.migrate_autostart())
+        self.assertEqual(path.read_bytes(), b"\xff")
+        custom = path.with_suffix(".custom")
+        path.rename(custom)
+        custom.write_text(config.AUTOSTART_CONTENT, encoding="utf-8")
+        path.symlink_to(custom)
+        self.assertFalse(config.migrate_autostart())
+        self.assertTrue(path.is_symlink())
+
+    def test_migration_preserves_private_permissions(self) -> None:
+        self.write_autostart(config.AUTOSTART_CONTENT)
+        path = config.autostart_path()
+        path.chmod(0o600)
+        with patch.dict(os.environ, {"APPIMAGE": "/opt/ATK.AppImage"}):
+            self.assertTrue(config.migrate_autostart())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_autostart_disabled_by_desktop_entry_fields(self) -> None:
         self.write_autostart("[Desktop Entry]\nHidden=true\n")
         self.assertFalse(config.is_autostart_enabled())

@@ -216,7 +216,9 @@ def _desktop_exec(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("%", "%%")
     for character in ('"', "`", "$"):
         escaped = escaped.replace(character, "\\" + character)
-    if any(character in special for character in value):
+    # Desktop files decode key-file escapes before parsing Exec arguments.
+    escaped = escaped.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    if any(character in special for character in value) or "\r" in value:
         return f'"{escaped}"'
     return value
 
@@ -295,7 +297,7 @@ def set_autostart(enabled: bool) -> bool:
 
 
 def _write_autostart(content: str) -> bool:
-    """Atomically replace the autostart entry while preserving its mode."""
+    """Atomically replace an entry without widening existing permissions."""
     path = autostart_path()
     temporary: str | None = None
     try:
@@ -303,8 +305,12 @@ def _write_autostart(content: str) -> bool:
         fd, temporary = tempfile.mkstemp(
             prefix=".atk-control-autostart-", suffix=".desktop", dir=path.parent, text=True
         )
-        os.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            try:
+                mode = path.lstat().st_mode & 0o644
+            except FileNotFoundError:
+                mode = 0o644
+            os.fchmod(handle.fileno(), mode)
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
@@ -327,8 +333,10 @@ def migrate_autostart() -> bool:
         return False
     path = autostart_path()
     try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return False
         content = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeError):
         return False
     if content != AUTOSTART_CONTENT:
         return False
