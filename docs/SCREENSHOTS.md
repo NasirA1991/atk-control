@@ -38,6 +38,7 @@ generators.
 | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, shortcut and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
 | **Recovery confirmation** | |
 | <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> | |
+
 **Ultra Long Range Mode**
 
 <img src="screenshots/ultra-long-range.png" width="640" alt="Performance page showing the Wireless card and Ultra Long Range Mode switch enabled">

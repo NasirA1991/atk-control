@@ -5,6 +5,10 @@ Control. Older reports describe the branch and commit they reviewed; they are
 historical evidence, not current release instructions. The latest pre-release
 gate is listed first.
 
+## Integration review
+
+- [0.11.0 integration, safety checks and next steps](integration-0.11.md)
+
 ## Game Profiles (Beta) checks
 
 - [Independent design review](game-profiles-review.md) — the shared GameMode
