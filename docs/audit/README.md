@@ -18,6 +18,9 @@ gate is listed first.
 
 ## 0.10.0 review series
 
+- [Performance and efficiency baseline](performance-baseline-0.10.0.md) —
+  measured startup, idle, UI, HID and a 30-minute stability run for source,
+  AppImage and Flatpak, including the confirmed tray-chooser retention defect.
 - [Pre-release engineering review](pre-release-0.10.0.md) — consolidated
   findings, implemented fixes, measurements, feature parity and release plan.
 - [Owner acceptance checklist](owner-acceptance-0.10.0-rc1.md) — the short
