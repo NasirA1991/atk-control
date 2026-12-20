@@ -1,0 +1,3 @@
+obs connecting None
+obs inactive 4
+running True last_state inactive version 4

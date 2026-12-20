@@ -1,0 +1,6 @@
+_amdgpu_device_initialize: amdgpu_get_auth (1) failed (-1)
+MESA: error: amdgpu: amdgpu_device_initialize failed.
+MESA-EGL: warning: egl: failed to create dri2 screen
+_amdgpu_device_initialize: amdgpu_get_auth (1) failed (-1)
+MESA: error: amdgpu: amdgpu_device_initialize failed.
+MESA-EGL: warning: egl: failed to create dri2 screen

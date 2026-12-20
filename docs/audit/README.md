@@ -5,6 +5,17 @@ Control. Older reports describe the branch and commit they reviewed; they are
 historical evidence, not current release instructions. The latest pre-release
 gate is listed first.
 
+## Game Profiles (Beta) checks
+
+- [Independent design review](game-profiles-review.md) — the shared GameMode
+  limitation, local library/identity boundaries and session/recovery design
+  review.
+- [Performance comparison](game-profiles-performance.md) — feature-off and
+  armed GameMode measurements against the 0.10.0 baseline, plus HID counts and
+  the repeated-cycle resource check.
+- [Flatpak verification](game-profiles-flatpak.md) — portal v4 access, session
+  and library behavior inside the unchanged sandbox with `--nodevice=all`.
+
 ## 0.10.0 review series
 
 - [Pre-release engineering review](pre-release-0.10.0.md) — consolidated
