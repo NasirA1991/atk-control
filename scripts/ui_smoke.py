@@ -261,7 +261,12 @@ def check(window: MainWindow) -> None:
 
 def main() -> int:
     worker = DemoWorker(lambda *_: None, lambda *_: None)
-    app = Adw.Application(application_id="io.github.atkcontrol.UiSmoke")
+    # The sandbox permits the packaged app ID only. A test window needs no
+    # well-known bus name and must never activate an existing app instance.
+    app = Adw.Application(
+        application_id="io.github.atkcontrol.UiSmoke",
+        flags=Gio.ApplicationFlags.NON_UNIQUE,
+    )
     failures: list[BaseException] = []
     completed = False
 
@@ -272,6 +277,11 @@ def main() -> int:
             window = MainWindow(worker, initial_page="preferences")
             application.add_window(window)
             check(window)
+            if os.environ.get("FLATPAK_ID"):
+                assert not window.autostart.get_sensitive()
+                assert Path(config.__file__).is_relative_to("/app/share/atk-control")
+                completed = True
+                return
             action = Gio.SimpleAction.new_stateful(
                 "autostart", None, GLib.Variant.new_boolean(False)
             )

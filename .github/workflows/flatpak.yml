@@ -24,7 +24,7 @@ jobs:
       - name: Install Flatpak tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils dbus-x11 xvfb xauth
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
       - name: Validate package metadata
@@ -41,3 +41,10 @@ jobs:
           flatpak --user install -y --noninteractive "dist/atk-control-${version}-x86_64.flatpak"
           flatpak --user run --command=atkctl io.github.atkcontrol.AtkControl version | grep -F "atkctl ${version}"
           flatpak --user run --command=atk-control io.github.atkcontrol.AtkControl --version | grep -F "atk-control ${version}"
+      - name: Exercise the packaged GTK client without device access
+        run: |
+          timeout 60 dbus-run-session -- xvfb-run -a -s '-screen 0 1200x1000x24' \
+            flatpak --user run --nodevice=all --socket=x11 --env=GDK_BACKEND=x11 \
+            --env=GTK_A11Y=none --env=GSK_RENDERER=cairo \
+            --env=PYTHONPATH=/app/share/atk-control --command=python3 \
+            io.github.atkcontrol.AtkControl - < scripts/ui_smoke.py
