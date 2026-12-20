@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from atk_control import devices
+from atk_control.controller import PersistenceUncertain
 from atk_control.protocol import DeviceInfo, PermissionDenied, ProtocolError
 from atk_control.state import MouseState
 from atk_control.worker import (
@@ -260,6 +261,7 @@ class _BankedController:
         fail_profile: bool = False,
         fail_commit: bool = False,
         fail_verify: bool = False,
+        uncertain_commit: bool = False,
     ) -> None:
         self.path = "/dev/hidraw-bank"
         self.info = SimpleNamespace(is_receiver=False)
@@ -282,6 +284,7 @@ class _BankedController:
         self.fail_profile = fail_profile
         self.fail_commit = fail_commit
         self.fail_verify = fail_verify
+        self.uncertain_commit = uncertain_commit
         self.verify_pending = False
 
     @property
@@ -313,6 +316,8 @@ class _BankedController:
         self.calls.append(("commit", self.profile))
         if self.fail_commit:
             raise ProtocolError("mock commit failure")
+        if self.uncertain_commit:
+            raise PersistenceUncertain("mock unconfirmed persistence")
         if self.fail_verify:
             self.verify_pending = True
 
@@ -480,6 +485,16 @@ class SaveAndReportTests(unittest.TestCase):
         self.assertFalse(any("not saved" in toast for toast in toasts))
         self.assertTrue(worker._force_full)
         self.assertEqual(worker._pending, [])
+
+    def test_unconfirmed_persistence_uses_the_uncertain_message(self) -> None:
+        controller = _BankedController(uncertain_commit=True)
+        worker, toasts = self._worker(controller)
+        worker.submit("polling", 500)
+        worker._apply_pending()
+        self.assertTrue(any("may have been saved" in toast for toast in toasts))
+        self.assertTrue(any("persistence could not be confirmed" in toast for toast in toasts))
+        self.assertFalse(any("not saved to onboard memory" in toast for toast in toasts))
+        self.assertTrue(worker._force_full)
 
     def test_report_queue_writes_each_privacy_mode(self) -> None:
         controller = _BankedController()

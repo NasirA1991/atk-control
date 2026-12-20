@@ -89,6 +89,10 @@ DEFAULT_BUTTON_ACTIONS = (
     "left", "right", "middle", "back", "forward", "dpi_cycle",
 )
 LOD_MM_BY_CODE = {1: 1.0, 2: 2.0, 3: 0.7}
+PROFILE_CONFIRM_ATTEMPTS = 2
+PROFILE_CONFIRM_DELAY = 0.05
+SENSOR_MODE_CONFIRM_ATTEMPTS = 2
+SENSOR_MODE_CONFIRM_DELAY = 0.05
 
 
 def button_action_key(key_class: int, value1: int, value2: int) -> str:
@@ -117,6 +121,10 @@ def pack_button_record(key_class: int, value1: int, value2: int) -> bytes:
 
 class StaleSession(ProtocolError):
     """A queued edit no longer has a confirmed device and profile."""
+
+
+class PersistenceUncertain(ProtocolError):
+    """A write was applied, but its saved state could not be confirmed."""
 
 
 class LeftClickLockout(ProtocolError):
@@ -364,6 +372,21 @@ class Controller:
     def _read_sensor_mode(self) -> int | None:
         return self._decode_sensor_mode(self._read_optional(ADDR_SENSOR_MODE, 6))
 
+    def _confirm_sensor_mode(self, expected: int) -> int | None:
+        """Read back a sensor-mode change without repeating the write."""
+        last: int | None = None
+        for attempt in range(SENSOR_MODE_CONFIRM_ATTEMPTS):
+            if attempt:
+                _check_receiver(self)
+            mode = self._read_sensor_mode()
+            if mode is not None:
+                last = mode
+            if mode == expected:
+                return mode
+            if attempt + 1 < SENSOR_MODE_CONFIRM_ATTEMPTS:
+                time.sleep(SENSOR_MODE_CONFIRM_DELAY)
+        return last
+
     def _read_lighting(self) -> tuple[int | None, int | None, int | None]:
         raw = self._read_optional(ADDR_DPI_LIGHT, 8)
         if raw is None or len(raw) < 8:
@@ -396,6 +419,26 @@ class Controller:
             return self._read_profile_strict()
         except ProtocolError:
             return None
+
+    def _confirm_profile(self) -> int | None:
+        """Retry an incomplete profile read, never a profile switch.
+
+        A valid but different bank is returned immediately for the caller to
+        classify as stale.  The receiver identity is checked again before a
+        retry so a transient read can never confirm another mouse.
+        """
+        for attempt in range(PROFILE_CONFIRM_ATTEMPTS):
+            if attempt:
+                _check_receiver(self)
+            try:
+                profile = self._read_profile_strict()
+            except (ProtocolError, OSError):
+                profile = None
+            if profile is not None:
+                return profile
+            if attempt + 1 < PROFILE_CONFIRM_ATTEMPTS:
+                time.sleep(PROFILE_CONFIRM_DELAY)
+        return None
 
     def _read_buttons(self, include_bottom: bool = True) -> list[Button]:
         """Return all button slots without collapsing unreadable records.
@@ -871,7 +914,7 @@ class Controller:
         _check_target(self)
         self.transport.write_eeprom(ADDR_SENSOR_MODE, bytes(row))
         time.sleep(0.04)
-        confirmed = self._read_sensor_mode()
+        confirmed = self._confirm_sensor_mode(mode)
         self._require(confirmed == mode, "The mouse did not retain the sensor sampling mode")
         self.state.sensor_mode = mode
         self.state.performance_mode = mode != 0
@@ -1102,7 +1145,7 @@ class Controller:
         self._require(1 <= profile <= 4, "Profile must be between 1 and 4")
         self.transport.set_profile(profile - 1)
         time.sleep(0.08)
-        confirmed = self._read_profile()
+        confirmed = self._confirm_profile()
         self._require(confirmed == profile, f"The mouse kept profile {confirmed or '?'}")
         self.state = replace(self.state, profile=profile, feature_access={}, feature_reasons={})
         return profile
@@ -1116,7 +1159,7 @@ class Controller:
         while forcing that flush.  Without this, changes survive until the
         mouse is powered off and then revert to the last saved profile.
         """
-        current = self._read_profile()
+        current = self._confirm_profile()
         _check_receiver(self)
         if current is None:
             raise ProtocolError("The mouse did not report its active profile")
@@ -1133,16 +1176,24 @@ class Controller:
             switched = True
             time.sleep(0.18)
             _check_target(self, check_profile=False)
-            temporary = self._read_profile_strict()
+            temporary = self._confirm_profile()
             _check_receiver(self)
             if temporary is None:
-                raise ProtocolError("The mouse did not report the temporary profile while saving")
+                raise PersistenceUncertain(
+                    "The mouse did not confirm the temporary profile while saving; "
+                    "the setting may have been saved"
+                )
             if temporary != other:
                 raise StaleSession("Could not verify the temporary profile while saving")
             self.transport.set_profile(current - 1)
             time.sleep(0.22)
-            confirmed = self._read_profile()
+            confirmed = self._confirm_profile()
             _check_receiver(self)
+            if confirmed is None:
+                raise PersistenceUncertain(
+                    "The mouse did not confirm its active profile after saving; "
+                    "the setting may have been saved"
+                )
             self._require(confirmed == current,
                           "The mouse did not return to its profile after saving")
             switched = False
@@ -1155,7 +1206,7 @@ class Controller:
                 logger.exception("profile commit interrupted; restoring profile %d", current)
                 try:
                     _check_target(self, check_profile=False)
-                    bank = self._read_profile()
+                    bank = self._confirm_profile()
                     _check_receiver(self)
                     if bank == other:
                         self.transport.set_profile(current - 1)
@@ -1188,11 +1239,18 @@ def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True)
     if not check_profile:
         return
     try:
-        if ctl._read_profile() != ctl.state.profile:
-            raise StaleSession("Active profile changed. Refresh before editing settings.")
+        confirmed = ctl._confirm_profile()
     except (ProtocolError, OSError) as exc:
         ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
         raise StaleSession(str(exc)) from exc
+    if confirmed is None:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession(
+            "The mouse did not confirm its active profile. Refresh before editing settings."
+        )
+    if confirmed != ctl.state.profile:
+        ctl.state = replace(ctl.state, feature_access={}, feature_reasons={})
+        raise StaleSession("Active profile changed. Refresh before editing settings.")
     _check_receiver(ctl)
 
 
@@ -1223,7 +1281,7 @@ def _guard_read_only(method):
             if verify:
                 try:
                     # set_profile already confirmed the requested destination.
-                    if method.__name__ != "set_profile" and self._read_profile() != previous.profile:
+                    if method.__name__ != "set_profile" and self._confirm_profile() != previous.profile:
                         raise StaleSession("Active profile changed during the edit.")
                     _check_receiver(self)
                 except (ProtocolError, OSError) as exc:
@@ -1381,6 +1439,20 @@ class V2Controller:
 
     def _read_profile(self) -> int | None:
         return self._config_profile(self.transport.read_config())
+
+    def _confirm_profile(self) -> int | None:
+        for attempt in range(PROFILE_CONFIRM_ATTEMPTS):
+            if attempt:
+                _check_receiver(self)
+            try:
+                profile = self._read_profile()
+            except (ProtocolError, OSError):
+                profile = None
+            if profile is not None:
+                return profile
+            if attempt + 1 < PROFILE_CONFIRM_ATTEMPTS:
+                time.sleep(PROFILE_CONFIRM_DELAY)
+        return None
 
     def _confirmed_config(self) -> bytes:
         config = self.transport.read_config()
@@ -1946,7 +2018,7 @@ class V2Controller:
         self._require(not self.read_only, "Profiles are read-only on this mouse")
         self._require(1 <= profile <= 4, "Profile must be between 1 and 4")
         self.transport.set_profile(profile)
-        actual = self._read_profile()
+        actual = self._confirm_profile()
         self._require(actual == profile, f"The mouse kept profile {actual}")
         self.state = replace(self.state, profile=actual, feature_access={}, feature_reasons={})
         return profile

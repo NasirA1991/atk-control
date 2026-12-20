@@ -267,7 +267,20 @@ A second VXE R1 SE+ identity (CID/MID `2,32`, firmware `3.15`) was reported in
 polling 1000 Hz, one 1300 DPI stage, lift-off `1`, debounce 8 ms, Motion Sync
 on, ripple and straight-line correction off, sleep 60 s, rotation off, the
 lighting/stage-colour rows and the six standard button records. The DPI record
-decodes under PAW3395SE, so it is added as experimental pending write tests.
+decodes under PAW3395SE, so it is included as an experimental profile.
+
+The contributor later reported that the owner-requested sequence worked, with
+one intermittent error while saving a sensor sampling mode change. The final
+status pasted in the issue shows the VXE R1 SE+, firmware 3.15, Competitive
+sensor mode, 1200 DPI and experimental support, but does not include the
+reporting version, the exact error text or control-by-control readback and
+power-cycle rows. The final DPI also differs from the 1300 DPI in the original
+report. `2,32` therefore remains experimental. The 0.10.0 profile-save path
+retries one incomplete profile confirmation before reporting a failure and
+distinguishes an unconfirmed save from a rejected or confirmed-unsaved change;
+the sensor-mode readback also retries once without repeating the write. A
+targeted Basic/Competitive and power-cycle retest is still needed before
+promotion.
 
 ### R1 SE+ (HyperCore 26K)
 

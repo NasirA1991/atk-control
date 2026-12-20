@@ -156,7 +156,9 @@ MODELS: tuple[Model, ...] = (
     # A second VXE R1 SE+ identity (CID/MID 2,32) reported in issue #29 on the
     # same 373b:1085 1K receiver, firmware 3.15.  Its complete register set
     # matches the 2,31 surface; the single DPI stage decodes as 1300 under the
-    # PAW3395SE table.  Keep it experimental until its writes are tested.
+    # PAW3395SE table.  The later owner-sequence feedback reported an
+    # intermittent sensor-mode save error and did not include per-control
+    # readback/persistence evidence; keep it experimental until that retest.
     Model(2, 32, "VXE R1 SE+", "VXE", "PAW3395SE", 1000, button_remap=True),
     # VXE R1 NK (NearLink, CID/MID 2,67) reported in issue #26: a separate
     # 0xFF02 revision behind the ATK NearLink Dongle (373b:10c9) and cable

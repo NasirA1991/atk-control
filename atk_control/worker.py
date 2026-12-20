@@ -16,6 +16,7 @@ from .controller import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_ACTIONS,
     Controller,
+    PersistenceUncertain,
     StaleSession,
     V2Controller,
     controller_for,
@@ -609,6 +610,19 @@ class DeviceWorker:
             return False
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
+            return False
+        except PersistenceUncertain as exc:
+            prefix = (
+                "Could not confirm queued changes were saved before switching profile"
+                if before_profile
+                else "Setting may have been saved, but persistence could not be confirmed"
+            )
+            message = f"{prefix}: {exc}"
+            if skipped:
+                message += f". {self._skip_summary(skipped)}"
+            self._force_full = True
+            self._wake.set()
+            self._toast(message)
             return False
         except (ProtocolError, ValueError) as exc:
             prefix = (

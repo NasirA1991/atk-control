@@ -55,7 +55,7 @@ class _TemporaryProfileReadFailure(FakeTransport):
 
     def read_profile(self):
         self.calls += 1
-        if self.armed and self.calls == 2:
+        if self.armed and self.calls in (2, 3):
             if self.return_none:
                 return None
             raise ProtocolError("temporary profile confirmation failed")
