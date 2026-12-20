@@ -674,6 +674,8 @@ class DeviceWorker:
             return False
         except (ProtocolError, ValueError) as exc:
             self._recover_state(controller)
+            if self._controller is not controller:
+                return False  # Recovery already reported the disconnect.
             message = f"Could not switch profile: {exc}"
             if skipped:
                 message += f". {self._skip_summary(skipped)}"

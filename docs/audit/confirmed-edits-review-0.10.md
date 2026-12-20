@@ -255,3 +255,38 @@ worker stale-session gaps in the tested software paths. I found no remaining
 actionable wrong-target path, only a minor worker error-path notification
 issue, an internal state-restoration inconsistency and some test omissions.
 **Physical validation can proceed; release should remain on hold.**
+
+## Edit recovery follow-up
+
+Branch `fix/edit-recovery-0.10` addresses both software issues found above
+on `0bc0872`. If recovery disconnects the controller during a failed profile
+switch, the worker stops after reporting the cancellation. If the controller
+remains connected, it still reports the original switch failure.
+
+A failed setter restores the previous in-memory state and capability snapshot.
+A stale session also clears write permissions. Restoring the app's snapshot
+does not undo a command that may already have reached the mouse. Refresh
+before relying on the displayed value after a failed write.
+
+The [six recovery tests](../../tests/test_edit_recovery.py) produced five
+failing cases on the parent revision. Both protocols reproduced duplicate
+notifications and tentative active-stage changes. Bitmouse also retained a
+partial DPI reload. Additional cases cover final identity checks for delegated
+setters and profile selection, a target change during a stage refresh, and
+the V2 polling command sequence. With only the command exchange mocked,
+the V2 transport issued three identity reads, three configuration reads
+and one rate command. One configuration read belongs to the transport's
+own confirmation. These counts exclude retries.
+
+On the connected MAD R+ (Compx, firmware 3.00, profile 1, 1,000 Hz), seven
+read-only samples per operation gave median times of 161 ms for a full
+refresh, 44 ms for a live poll and 9 ms each for profile and identity reads.
+No physical settings were changed. These measurements do not establish
+write latency or V2 receiver performance.
+
+All 443 unit tests passed. GTK smoke tests passed on Wayland, X11 and
+Broadway. Ruff, mypy, device catalog, version and documentation checks passed.
+
+The earlier verdict still applies. Controlled physical validation is the next
+step. Keep release on hold pending that evidence, the documented protocol
+limits, model-specific checks and desktop tray validation.

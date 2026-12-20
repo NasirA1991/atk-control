@@ -1204,7 +1204,7 @@ def _guard_read_only(method):
             raise ProtocolError(f"{feature} is read-only ({reason})")
         # Commit checks the current bank itself on V1 and is a no-op on V2.
         _check_target(self, check_profile=method.__name__ != "commit_settings")
-        previous = self.state
+        previous, previous_caps = self.state, self.caps
         # Keep tentative readback, including mutable stage lists, private until
         # the receiver and bank agree. Delegating setters check in their callee.
         verify = method.__name__ not in {
@@ -1228,6 +1228,12 @@ def _guard_read_only(method):
             return result
         except StaleSession:
             self.state = replace(previous, feature_access={}, feature_reasons={})
+            self.caps = previous_caps
+            raise
+        except Exception:
+            # A partial table reload can also replace the capability snapshot.
+            # Restore the last confirmed view, never attempt a hardware rollback.
+            self.state, self.caps = previous, previous_caps
             raise
 
     return wrapper
