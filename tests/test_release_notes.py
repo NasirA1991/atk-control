@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from shutil import copy2
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,6 +46,93 @@ class ReleaseNotesTests(unittest.TestCase):
             result = self._run(changelog, "0.9.8")
             self.assertEqual(result.returncode, 2)
             self.assertIn("no section for 0.9.8", result.stderr)
+
+
+class ReleaseBumpTests(unittest.TestCase):
+    TARGET = "99.0.0"
+    FILES = (
+        "scripts/bump-version.sh",
+        "atk_control/config.py",
+        "pyproject.toml",
+        "PKGBUILD",
+        "packaging/aur/atk-control-git/PKGBUILD.in",
+        "data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml",
+    )
+
+    def _current(self, root: Path) -> str:
+        text = (root / "atk_control/config.py").read_text(encoding="utf-8")
+        return text.split('VERSION = "', 1)[1].split('"', 1)[0]
+
+    def _metainfo(self, root: Path) -> str:
+        return (root / "data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml").read_text(
+            encoding="utf-8"
+        )
+
+    def _tree(self, temp: str, add_entry: bool = False) -> Path:
+        root = Path(temp) / "tree"
+        for relative in self.FILES:
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copy2(ROOT / relative, target)
+        if add_entry:
+            current = self._current(root)
+            metainfo = root / "data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml"
+            text = metainfo.read_text(encoding="utf-8")
+            replacement = (
+                f'    <release version="{self.TARGET}" date="2026-12-20">\n'
+                "      <description><p>Test release.</p></description>\n"
+                "    </release>\n"
+                f'    <release version="{current}"'
+            )
+            self.assertIn(f'    <release version="{current}"', text)
+            metainfo.write_text(
+                text.replace(f'    <release version="{current}"', replacement, 1),
+                encoding="utf-8",
+            )
+        return root
+
+    def _bump(self, root: Path, version: str):
+        return subprocess.run(
+            ["/bin/bash", str(root / "scripts/bump-version.sh"), version],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_bump_refuses_to_overwrite_the_previous_appstream_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self._tree(temp)
+            current = self._current(root)
+            result = self._bump(root, self.TARGET)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("add the new AppStream release entry", result.stderr)
+            self.assertIn(f'VERSION = "{current}"', (root / "atk_control/config.py").read_text())
+            self.assertIn(f'<release version="{current}"', self._metainfo(root))
+
+    def test_bump_updates_every_version_source_and_preserves_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self._tree(temp, add_entry=True)
+            current = self._current(root)
+            result = self._bump(root, self.TARGET)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f'VERSION = "{self.TARGET}"', (root / "atk_control/config.py").read_text())
+            self.assertIn(f'version = "{self.TARGET}"', (root / "pyproject.toml").read_text())
+            self.assertIn(f'pkgver={self.TARGET}', (root / "PKGBUILD").read_text())
+            self.assertIn(
+                f'pkgver={self.TARGET}',
+                (root / "packaging/aur/atk-control-git/PKGBUILD.in").read_text(),
+            )
+            metainfo = self._metainfo(root)
+            self.assertEqual(metainfo.count(f'<release version="{self.TARGET}"'), 1)
+            self.assertIn(f'<release version="{current}"', metainfo)
+
+    def test_bump_rejects_an_invalid_version(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self._tree(temp)
+            result = self._bump(root, "next")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("expected MAJOR.MINOR.PATCH", result.stderr)
 
 
 if __name__ == "__main__":

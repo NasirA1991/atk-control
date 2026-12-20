@@ -9,6 +9,10 @@ This guide is for maintainers publishing ATK Control. For an existing build, see
 3. Add the new dated `<release>` entry **first** in the [AppStream release list](../data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml). The bump script edits the first entry in place.
 4. Run the bump and preview the release. Check that older entries still have their original versions.
 
+The bump script refuses to run until that first AppStream entry already carries
+the new version, so a missing entry cannot silently overwrite the previous
+release's history.
+
 ```bash
 scripts/bump-version.sh X.Y.Z
 python3 scripts/check_versions.py --tag vX.Y.Z
