@@ -290,3 +290,25 @@ Broadway. Ruff, mypy, device catalog, version and documentation checks passed.
 The earlier verdict still applies. Controlled physical validation is the next
 step. Keep release on hold pending that evidence, the documented protocol
 limits, model-specific checks and desktop tray validation.
+
+## Physical polling validation on the MAD R+
+
+With owner permission, I tested the controller at `dbf5d0b` on a MAD R+
+(CID 2, MID 54, firmware 3.00) through the Compx MAD 8K receiver
+(`373b:1040`). The starting rate was 1,000 Hz on profile 1.
+
+| Requested change | Setter time including confirmation | Full readback |
+| --- | ---: | ---: |
+| 1,000 → 500 Hz | 213.76 ms | 500 Hz |
+| 500 → 1,000 Hz | 214.85 ms | 1,000 Hz |
+
+These are single observations of the controller call, including its 120 ms
+settling delay and target checks. The separate full reads are outside those
+times. I closed the connection, waited one second and reopened it. The mouse
+still reported 1,000 Hz on profile 1. Every field in the final device snapshot
+matched the starting snapshot.
+
+Only the polling field was written. This test did not switch profiles, run the
+CLI auto-save sequence, power-cycle the device or measure actual USB report
+intervals. Persistence across power loss and V2 hardware behavior remain
+untested.
