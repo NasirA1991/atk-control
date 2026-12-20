@@ -1,94 +1,59 @@
-# Requesting support for another mouse
+# Request support for a mouse
 
-ATK Control is built and extended from **read-only hardware reports**. If your
-ATK or VXE mouse is not listed, or a setting does not work, a report is the
-fastest way to get it supported.
+A support report lets maintainers identify a mouse, receiver and firmware without changing settings. **You choose what to share.** The app saves the report locally and never uploads it automatically.
 
 ## 1. Generate the report
 
-In the app, open **Device → Request support → Save support report**.
+**In the app**, open **Device → Save support report**. If no mouse is detected, use the same action on the waiting screen. Leave raw registers unchecked.
 
-Or from a terminal:
+**In a terminal**, first quit ATK Control from the tray and stop `atkctl watch`. Run this from a writable directory.
 
 ```bash
 atkctl support
 ```
 
-This writes a file named `atk-control-report-YYYYMMDD-HHMM.md` in the current
-directory and prints the support-request URL. You can choose another location:
+The command prints the saved path and issue link. To preview the report without creating a file, run `atkctl report`.
 
-```bash
-atkctl support -o ~/atk-r1-report.md
-```
+For comparisons, choose a **new filename for each connection**. Automatic names get a numeric suffix when needed. Explicit paths can replace earlier reports. Connect one link at a time and run the matching command.
 
-If ATK Control cannot open a supported configuration interface, it writes a
-**discovery report** instead (`atk-control-discovery-*.md`). That report lists
-every ATK/VXE HID interface, its USB ID, vendor usage pages, report IDs and
-raw HID report descriptor. It does not open an unknown device for writing.
-`atkctl scan --all` prints the same candidate interfaces without writing a
-file. For an experimental `0xFF05` device, `atkctl support` writes the normal
-report when the identity is known, and this discovery report when the protocol
-is not yet mapped. Unknown `0xFF05` identities are never opened for writing.
+| Connection | Example |
+| --- | --- |
+| Cable | `atkctl support -o ~/atk-cable.md` |
+| Receiver | `atkctl support -o ~/atk-receiver.md` |
 
-`atkctl report` prints the same content to the terminal instead. If a
-maintainer asks for raw bytes, add `--raw` (and review the result):
-
-```bash
-atkctl support --raw
-atkctl report --raw
-```
+For a Flatpak install, the graphical file chooser is easiest. For terminal access, see [the Flatpak example](TESTING.md#1-read-only-verification).
 
 ## 2. What is in it?
 
-A normal report contains:
+| Report | Contents |
+| --- | --- |
+| Device | System and app versions, configuration interfaces, USB ID, firmware, sensor, CID/MID, link, support level, battery, readable settings and button map |
+| Discovery | Detection result, system details, vendor interfaces, product names, USB IDs, usage pages, report IDs and HID descriptors |
 
-- distribution, kernel and session details;
-- all detected ATK/VXE configuration interfaces;
-- model, sensor, USB IDs, device revision, firmware and CID/MID;
-- battery and link telemetry;
-- every setting ATK Control can read;
-- the read-only button map.
-
-A discovery report is generated when no supported interface can be opened. It
-contains the system details plus every ATK/VXE HID interface, its USB ID,
-interface name, vendor usage pages, report IDs and HID report descriptor.
-
-Raw register bytes are omitted by default. They are the most useful part when
-adding a new model, but they are undocumented device data, so they are opt-in.
-Enable **Include raw registers** in the app or pass `--raw` when asked.
-
-It is generated locally and is **never uploaded automatically**.
+A discovery report is useful when no supported configuration interface is found. If the CLI instead reports a busy, sleeping or inaccessible device, [resolve that error first](TROUBLESHOOTING.md).
 
 ## 3. What is removed?
 
-- the full RF identifier (only the first byte remains);
-- USB serial numbers;
-- your host name and user file paths;
-- raw register bytes, unless you explicitly opt in.
+The standard report omits USB serial numbers, host name, personal paths and raw configuration registers. A receiver identifier can retain its first byte. Product strings and device node names remain visible. Discovery reports include HID descriptors even with raw registers disabled.
 
-The report does include the USB product string and HID node names, which are
-useful for identification. Please still open the file and give it a quick look
-before uploading.
+Open the file and review it before sharing. If a maintainer needs raw registers, agree on a private channel first. Save a separate file with `atkctl support --raw -o ~/atk-private-raw.md` or the app's raw option. Keep raw dumps out of public issues.
 
 ## 4. Open the support request
 
-Go to the [device support issue](https://github.com/NasirA1991/atk-control/issues/new?template=device-report.yml),
-fill in the model and USB IDs, and attach the `.md` file.
+[Open the mouse support form](https://github.com/NasirA1991/atk-control/issues/new?template=device-report.yml) and attach the reviewed standard Markdown file. A short description helps.
 
-The ideal report includes:
+```text
+Mouse and firmware:
+Cable or receiver, including USB ID:
+What the app detects:
+What I expected:
+What actually happened:
+```
 
-1. the mouse connected **over its cable**, if it has one;
-2. the mouse through **each receiver** you own (1K, 4K or 8K);
-3. whether ATK Control detected the mouse as read-only;
-4. which settings worked and which did not.
+If you own several receivers, mention which ones you tried. One report is enough to start. There is no need to change a setting to request support.
 
 ## What happens next
 
-New models and receivers are added to the small device database only after the
-identity and register layout are understood. A report is enough to start; any
-write is tested against real hardware and verified by reading the value back.
+Maintainers compare the report with the [protocol notes](PROTOCOL.md) and existing variants. New identities start read-only. If a maintainer asks you to verify a specific feature, follow the [hardware testing guide](TESTING.md).
 
-When a model is added, the issue is answered with the release that contains it
-and the checks that still need hardware. [Testing a mouse](TESTING.md) covers
-that follow-up: a read-only script that saves an attachable report, the expected
-values per model, and the reversible write checks to run one at a time.
+[All guides](README.md) · [Report a vulnerability privately](../SECURITY.md)

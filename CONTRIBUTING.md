@@ -1,71 +1,61 @@
-# Contributing
+# Contributing to ATK Control
 
-For questions, ideas, setup help or "how do I" posts, use
-[Discussions](https://github.com/NasirA1991/atk-control/discussions). Keep issues
-for reproducible bugs, device reports and concrete feature requests.
+| Goal | Start here |
+| --- | --- |
+| Get setup help or discuss an idea | [Discussions](https://github.com/NasirA1991/atk-control/discussions) |
+| Add a mouse or report a broken setting | [Device reports](docs/DEVICE_REPORTS.md) |
+| Reproduce a bug | [Troubleshooting and logs](docs/TROUBLESHOOTING.md#reporting-a-bug) |
+| Disclose a security concern | [Private reporting](SECURITY.md#reporting-a-vulnerability) |
+
+## Run a development copy
+
+Install the [host dependencies](docs/INSTALLATION.md#requirements). From the repository root, preview the interface with simulated data.
+
+```bash
+./atk-control --demo --no-tray
+```
+
+For a real device, quit the demo, confirm [device permissions](docs/INSTALLATION.md#hid-permissions) and run `./atkctl scan`. Keep the normal app closed during CLI checks. No system install is required to run a checkout.
 
 ## Device support reports
 
-Use the device-support issue template. A useful report includes the mouse and
-receiver identity, firmware version and a support report. Raw register bytes
-are opt-in and should be reviewed before sharing.
+A standard report and the exact connection are enough to start. Keep raw registers and identifying logs private. Include the issue number in the pull request so the evidence is easy to trace.
 
 ## Model status and write support
 
-The [device list](docs/devices.csv) shows the support level for each variant.
-See [promotion criteria](docs/TESTING.md#promotion-criteria) for the required checks.
+The [testing guide](docs/TESTING.md#promotion-criteria) defines how a model moves from read-only to experimental to verified. Keep unknown devices read-only. Use the protocol and mouse identity together. A shared receiver or retail name alone cannot identify the correct sensor or settings layout.
 
-After editing the model tables, run `python3 scripts/device_list.py` and commit
-the updated CSV. Review the [hardware guide](docs/HARDWARE.md) and the
-[README summary](README.md#supported-hardware) for affected entries.
+When changing [model definitions](atk_control/devices.py), add tests for the affected variants and record the hardware evidence in [the protocol reference](docs/PROTOCOL.md). Regenerate the searchable list and review the changes.
 
-### Read-only (catalog)
+```bash
+python3 scripts/device_list.py
+git diff -- docs/devices.csv
+```
 
-The identity is recognized from the vendor device list, or from a report that
-has not been acted on. Identity, battery and readable settings are shown and
-every write is rejected. This is the default for any new identity.
-
-### Experimental
-
-A read-only model becomes experimental when all of these are true:
-
-1. a device report from the owner of that exact model is attached to an issue;
-2. the report decodes completely with the protocol this app already implements
-   for that family — no guessed field offsets or command numbers;
-3. the capability flags come from that evidence, not from the marketing name.
-
-Writes are enabled at this stage, every write is verified by read-back, and the
-model stays labelled **experimental** in the device list. The issue is labelled
-`needs-verification` and may be closed once support ships.
-
-### Verified
-
-An experimental model becomes verified only when the owner reports back from the
-exact model on hardware and all of the following are recorded:
-
-1. reads work consistently on that link;
-2. each advertised setting is tested on hardware and verified by read-back;
-3. the original value is restored after testing;
-4. power-cycle persistence is checked for the settings the UI claims to commit;
-5. the evidence is recorded in `docs/PROTOCOL.md`.
-
-Until step 5 is written down, the model stays experimental. "The settings work"
-proves that writes land, not that every advertised control is correct, so it is
-not enough on its own. A control that cannot be restored from the app — an
-unmapped lift-off level, for example — is not tested at all, and the limitation
-is stated instead.
-
-Unknown models must remain read-only.
+Commit the generated CSV with the model change. Update the [hardware guide](docs/HARDWARE.md) and [verified summary](README.md#supported-hardware) if their claims change.
 
 ## Code changes
 
-- Run `python3 -m unittest discover -s tests -v`.
-- Run `ruff check .` and `mypy atk_control`.
-- Keep protocol changes small and explain the hardware evidence.
-- Do not add network access or telemetry.
+Keep protocol changes focused. Use fake transports to cover successful reads, missing or damaged data and write rejection. Preserve the offline design and avoid adding telemetry.
+
+Run these checks from the repository root with the development tools in [CI](.github/workflows/ci.yml). The version checker uses Python 3.11 or later.
+
+```bash
+python3 -m unittest discover -s tests -v
+ruff check .
+mypy atk_control
+python3 scripts/check_docs.py
+python3 scripts/check_versions.py
+```
+
+For interface changes, run the GTK smoke test in a graphical session with temporary preferences.
+
+```bash
+XDG_CONFIG_HOME="$(mktemp -d)" GSK_RENDERER=cairo python3 scripts/ui_smoke.py
+```
+
+In the pull request, describe the user-visible result, the checks you ran and any untested paths. Include screenshots for visual changes. Separate simulated results from observations on real hardware.
 
 ## Releases
 
-Release notes are generated from the matching `CHANGELOG.md` section and shown
-above the download assets on GitHub. Keep that section short and user-facing;
-the tagging and publishing steps are in [docs/RELEASING.md](docs/RELEASING.md).
+Keep user-facing changes in the [changelog](CHANGELOG.md). Maintainers can follow the [release checklist](docs/RELEASING.md).

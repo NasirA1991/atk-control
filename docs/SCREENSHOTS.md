@@ -1,6 +1,6 @@
 # Screenshots
 
-These screenshots use demo data. The feature readback example uses synthetic F1 V3 Ultimate+ values to show the experimental rows.
+These 0.10 development previews use the GTK client from the hardware-safety review with demo data. The preview footer is labelled `0.10.0-dev` for these captures only. The separate tray gallery redesign is still under review. The feature readback example uses synthetic F1 V3 Ultimate+ values to show the experimental rows.
 
 | Overview | Experimental readings |
 | --- | --- |

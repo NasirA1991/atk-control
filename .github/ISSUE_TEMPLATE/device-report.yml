@@ -17,8 +17,8 @@ body:
 
         Review the generated `.md` file, then drag it into this issue. The report
         is read-only and redacts the full RF identifier, USB serial and host name.
-        Raw register bytes are omitted by default; a maintainer may ask you to
-        re-save with **Include raw registers** or `atkctl support --raw`.
+        A discovery report is useful too. Leave raw registers off and keep
+        raw dumps and unredacted debug logs out of public issues.
   - type: input
     id: model
     attributes:
@@ -59,7 +59,7 @@ body:
     id: version
     attributes:
       label: ATK Control version
-      placeholder: e.g. 0.5.3
+      placeholder: See About or run atkctl --version
     validations:
       required: true
   - type: checkboxes
@@ -67,7 +67,7 @@ body:
     attributes:
       label: Report attached
       options:
-        - label: I attached the sanitized `atk-control-report-*.md` file.
+        - label: I attached a standard device or discovery report without raw registers.
           required: true
         - label: I reviewed the report and it contains no sensitive data.
           required: true
