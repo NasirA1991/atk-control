@@ -24,6 +24,7 @@ STEAM_SCOPE_RE = re.compile(
 )
 STEAM_APP_ID_RE = re.compile(r"^[1-9][0-9]{0,19}$")
 STEAM_SCOPE_PATTERN = "app-steam-app*.scope"
+RESNAPSHOT_RETRY_SECONDS = 2
 
 STEAM_PROVIDER = "steam"
 TITLE_CONNECTING = "connecting"
@@ -173,6 +174,7 @@ class SteamScopeObserver:
         self._snapshot_serial = 0
         self._snapshot_ready = False
         self._snapshot_removed: set[str] = set()
+        self._resnapshot_timer = 0
         self._last: TitleObservation | None = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -203,6 +205,7 @@ class SteamScopeObserver:
     def stop(self) -> None:
         self._running = False
         self._epoch += 1
+        self._cancel_resnapshot()
         if self._cancellable is not None:
             self._cancellable.cancel()
         if self._connection is not None and self._connection_signal is not None:
@@ -286,6 +289,7 @@ class SteamScopeObserver:
         had_owner = self._owner is not None
         self._owner = owner
         self._epoch += 1
+        self._cancel_resnapshot()
         self._snapshot_serial += 1
         self._clear_units()
         self._snapshot_ready = False
@@ -347,6 +351,7 @@ class SteamScopeObserver:
     def _initialize(self, epoch: int) -> None:
         if not self._running or self._manager is None or self._owner is None:
             return
+        self._cancel_resnapshot()
         self._snapshot_serial += 1
         serial = self._snapshot_serial
         self._snapshot_ready = False
@@ -393,6 +398,7 @@ class SteamScopeObserver:
                         reason=f"Could not read Steam scopes from systemd: {exc}",
                     )
                 )
+                self._schedule_resnapshot()
             return
         listed: dict[str, str] = {}
         states: dict[str, bool] = {}
@@ -486,6 +492,7 @@ class SteamScopeObserver:
             # A failed query is lost evidence, not a clean exit. Keep the
             # last verified state; the next valid signal or snapshot replaces it.
             logger.debug("could not inspect Steam scope %s", name, exc_info=True)
+            self._schedule_resnapshot()
             return
         if (
             not self._running
@@ -519,8 +526,40 @@ class SteamScopeObserver:
         # GET_INVALIDATED_PROPERTIES asks GDBusProxy to fetch a fresh value.
         # Do not read the old cache as a clean stop while that fetch is pending.
         if names & {"LoadState", "ActiveState", "SubState"}:
+            self._schedule_resnapshot()
             return
         self._poll_unit(path)
+
+    def _schedule_resnapshot(self) -> None:
+        if (
+            not self._running or self._manager is None or self._owner is None
+            or self._resnapshot_timer
+        ):
+            return
+        epoch = self._epoch
+        self._resnapshot_timer = GLib.timeout_add_seconds(
+            RESNAPSHOT_RETRY_SECONDS, self._resnapshot, epoch
+        )
+
+    def _resnapshot(self, epoch: int) -> bool:
+        self._resnapshot_timer = 0
+        if (
+            not self._running or epoch != self._epoch
+            or self._manager is None or self._owner is None
+        ):
+            return False
+        self._initialize(epoch)
+        return False
+
+    def _cancel_resnapshot(self) -> None:
+        timer = self._resnapshot_timer
+        self._resnapshot_timer = 0
+        if not timer:
+            return
+        try:
+            GLib.source_remove(timer)
+        except (GLib.Error, TypeError, ValueError):
+            pass
 
     def _forget_unit(self, path: str) -> None:
         self._units.pop(path, None)
@@ -561,6 +600,7 @@ class SteamScopeObserver:
     def _connection_closed(self, *_args) -> None:
         if not self._running:
             return
+        self._cancel_resnapshot()
         self._snapshot_serial += 1
         self._clear_units()
         self._snapshot_ready = False
@@ -697,25 +737,33 @@ class TitleDetectionController:
         enabled = bool(rule.enabled and rule.enrollment_id)
         if not enabled:
             rule = TitleDetectionRule()
-        changed = (
-            rule.enabled != self._rule.enabled
-            or rule.enrollment_id != self._rule.enrollment_id
-            or rule.links != self._rule.links
-            or rule.automatic != self._rule.automatic
+        previous = self._rule
+        previous_wanted = self._wanted
+        wanted = frozenset(
+            link.provider_id for link in rule.links
+            if detectable_title(link.provider, link.provider_id)
         )
+        identity_changed = (
+            rule.enabled != previous.enabled
+            or rule.enrollment_id != previous.enrollment_id
+        )
+        added = wanted - previous_wanted
         self._rule = rule
-        if changed:
-            self._wanted = frozenset(
-                link.provider_id for link in rule.links
-                if detectable_title(link.provider, link.provider_id)
-            )
-            # Re-read the source for a changed link set or enrollment.  A
-            # running title is not guessed from a previous enrollment.
+        self._wanted = wanted
+        if identity_changed or added:
+            # Re-read the source for a changed enrollment or newly monitored
+            # IDs. A running title is not guessed from the previous identity.
             if self._observer is not None and rule.automatic:
                 self._state = TITLE_CONNECTING
                 self._notify()
             self._stop_observer()
             self._last = None
+        elif wanted != previous_wanted:
+            # Removing a link or changing its slot/title must not discard live
+            # evidence. The source may still report removed IDs; filter them.
+            self._running &= wanted
+            self._eligible &= wanted
+            self._baseline_running &= wanted
         self._refresh_observer()
         if self._state == TITLE_WATCHING:
             fresh = self._running - self._baseline_running

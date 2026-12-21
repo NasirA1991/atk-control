@@ -30,6 +30,7 @@ class GameIconLoader:
         )
         self._cache: OrderedDict[str, Gdk.Texture | None] = OrderedDict()
         self._pending: dict[str, list[Callable[[Gdk.Texture | None], None]]] = {}
+        self._versions: dict[str, int] = {}
         self._closed = False
 
     def request(
@@ -54,22 +55,25 @@ class GameIconLoader:
             self._pending[value].append(callback)
             return
         self._pending[value] = [callback]
+        version = self._versions.get(value, 0)
         future = self._executor.submit(
             game_icons.load_icon_pixbuf, Path(value), size=32
         )
         def finished(completed) -> None:
-            GLib.idle_add(self._finished, value, completed)
+            GLib.idle_add(self._finished, value, completed, version)
 
         future.add_done_callback(finished)
 
-    def _finished(self, key: str, future) -> bool:
+    def _finished(self, key: str, future, version: int) -> bool:
         if self._closed:
+            return False
+        if version != self._versions.get(key, 0):
             return False
         texture: Gdk.Texture | None = None
         try:
             pixbuf = future.result()
             if pixbuf is not None:
-                texture = Gdk.Texture.new_for_pixbuf(pixbuf)
+                texture = self._texture_from_pixbuf(pixbuf)
         except Exception as exc:  # a bad local image must keep the initials
             logger.debug("game icon could not be loaded: %s", exc)
             texture = None
@@ -85,12 +89,26 @@ class GameIconLoader:
                 logger.exception("game icon callback failed")
         return False
 
+    @staticmethod
+    def _texture_from_pixbuf(pixbuf):
+        return Gdk.Texture.new_for_pixbuf(pixbuf)
+
     def invalidate(self, value: str | None = None) -> None:
         """Drop one cached path, or all paths after a library rescan."""
         if value is None:
             self._cache.clear()
+            keys = list(self._pending)
         else:
             self._cache.pop(value, None)
+            keys = [value] if value in self._pending else []
+        for key in keys:
+            self._versions[key] = self._versions.get(key, 0) + 1
+            callbacks = self._pending.pop(key, [])
+            for callback in callbacks:
+                try:
+                    callback(None)
+                except Exception:
+                    logger.exception("game icon callback failed during invalidation")
 
     def close(self) -> None:
         if self._closed:

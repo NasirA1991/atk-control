@@ -19,6 +19,11 @@ from atk_control.game_icons import (  # noqa: E402
     load_icon_pixbuf,
 )
 
+try:
+    from atk_control.game_icon_ui import GameIconLoader  # noqa: E402
+except (ImportError, ValueError):
+    GameIconLoader = None  # type: ignore[assignment,misc]
+
 
 def write_png(path: Path, width: int = 4, height: int = 4) -> None:
     pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, width, height)
@@ -85,6 +90,71 @@ class GameIconTests(unittest.TestCase):
         self.assertEqual(icon_initials("??"), "?")
         self.assertEqual(avatar_color_index("game-one"), avatar_color_index("game-one"))
         self.assertIn(avatar_color_index("game-one"), range(6))
+
+
+class _Future:
+    def __init__(self) -> None:
+        self.callbacks = []
+        self.value = None
+
+    def add_done_callback(self, callback) -> None:
+        self.callbacks.append(callback)
+
+    def result(self):
+        return self.value
+
+    def complete(self, value) -> None:
+        self.value = value
+        for callback in list(self.callbacks):
+            callback(self)
+
+
+class _Executor:
+    def __init__(self) -> None:
+        self.futures: list[_Future] = []
+
+    def submit(self, _function, *_args, **_kwargs) -> _Future:
+        future = _Future()
+        self.futures.append(future)
+        return future
+
+    def shutdown(self, **_kwargs) -> None:
+        pass
+
+
+@unittest.skipIf(GameIconLoader is None, "GTK icon loader unavailable")
+class GameIconLoaderTests(unittest.TestCase):
+    def test_invalidation_discards_a_late_stale_texture(self) -> None:
+        loader = GameIconLoader()
+        real_executor = loader._executor
+        loader._executor = _Executor()
+        self.addCleanup(real_executor.shutdown, wait=False)
+        self.addCleanup(loader.close)
+        icon = {"kind": "file", "value": "/games/icon.png"}
+        first: list[object] = []
+        second: list[object] = []
+        texture = object()
+        with patch(
+            "atk_control.game_icon_ui.game_icons.load_icon_pixbuf",
+            return_value=object(),
+        ), patch.object(
+            GameIconLoader, "_texture_from_pixbuf", return_value=texture
+        ), patch(
+            "atk_control.game_icon_ui.GLib.idle_add",
+            side_effect=lambda callback, *args: callback(*args),
+        ):
+            loader.request(icon, first.append)
+            old = loader._executor.futures[0]
+            loader.invalidate(icon["value"])
+            loader.request(icon, second.append)
+            new = loader._executor.futures[1]
+            old.complete(object())
+            self.assertEqual(first, [None])
+            self.assertEqual(second, [])
+            self.assertNotIn(icon["value"], loader._cache)
+            new.complete(object())
+        self.assertEqual(second, [texture])
+        self.assertIs(loader._cache[icon["value"]], texture)
 
 
 if __name__ == "__main__":

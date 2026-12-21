@@ -156,11 +156,45 @@ class GameProfilesPage:
 
     def _build_controls(self) -> None:
         card, body = self.window._card()
+        target_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        target_row.set_valign(Gtk.Align.CENTER)
+        target_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        target_text.set_hexpand(True)
+        target_text.append(self.window._label("Session profile", "row-title"))
+        target_text.append(self.window._label(
+            "Used by manual sessions and GameMode. Each linked game can use "
+            "its own profile.",
+            "row-sub", wrap=True,
+        ))
+        target_row.append(target_text)
         self.target_dropdown = Gtk.DropDown.new_from_strings(
             [default_profile_name(slot) for slot in range(1, PROFILE_COUNT + 1)]
         )
-        self.target_dropdown.set_hexpand(True)
         self.target_dropdown.connect("notify::selected", self._target_changed)
+        self.window._set_a11y_label(
+            self.target_dropdown, "Profile for manual sessions and GameMode"
+        )
+        target_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        target_actions.append(self.target_dropdown)
+        self.details_button = Gtk.Button(label="View settings")
+        self.details_button.add_css_class("pill")
+        self.details_button.connect("clicked", lambda *_: self._open_preview())
+        target_actions.append(self.details_button)
+        target_row.append(target_actions)
+        body.append(target_row)
+
+        self.advanced = Gtk.Expander(label="GameMode settings")
+        self.advanced.set_margin_start(8)
+        self.advanced.set_margin_end(8)
+        self.auto_switch = Gtk.Switch()
+        self.auto_switch.set_valign(Gtk.Align.CENTER)
+        self.auto_switch.connect("notify::active", self._auto_switch_changed)
+        self.advanced.set_child(self.window._setting_row(
+            "Switch with GameMode",
+            "Any app using GameMode can trigger this profile, even if it isn’t linked.",
+            self.auto_switch,
+        ))
+
         detection = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         detection.set_valign(Gtk.Align.CENTER)
         detection_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -187,10 +221,7 @@ class GameProfilesPage:
         detection.append(self.include_files)
         detection.append(self.launch_mode)
         body.append(detection)
-
-        self.details_button = Gtk.Button(label="View settings")
-        self.details_button.add_css_class("pill")
-        self.details_button.connect("clicked", lambda *_: self._open_preview())
+        body.append(self.advanced)
         self.root.append(card)
 
     def _build_detection_card(self) -> None:
@@ -269,17 +300,6 @@ class GameProfilesPage:
         card.append(head)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         card.append(body)
-        self.auto_switch = Gtk.Switch()
-        self.auto_switch.set_valign(Gtk.Align.CENTER)
-        self.auto_switch.connect("notify::active", self._auto_switch_changed)
-        self.advanced = Gtk.Expander(label="GameMode settings")
-        self.advanced.set_margin_start(8)
-        self.advanced.set_margin_end(8)
-        self.advanced.set_child(self.window._setting_row(
-            "Switch with GameMode",
-            "Any app using GameMode can trigger this profile, even if it isn’t linked.",
-            self.auto_switch,
-        ))
         self.session_status = self.window._label(
             "No gaming session active.", "row-title", wrap=True
         )
@@ -306,12 +326,6 @@ class GameProfilesPage:
         self.session_actions = actions
         self.session_card = card
         self.manual = Gtk.Expander(label="Manual session")
-        choices = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.window._set_a11y_label(self.target_dropdown, "Manual session profile")
-        choices.append(self.target_dropdown)
-        choices.append(self.details_button)
-        body.prepend(choices)
-        body.append(self.advanced)
         self.manual.set_child(card)
         self.root.append(self.manual)
         self._session_open = False
@@ -893,7 +907,9 @@ class GameProfilesPage:
         if mode == 2:
             identity = self.service.identity
             if self.service.automation_enabled():
-                self.window.toast("Open Manual session and turn off GameMode first.")
+                self.window.toast(
+                    "Turn off Switch with GameMode before enabling automatic game switching."
+                )
                 return
             if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):
                 self.window.toast("Automatic switching requires a uniquely identified, writable mouse.")
@@ -1275,9 +1291,9 @@ class GameProfilesPage:
                 "End the active gaming session before changing its target."
                 if locked
                 else (
-                    "Profile for manual sessions and GameMode"
-                    if active is not None
-                    else "Open Device to confirm or save this mouse first"
+                "Profile for manual sessions and GameMode"
+                if active is not None
+                else "Open Device to confirm or save this mouse first"
                 )
             )
         finally:

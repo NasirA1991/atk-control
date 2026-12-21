@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cairo
 import gi
@@ -35,12 +35,14 @@ from .game_profiles import (  # noqa: E402
     profile_choice_label,
     profile_name,
 )
-from .game_profiles_ui import GameProfilesPage  # noqa: E402
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
 from .state import MouseState, read_only_reason  # noqa: E402
-from .view_state import state_signature  # noqa: E402
+from .view_state import state_needs_redraw, state_signature  # noqa: E402
 from .worker import RequestGuard  # noqa: E402
+
+if TYPE_CHECKING:
+    from .game_profiles_ui import GameProfilesPage
 
 CSS = """
 @define-color accent_bg_color #ff6b3d;
@@ -1162,8 +1164,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.stack.add_named(self._build_dpi(), "dpi")
         self.stack.add_named(self._build_lighting(), "lighting")
         self.stack.add_named(self._build_device(), "device")
-        self.game_profiles_page = GameProfilesPage(self)
-        self.stack.add_named(self.game_profiles_page.widget, "game_profiles")
         self.stack.add_named(self._build_preferences(), "preferences")
         self.stack.add_named(self._build_empty(), "empty")
         content.append(self.stack)
@@ -1299,6 +1299,8 @@ class MainWindow(Adw.ApplicationWindow):
             return
         if not self.nav_buttons[page].get_sensitive():
             return
+        if page == "game_profiles":
+            self._ensure_game_profiles_page()
         previous = self.stack.get_visible_child_name()
         if remember:
             self._last_page = page
@@ -1313,6 +1315,17 @@ class MainWindow(Adw.ApplicationWindow):
                 button.remove_css_class("active")
         if page == "performance" and previous != "performance" and not self._loading:
             self._request_range_probe(force=True)
+
+    def _ensure_game_profiles_page(self) -> "GameProfilesPage":
+        """Build Game Profiles only when it is first opened."""
+        if self.game_profiles_page is not None:
+            return self.game_profiles_page
+        from .game_profiles_ui import GameProfilesPage
+
+        page = GameProfilesPage(self)
+        self.stack.add_named(page.widget, "game_profiles")
+        self.game_profiles_page = page
+        return page
 
     def _request_range_probe(self, *, force: bool = False) -> None:
         """Read the V1 range switch only when its page is actually on screen."""
@@ -2994,7 +3007,7 @@ class MainWindow(Adw.ApplicationWindow):
         # every page when nothing rendered changed is expensive on an idle
         # GTK window, so compare the pure rendered-field signature.
         signature = state_signature(state)
-        if signature == self._last_state_signature:
+        if not state_needs_redraw(signature, self._last_state_signature, changed):
             self._refresh_devices_if_changed(state)
             self._request_range_probe()
             return

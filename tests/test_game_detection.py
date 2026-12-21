@@ -169,10 +169,21 @@ class ScopeSnapshotMergeTests(unittest.TestCase):
         with patch(
             "atk_control.game_detection.Gio.DBusProxy.new_for_bus_finish",
             side_effect=GLib.Error("test"),
-        ):
+        ), patch(
+            "atk_control.game_detection.GLib.timeout_add_seconds",
+            return_value=77,
+        ) as schedule, patch(
+            "atk_control.game_detection.GLib.source_remove"
+        ) as remove:
             observer._unit_ready(None, None, (1, path, name, ticket))
+            self.assertEqual(observer._resnapshot_timer, 77)
+            observer._cancel_resnapshot()
         self.assertTrue(observer._unit_running[path])
         self.assertEqual(events, [])
+        schedule.assert_called_once()
+        self.assertIs(schedule.call_args.args[1].__self__, observer)
+        self.assertEqual(schedule.call_args.args[1].__name__, "_resnapshot")
+        remove.assert_called_once_with(77)
 
     def test_invalidated_unit_properties_do_not_publish_a_cached_exit(self) -> None:
         events = []
@@ -180,9 +191,42 @@ class ScopeSnapshotMergeTests(unittest.TestCase):
         observer.on_change = events.append
         path = "/unit"
         observer._unit_running[path] = True
-        observer._unit_properties_changed(path, None, ["ActiveState"])
+        with patch(
+            "atk_control.game_detection.GLib.timeout_add_seconds",
+            return_value=78,
+        ) as schedule, patch(
+            "atk_control.game_detection.GLib.source_remove"
+        ):
+            observer._unit_properties_changed(path, None, ["ActiveState"])
+            self.assertEqual(observer._resnapshot_timer, 78)
+            observer._cancel_resnapshot()
         self.assertTrue(observer._unit_running[path])
         self.assertEqual(events, [])
+        schedule.assert_called_once()
+
+    def test_scope_list_failure_is_unavailable_and_schedules_resnapshot(self) -> None:
+        class FailingManager:
+            @staticmethod
+            def call_finish(_result):
+                raise GLib.Error("test")
+
+        events = []
+        observer = self._observer([])
+        observer.on_change = events.append
+        observer._manager = FailingManager()
+        with patch(
+            "atk_control.game_detection.GLib.timeout_add_seconds",
+            return_value=79,
+        ) as schedule, patch(
+            "atk_control.game_detection.GLib.source_remove"
+        ) as remove:
+            observer._units_ready(observer._manager, None, (1, 1))
+            self.assertEqual(observer._resnapshot_timer, 79)
+            observer._cancel_resnapshot()
+        self.assertEqual(events[-1].state, TITLE_UNAVAILABLE)
+        self.assertEqual(observer._units, {})
+        schedule.assert_called_once()
+        remove.assert_called_once_with(79)
 
 
 class SteamActivityTests(unittest.TestCase):
@@ -626,6 +670,79 @@ class TitleDetectionControllerTests(unittest.TestCase):
         self.assertTrue(self.manager.view.match.conflict)
         # The controller exposes both targets and never chooses one itself.
         self.assertEqual(self.manager.view.match.slots, frozenset({2, 3}))
+
+    def test_assignment_only_change_preserves_the_current_match(self) -> None:
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        observer = self.observers[0]
+        observer.emit(TITLE_WATCHING)
+        observer.emit(TITLE_WATCHING, {"730", "1091500"})
+        self.assertTrue(self.manager.view.match.conflict)
+        self.rule = TitleDetectionRule(
+            enabled=True,
+            enrollment_id="e1",
+            links=(
+                TitleLink(STEAM_PROVIDER, "730", "Counter-Strike 2", 2),
+                TitleLink(STEAM_PROVIDER, "1091500", "Cyberpunk 2077", 2),
+            ),
+        )
+        self.manager.refresh_rule()
+        self.assertEqual(len(self.observers), 1)
+        self.assertTrue(observer.running)
+        self.assertEqual(self.manager.view.match.slots, frozenset({2}))
+        self.assertFalse(self.manager.view.match.conflict)
+
+    def test_removing_a_link_filters_without_discarding_live_evidence(self) -> None:
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        observer = self.observers[0]
+        observer.emit(TITLE_WATCHING)
+        observer.emit(TITLE_WATCHING, {"730", "1091500"})
+        self.rule = TitleDetectionRule(
+            enabled=True,
+            enrollment_id="e1",
+            links=(TitleLink(STEAM_PROVIDER, "1091500", "Cyberpunk 2077", 3),),
+        )
+        self.manager.refresh_rule()
+        self.assertEqual(len(self.observers), 1)
+        self.assertTrue(observer.running)
+        self.assertEqual(self.manager.view.running, frozenset({"1091500"}))
+        self.assertEqual(self.manager.view.match.slots, frozenset({3}))
+
+    def test_newly_detected_link_restarts_with_a_fresh_baseline(self) -> None:
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        observer = self.observers[0]
+        observer.emit(TITLE_WATCHING, {"730"})
+        self.rule = TitleDetectionRule(
+            enabled=True,
+            enrollment_id="e1",
+            links=(
+                TitleLink(STEAM_PROVIDER, "730", "Counter-Strike 2", 2),
+                TitleLink(STEAM_PROVIDER, "440", "Team Fortress 2", 4),
+            ),
+        )
+        self.manager.refresh_rule()
+        self.assertEqual(len(self.observers), 2)
+        self.assertFalse(observer.running)
+        self.assertEqual(self.manager.view.match.games, ())
+
+    def test_automatic_mode_change_does_not_restart_the_observer(self) -> None:
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        observer = self.observers[0]
+        observer.emit(TITLE_WATCHING)
+        observer.emit(TITLE_WATCHING, {"730"})
+        self.rule = TitleDetectionRule(
+            enabled=True,
+            automatic=True,
+            enrollment_id="e1",
+            links=self.rule.links,
+        )
+        self.manager.refresh_rule()
+        self.assertEqual(len(self.observers), 1)
+        self.assertTrue(observer.running)
+        self.assertEqual(self.manager.view.match.slots, frozenset({2}))
 
 
 class SteamScopePrivateBusTests(unittest.TestCase):
