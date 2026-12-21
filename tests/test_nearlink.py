@@ -10,10 +10,11 @@ from atk_control.protocol import DeviceInfo, ProtocolError
 from atk_control.state import read_only_reason
 
 
-def reply(command, data, *, target=0, status=0):
-    # Synthetic data in the 63-byte envelope documented by the #10 owner.
-    header = bytes((8, 0x72, status, 0x3b, target, command, len(data)))
-    return (header + data).ljust(63, b"\0") + b"\x3c"
+def reply(command, data, *, target=0, status=0, header2=0x3B, trailer=0x3C):
+    # Synthetic data in the shared 63-byte body. Tests that cover the #31
+    # report override the undisclosed header2/trailer bytes explicitly.
+    header = bytes((8, 0x72, status, header2, target, command, len(data)))
+    return (header + data).ljust(63, b"\0") + bytes((trailer,))
 
 
 def bitmouse(pid=0x1216):
@@ -39,6 +40,90 @@ class NearLinkTests(unittest.TestCase):
                 self.assertEqual(
                     transport.fixed_reply_seen, pid == 0x1216
                 )
+
+    def test_issue31_reported_target_zero_identity_is_accepted(self):
+        # Issue #31, 0.10.1: status 0x00, target 0 (expected 1), declared
+        # length 6 and 57 available payload bytes. The report does not
+        # disclose header byte 2 or the final body byte. These are synthetic
+        # filler values, not hardware observations; they prove that neither
+        # the old 3b 00 header pair nor the 3c trailer is required.
+        identities = ((2, 8), (2, 34))
+        for header2, trailer in ((0x00, 0x00), (0x5A, 0xA5), (0xFF, 0x3C)):
+            for identity in identities:
+                raw = reply(
+                    0x4A, bytes((0, *identity, 0, 0, 0)),
+                    target=0, header2=header2, trailer=trailer,
+                )
+                header = raw[1:]
+                self.assertEqual(len(header) - 6, 57)
+                self.assertEqual(
+                    (header[1], header[3], header[4], header[5]),
+                    (0, 0, 0x4A, 6),
+                )
+                transport = bitmouse().transport
+                transport._read_report = Mock(return_value=raw)
+                self.assertEqual(transport.read_identity(), identity)
+                self.assertTrue(transport.fixed_reply_seen)
+
+    def test_issue31_target_zero_battery_is_readable_without_identity(self):
+        # The report did not capture battery replies. Both battery commands
+        # are mouse-targeted, so the same 1216 target-zero compatibility must
+        # apply even when identification has not run. The 82% example payload
+        # comes from the documented R1 NK notes, not from the new report.
+        transport = bitmouse().transport
+
+        def read(timeout):
+            frame = transport._write_report.call_args.args[0]
+            command = frame[6]
+            self.assertEqual(frame[5], 1)
+            if command == 0x07:
+                return reply(
+                    0x07, bytes.fromhex("52 c6 0f"), target=0, header2=0x5A,
+                    trailer=0x00,
+                )
+            if command == 0x0F:
+                return reply(
+                    0x0F, b"\x00", target=0, header2=0x5A, trailer=0x00,
+                )
+            raise AssertionError(f"unexpected battery command {command:#x}")
+
+        transport._read_report = read
+        self.assertEqual(
+            transport.read_battery(),
+            {"percent": 82, "charging": False, "millivolts": 4038},
+        )
+        self.assertTrue(transport.fixed_reply_seen)
+
+    def test_issue31_battery_survives_unresolved_identity(self):
+        # Synthetic continuation of the 0.10.1 report: target-zero framing is
+        # accepted, but the six-byte identity payload still fails its own
+        # validation. Battery must remain independent of a recognized model.
+        ctl = bitmouse()
+        transport = ctl.transport
+
+        def read(timeout):
+            frame = transport._write_report.call_args.args[0]
+            command = frame[6]
+            replies = {
+                0x4a: bytes.fromhex("01 02 08 00 00 00"),
+                0x1c: bytes((1, 0, 12)),
+                0x88: bytes((1, 0, 20)),
+                0x81: b"\x01",
+                0x07: bytes.fromhex("52 c6 0f"),
+                0x0f: b"\x00",
+            }
+            return reply(
+                command, replies[command], target=0, header2=0x5A,
+                trailer=0x00,
+            )
+
+        transport._read_report = read
+        state = ctl.read_full()
+        self.assertIsNone(ctl.model)
+        self.assertIsNone(state.cid)
+        self.assertIn("operation", state.identity_issue)
+        self.assertEqual(state.battery, 82)
+        self.assertFalse(state.can_write("polling"))
 
     def test_full_handshake_and_register_reads(self):
         for pid, sample in ((0x1216, _R1NKTransport()), (0x1216, _A9Plus3Transport()),
@@ -74,32 +159,112 @@ class NearLinkTests(unittest.TestCase):
                 self.assertTrue(state.can_write("dpi"))
                 self.assertFalse(state.can_write("angle"))
 
-    def test_fixed_envelope_cannot_select_an_unrelated_writable_codec(self):
-        ctl = bitmouse()
-        t = ctl.transport
-        t._read_report = Mock(return_value=reply(0x4a, bytes.fromhex("00 02 01 00 00 00")))
-        with patch.object(t, "read_version", return_value="1.0.12"), \
-             patch.object(t, "read_dongle_version", return_value="1.0.20"), \
-             patch.object(t, "read_battery", side_effect=ProtocolError()):
-            state = ctl.read_full()
-        self.assertTrue(state.telemetry_only and state.read_only)
-        self.assertIsNone(ctl.model)
-        with self.assertRaises(ProtocolError):
-            ctl.set_polling(500)
+    def test_target_zero_receiver_family_full_reads_cover_r1_and_a9_plus(self):
+        for sample in (_R1NKTransport(), _A9Plus3Transport()):
+            with self.subTest(identity=sample.identity):
+                ctl = bitmouse()
+                transport = ctl.transport
+                memory = bytearray(112)
+                memory[1:67] = sample.dpi
+                memory[82:112] = sample.buttons
+                rows = {
+                    0x4a: bytes((0, *sample.identity, 0, 0, 0)),
+                    0x1c: bytes((1, 0, 12)),
+                    0x88: bytes((1, 0, 20)),
+                    0x81: b"\x01",
+                    0x09: bytes(sample.config),
+                    0x07: bytes.fromhex("52 c6 0f"),
+                    0x0f: b"\0",
+                }
 
-    def test_only_exact_nano_envelope_is_accepted(self):
-        frame = reply(0x4a, bytes.fromhex("00 02 08 00 00 00"))
-        for pid, bad in ((0x11dc, frame), (0x1216, frame[:-1]),
-                         (0x1216, frame[:-1] + b"\0"), (0x1216, frame[:3] + b"\0" + frame[4:]),
-                         (0x1216, frame[:2] + b"\x73" + frame[3:]),
-                         (0x1216, frame[:2] + b"\x01" + frame[3:])):
+                def read(timeout):
+                    frame = transport._write_report.call_args.args[0]
+                    command = frame[6]
+                    self.assertEqual(
+                        frame[5], int(command not in (0x81, 0x88))
+                    )
+                    if command == 0x17:
+                        address = int.from_bytes(frame[8:10], "little")
+                        return reply(
+                            command,
+                            frame[8:11] + memory[address:address + frame[10]],
+                            target=0, header2=0x5A, trailer=0x00,
+                        )
+                    return reply(
+                        command, rows[command], target=0, header2=0x5A,
+                        trailer=0x00,
+                    )
+
+                transport._read_report = read
+                state = ctl.read_full()
+                self.assertEqual((state.cid, state.mid), sample.identity)
+                self.assertEqual(state.firmware, "1.0.12")
+                self.assertEqual(state.dongle_firmware, "1.0.20")
+                self.assertEqual(state.battery, 82)
+                self.assertFalse(state.identity_issue)
+                self.assertTrue(state.fixed_reply_seen)
+                self.assertTrue(state.can_write("polling"))
+                self.assertTrue(state.can_write("dpi"))
+                self.assertFalse(state.can_write("angle"))
+
+    def test_fixed_envelope_cannot_select_an_unrelated_writable_codec(self):
+        for header2, trailer in ((0x3B, 0x3C), (0x5A, 0x00)):
+            with self.subTest(header2=header2, trailer=trailer):
+                ctl = bitmouse()
+                t = ctl.transport
+                t._read_report = Mock(return_value=reply(
+                    0x4a, bytes.fromhex("00 02 01 00 00 00"),
+                    header2=header2, trailer=trailer,
+                ))
+                with patch.object(t, "read_version", return_value="1.0.12"), \
+                     patch.object(t, "read_dongle_version", return_value="1.0.20"), \
+                     patch.object(t, "read_battery", side_effect=ProtocolError()):
+                    state = ctl.read_full()
+                self.assertTrue(state.telemetry_only and state.read_only)
+                self.assertIsNone(ctl.model)
+                with self.assertRaises(ProtocolError):
+                    ctl.set_polling(500)
+
+    def test_target_zero_reply_acceptance_is_scoped_and_strict(self):
+        base = reply(
+            0x4a, bytes.fromhex("00 02 08 00 00 00"),
+            target=0, header2=0x00, trailer=0x00,
+        )
+        too_long = bytearray(base)
+        too_long[6] = 58
+        for pid, bad in (
+            (0x11dc, base),
+            (0x1216, base[:-1]),
+            (0x1216, reply(
+                0x4a, bytes.fromhex("00 02 08 00 00 00"),
+                target=2, header2=0x00, trailer=0x00,
+            )),
+            (0x1216, reply(
+                0x4a, bytes.fromhex("00 02 08 00 00 00"),
+                status=0x73, target=0, header2=0x00, trailer=0x00,
+            )),
+            (0x1216, reply(
+                0x4a, bytes.fromhex("00 02 08 00 00 00"),
+                status=0x01, target=0, header2=0x00, trailer=0x00,
+            )),
+            (0x1216, reply(
+                0x4b, bytes.fromhex("00 02 08 00 00 00"),
+                target=0, header2=0x00, trailer=0x00,
+            )),
+            (0x1216, bytes(too_long)),
+        ):
             transport = bitmouse(pid).transport
             transport._read_report = Mock(side_effect=[bad, None] * 3)
             with self.assertRaises(ProtocolError):
                 transport.read_identity()
             self.assertFalse(transport.fixed_reply_seen)
         transport = bitmouse().transport
-        transport._read_report = Mock(side_effect=[reply(0xb1, b"\xff"), reply(0xb1, b"\x01", target=1)])
+        transport._read_report = Mock(
+            side_effect=[
+                reply(0xb1, b"\xff", target=0, header2=0x00, trailer=0x00),
+                reply(0xb1, b"\x01", target=1),
+            ]
+        )
         self.assertEqual(transport.read_features(), protocol.feature_bits(1))
 
     def test_missing_identity_report_contains_framing_only(self):
