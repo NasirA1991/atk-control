@@ -1,25 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.10.2 — 2026-12-21
 
-- **V2 identity replies** — Accept the documented three-byte `operation, CID, MID`
-  form as well as the six-byte form with a full little-endian MID. The 0.10.0
-  decoder accepted only six bytes, which made otherwise working V2 hardware
-  appear unidentified and battery-only. This remains supported, but a later
-  [#31](https://github.com/NasirA1991/atk-control/issues/31) 0.10.1 retest
-  showed that its remaining failure was target-zero reply framing.
-- **NearLink target-zero replies** — For the `373b:1216` receiver family,
-  accept a 63-byte target-zero reply to a mouse-targeted command when the
-  command echoes, status is zero and the declared payload fits. The 0.10.1
-  check required the `3b 00` header pair and `3c` trailer from one capture;
-  the new #31 report does not disclose those bytes. Feature discovery remains
-  target-strict. Identity, model and receiver checks still gate writes, and
-  battery reads use the same command path. The A9 Plus 3.0 uses the same
-  wireless receiver, so its receiver path is expected to benefit; its wired
-  path still needs a separate report.
-- **Wake recovery** — When a V2 mouse wakes while battery telemetry is already
-  readable, retry identification with a bounded interval instead of waiting
-  for a battery transition or the next slow full refresh.
+- **VXE R1 N / NK wireless detection** — Restores mouse identification and battery readings on the affected 1K NearLink receiver (`373b:1216`). The [owner’s read-only test](https://github.com/NasirA1991/atk-control/issues/31#issuecomment-7923114399) also confirmed DPI, polling rate and profile readings.
+- **Wake recovery** — If a mouse starts reporting battery before it identifies itself, ATK Control now retries identification while the app is running.
+
+The A9 Plus 3.0 uses the same receiver. Its wireless results and the [separate wired report](https://github.com/NasirA1991/atk-control/issues/32) still need confirmation. This release does not change X1 SE write permissions.
 
 ## 0.10.1 — 2026-12-21
 

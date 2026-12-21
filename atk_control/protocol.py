@@ -994,20 +994,10 @@ class V2Transport(CompxTransport):
     def read_identity(self) -> tuple[int, int]:
         self.identity_issue = "No matching identity reply"
         payload = self._command(V2_CMD_READ_IDENTITY, 8, 6)
-        # Both forms are documented by the 0xFF05 R1 NK notes: older firmware
-        # returns operation, CID, one-byte MID (00 cid mid); newer firmware
-        # returns a full four-byte little-endian MID. Accept only those two
-        # lengths so a short or padded fragment cannot become an identity.
-        if len(payload) not in (3, 6) or payload[0] != 0:
-            self.identity_issue = (
-                f"Unexpected identity length {len(payload)}"
-                if len(payload) not in (3, 6)
-                else "Unexpected identity operation"
-            )
+        if len(payload) != 6 or payload[0] != 0:
+            self.identity_issue = (f"Unexpected identity length {len(payload)}" if len(payload) != 6
+                                   else "Unexpected identity operation")
             raise ProtocolError("invalid v2 identity reply")
-        if len(payload) == 3:
-            self.identity_issue = ""
-            return payload[1], payload[2]
         self.identity_issue = ""
         return payload[1], int.from_bytes(payload[2:6], "little")
 

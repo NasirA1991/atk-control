@@ -26,20 +26,11 @@ def bitmouse(pid=0x1216):
 
 
 class NearLinkTests(unittest.TestCase):
-    def test_documented_three_byte_identity_payload(self):
-        # The R1 NK notes show the 0x4a reply payload as 00 cid mid.  The
-        # 0.10.0 decoder rejected it by requiring six bytes, which also
-        # explains a battery-only result after a successful framing change.
-        for pid, identity in ((0x1216, (2, 8)), (0x1337, (2, 34))):
-            with self.subTest(pid=pid, identity=identity):
-                transport = bitmouse(pid).transport
-                transport._read_report = Mock(
-                    return_value=reply(0x4a, bytes((0, *identity)))
-                )
-                self.assertEqual(transport.read_identity(), identity)
-                self.assertEqual(
-                    transport.fixed_reply_seen, pid == 0x1216
-                )
+    def test_target_zero_short_identity_cannot_select_a_codec(self):
+        transport = bitmouse().transport
+        transport._read_report = Mock(return_value=reply(0x4a, bytes.fromhex("00 02 08")))
+        with self.assertRaises(ProtocolError):
+            transport.read_identity()
 
     def test_issue31_reported_target_zero_identity_is_accepted(self):
         # Issue #31, 0.10.1: status 0x00, target 0 (expected 1), declared

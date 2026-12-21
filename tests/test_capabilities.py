@@ -223,16 +223,11 @@ class GuardBudgetTests(unittest.TestCase):
 
 
 class BitmouseTests(unittest.TestCase):
-    def test_identity_accepts_three_and_six_byte_mid_forms(self):
+    def test_full_width_mid_and_operation(self):
         transport = protocol.V2Transport("/fake")
         transport._command = Mock(return_value=bytes.fromhex("00 02 01 01 00 00"))
         self.assertEqual(transport.read_identity(), (2, 257))
-        # The R1 NK owner notes document this short form (00 | cid | mid).
-        transport._command.return_value = b"\0\2\1"
-        self.assertEqual(transport.read_identity(), (2, 1))
-        for payload in (b"\0\2", b"\0\2\1\0", b"\0\2\1\0\0",
-                        bytes.fromhex("01 02 01 00 00 00"),
-                        bytes.fromhex("01 02 01")):
+        for payload in (b"\0\2\1", bytes.fromhex("01 02 01 00 00 00")):
             transport._command.return_value = payload
             with self.assertRaises(ProtocolError):
                 transport.read_identity()

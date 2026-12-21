@@ -103,13 +103,9 @@ Reply    08 72 <status> <sn> <target> <command> <len> <data...>
 - Memory reads return up to 10 bytes per request. The battery reply holds a percentage followed by a little-endian voltage in millivolts. For example, `52 c6 0f` means 82% and 4038 mV.
 - Writes go directly to the active profile. ATK Control does not offer V2 sensor rotation or stage count changes.
 
-Identity replies contain operation zero and one CID byte. Firmware using the
-documented short form returns one MID byte; newer firmware returns four
-little-endian MID bytes. Both lengths are accepted; other lengths and a
-non-zero operation byte are rejected. The optional `atkctl caps --probe` sends
-`0xb1` with parameter length 3 and command length 1. See
-[Bitmouse discovery](audit/hub.md#bitmouse) and
-[capability rules](CAPABILITIES.md).
+The [R1 NK owner’s read-only retest](https://github.com/NasirA1991/atk-control/issues/31#issuecomment-7923114399) confirmed target-zero replies, identity 2,8, firmware 1.0.12, receiver firmware 1.0.20, 82% battery, 800 DPI, 1000 Hz and profile 1. The retest did not exercise writes or the A9 Plus cable. The recorded failing identity declared six bytes. A three-byte prefix is insufficient to distinguish higher MID values.
+
+Identity replies contain operation zero, one CID byte and four little-endian MID bytes. The optional `atkctl caps --probe` sends `0xb1` with parameter length 3 and command length 1. See [Bitmouse discovery](audit/hub.md#bitmouse) and [capability rules](CAPABILITIES.md).
 
 ## Reference cross-check
 
