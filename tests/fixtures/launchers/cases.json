@@ -1,0 +1,995 @@
+{
+  "schema": 1,
+  "synthetic": true,
+  "virtual_home": "/home/synthetic",
+  "fixture_home": "home",
+  "notice": "Every path under /home/synthetic is fictional. No real home, game library, account or device data is included.",
+  "layout": "The home/ directory uses native XDG paths. root_variants records the equivalent Flatpak locations; fixture data is not duplicated under .var/app.",
+  "roots": {
+    "heroic_config": {
+      "native": "~/.config/heroic",
+      "flatpak": "~/.var/app/com.heroicgameslauncher.hgl/config/heroic"
+    },
+    "lutris_data": {
+      "native": "~/.local/share/lutris",
+      "flatpak": "~/.var/app/net.lutris.Lutris/data/lutris"
+    },
+    "lutris_config": {
+      "native": "~/.config/lutris (if present, otherwise the data root)",
+      "flatpak": "~/.var/app/net.lutris.Lutris/config/lutris (if present, otherwise the data root)"
+    },
+    "lutris_cache": {
+      "native": "~/.cache/lutris",
+      "flatpak": "~/.var/app/net.lutris.Lutris/cache/lutris"
+    },
+    "lutris_icon_dir": {
+      "native": "~/.local/share/icons/hicolor/128x128/apps",
+      "flatpak": "~/.var/app/net.lutris.Lutris/data/icons/hicolor/128x128/apps"
+    },
+    "faugus_data": {
+      "native": "~/.local/share/faugus-launcher",
+      "flatpak": "~/.var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher"
+    },
+    "faugus_config": {
+      "native": "~/.config/faugus-launcher",
+      "flatpak": "~/.var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher"
+    },
+    "faugus_state": {
+      "native": "~/.local/state/faugus-launcher",
+      "flatpak": "~/.var/app/io.github.Faugus.faugus-launcher/.local/state/faugus-launcher"
+    },
+    "bottles_data": {
+      "native": "~/.local/share/bottles",
+      "flatpak": "~/.var/app/com.usebottles.bottles/data/bottles"
+    },
+    "minigalaxy_config": {
+      "native": "~/.config/minigalaxy",
+      "flatpak": "~/.var/app/io.github.sharkwouter.Minigalaxy/config/minigalaxy"
+    },
+    "minigalaxy_cache": {
+      "native": "~/.cache/minigalaxy",
+      "flatpak": "~/.var/app/io.github.sharkwouter.Minigalaxy/cache/minigalaxy"
+    },
+    "minigalaxy_games": {
+      "native": "~/GOG Games",
+      "flatpak": "~/GOG Games"
+    },
+    "prism_data": {
+      "native": "~/.local/share/PrismLauncher",
+      "flatpak": "~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"
+    },
+    "epic_manifests": {
+      "native": "<user-selected Wine prefix>/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests",
+      "flatpak": null
+    },
+    "legendary_config": {
+      "native": "~/.config/legendary",
+      "flatpak": null
+    },
+    "retroarch_playlists": {
+      "native": "~/.config/retroarch/playlists",
+      "flatpak": "~/.var/app/org.libretro.RetroArch/config/retroarch/playlists"
+    },
+    "rpcs3_config": {
+      "native": "~/.config/rpcs3",
+      "flatpak": "~/.var/app/net.rpcs3.RPCS3/config/rpcs3"
+    },
+    "host_applications": {
+      "native": "~/.local/share/applications",
+      "flatpak": "~/.local/share/applications (host) and ~/.local/share/flatpak/exports/share/applications"
+    }
+  },
+  "cases": [
+    {
+      "id": "heroic-epic-installed",
+      "format": "legendary-installed-v1",
+      "files": [
+        ".config/heroic/legendaryConfig/legendary/installed.json",
+        ".config/heroic/GamesConfig/SyntheticEpicApp.json",
+        ".config/heroic/store_cache/legendary_library.json",
+        ".config/heroic/icons/SyntheticEpicApp.jpg"
+      ],
+      "expected_matches": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEpicApp",
+          "scope": "heroic",
+          "title": "Synthetic Epic Game",
+          "title_source": "legendary installed.json",
+          "install_path": "/home/synthetic/Games/Heroic/SyntheticEpicGame",
+          "executable": "/home/synthetic/Games/Heroic/SyntheticEpicGame/SyntheticGame.exe",
+          "wine_prefix": "/home/synthetic/Games/Heroic/Prefixes/SyntheticEpicApp",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.config/heroic/icons/SyntheticEpicApp.jpg"
+          },
+          "evidence": [
+            ".config/heroic/legendaryConfig/legendary/installed.json",
+            ".config/heroic/GamesConfig/SyntheticEpicApp.json"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEpicDlc",
+          "scope": "heroic",
+          "kind": "dlc",
+          "title": "Synthetic Epic Game - Extra Content",
+          "reason": "installed.json has is_dlc true; the DLC is not a standalone game.",
+          "evidence": [
+            ".config/heroic/legendaryConfig/legendary/installed.json"
+          ]
+        },
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticOwnedEpic",
+          "scope": "heroic",
+          "kind": "owned-not-installed",
+          "title": "Synthetic Owned Epic Game",
+          "reason": "library cache marks is_installed false and no installed.json record exists.",
+          "evidence": [
+            ".config/heroic/store_cache/legendary_library.json"
+          ]
+        }
+      ],
+      "notes": [
+        "installed.json is keyed by app_name; is_dlc and is_installed are filters.",
+        "The winePrefix is read from the versioned GamesConfig overlay, not installed.json."
+      ]
+    },
+    {
+      "id": "heroic-gog-installed",
+      "format": "heroic-gog-installed-v1",
+      "files": [
+        ".config/heroic/gog_store/installed.json",
+        ".config/heroic/store_cache/gog_library.json",
+        ".config/heroic/GamesConfig/1234567890.json",
+        ".config/heroic/icons/1234567890.png",
+        "Games/Heroic/SyntheticGogGame/support/icon.png"
+      ],
+      "expected_matches": [
+        {
+          "provider": "gog",
+          "provider_id": "1234567890",
+          "scope": "heroic",
+          "title": "Synthetic GOG Game",
+          "title_source": "store_cache/gog_library.json",
+          "install_path": "/home/synthetic/Games/Heroic/SyntheticGogGame",
+          "executable": "/home/synthetic/Games/Heroic/SyntheticGogGame/SyntheticGogGame.exe",
+          "wine_prefix": "/home/synthetic/Games/Heroic/Prefixes/SyntheticGogGame",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/Games/Heroic/SyntheticGogGame/support/icon.png"
+          },
+          "evidence": [
+            ".config/heroic/gog_store/installed.json",
+            ".config/heroic/store_cache/gog_library.json",
+            ".config/heroic/GamesConfig/1234567890.json"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "gog",
+          "provider_id": "9876543210",
+          "scope": "heroic",
+          "kind": "owned-not-installed",
+          "title": "Synthetic Owned GOG Game",
+          "reason": "gog_library.json has is_installed false and there is no installed record.",
+          "evidence": [
+            ".config/heroic/store_cache/gog_library.json"
+          ]
+        }
+      ],
+      "notes": [
+        "The installed store has appName but no title; the library cache supplies display metadata.",
+        "The GOG shortcut artwork preference is the in-install support/icon.png before icons/<appName>.png."
+      ]
+    },
+    {
+      "id": "lutris-installed-rows",
+      "format": "lutris-sqlite-games",
+      "files": [
+        ".local/share/lutris/pga.db",
+        ".config/lutris/games/synthetic-lutris-game-1766300000.yml",
+        ".local/share/icons/hicolor/128x128/apps/lutris_synthetic-lutris-game.png"
+      ],
+      "expected_matches": [
+        {
+          "provider": "lutris",
+          "provider_id": "42",
+          "scope": "lutris",
+          "title": "Synthetic Lutris Game",
+          "title_source": "games table name",
+          "install_path": "/home/synthetic/Games/Lutris/SyntheticGame",
+          "executable": "/home/synthetic/Games/Lutris/SyntheticGame/SyntheticGame.exe",
+          "wine_prefix": "/home/synthetic/Games/Lutris/Prefixes/SyntheticLutrisGame",
+          "icon": {
+            "kind": "theme",
+            "value": "lutris_synthetic-lutris-game",
+            "resolved_file": "/home/synthetic/.local/share/icons/hicolor/128x128/apps/lutris_synthetic-lutris-game.png"
+          },
+          "evidence": [
+            ".local/share/lutris/pga.db",
+            ".config/lutris/games/synthetic-lutris-game-1766300000.yml"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "lutris",
+          "provider_id": "43",
+          "scope": "lutris",
+          "kind": "uninstalled",
+          "title": "Synthetic Uninstalled Lutris Game",
+          "reason": "installed is 0.",
+          "evidence": [
+            ".local/share/lutris/pga.db"
+          ]
+        },
+        {
+          "provider": "lutris",
+          "provider_id": "44",
+          "scope": "lutris",
+          "kind": "not-installed",
+          "title": "Synthetic No-Config Lutris Game",
+          "reason": "installed is 1 but configpath is empty, so Lutris's Game object does not treat it as installed.",
+          "evidence": [
+            ".local/share/lutris/pga.db"
+          ]
+        },
+        {
+          "provider": "lutris",
+          "provider_id": "45",
+          "scope": "lutris",
+          "kind": "missing-game-config",
+          "title": "Synthetic Missing-YAML Lutris Game",
+          "reason": "configpath is set but games/<configpath>.yml does not exist.",
+          "evidence": [
+            ".local/share/lutris/pga.db"
+          ]
+        }
+      ],
+      "notes": [
+        "The slug and theme icon name are lookup hints, not unique installation IDs.",
+        "A missing game YAML can fail launch even when the DB flag says installed."
+      ]
+    },
+    {
+      "id": "faugus-library",
+      "format": "faugus-games-json",
+      "files": [
+        ".local/share/faugus-launcher/games.json",
+        ".local/share/faugus-launcher/icons/synthetic-faugus-game.png"
+      ],
+      "expected_matches": [
+        {
+          "provider": "faugus",
+          "provider_id": "synthetic-faugus-game",
+          "scope": "faugus",
+          "title": "Synthetic Faugus Game",
+          "title_source": "games.json title",
+          "install_path": "/home/synthetic/Games/Faugus/SyntheticGame",
+          "executable": "/home/synthetic/Games/Faugus/SyntheticGame/SyntheticGame.exe",
+          "wine_prefix": "/home/synthetic/Faugus/synthetic-faugus-game",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.local/share/faugus-launcher/icons/synthetic-faugus-game.png"
+          },
+          "evidence": [
+            ".local/share/faugus-launcher/games.json"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "faugus",
+          "provider_id": "ea-app",
+          "scope": "faugus",
+          "kind": "launcher-application",
+          "title": "EA App",
+          "reason": "A store client entry in the user's Faugus library is not a game.",
+          "evidence": [
+            ".local/share/faugus-launcher/games.json"
+          ]
+        }
+      ],
+      "notes": [
+        "gameid is the stable local key; title edits do not regenerate it.",
+        "Faugus also has private running state, covered in runtime_hints."
+      ]
+    },
+    {
+      "id": "bottles-library",
+      "format": "bottles-library-and-bottle-yml",
+      "files": [
+        ".local/share/bottles/library.yml",
+        ".local/share/bottles/bottles/SyntheticBottle/bottle.yml",
+        ".local/share/bottles/bottles/SyntheticBottle/icons/Synthetic Game.png"
+      ],
+      "expected_matches": [
+        {
+          "provider": "bottles",
+          "provider_id": "3f6d0e0b-7c7a-4a1e-a0b1-6b9a2d5e7f01",
+          "scope": "bottle:SyntheticBottle",
+          "title": "Synthetic Game",
+          "title_source": "library.yml name",
+          "install_path": "/home/synthetic/.local/share/bottles/bottles/SyntheticBottle",
+          "executable": "C:\\Program Files\\Synthetic\\Synthetic Game.exe",
+          "wine_prefix": "/home/synthetic/.local/share/bottles/bottles/SyntheticBottle",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.local/share/bottles/bottles/SyntheticBottle/icons/Synthetic Game.png"
+          },
+          "evidence": [
+            ".local/share/bottles/library.yml",
+            ".local/share/bottles/bottles/SyntheticBottle/bottle.yml"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "bottles",
+          "provider_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "scope": "bottle:SyntheticBottle",
+          "kind": "program-not-in-library",
+          "title": "Synthetic Utility",
+          "reason": "External_Programs is a program list; it is not in the user's game library.",
+          "evidence": [
+            ".local/share/bottles/bottles/SyntheticBottle/bottle.yml"
+          ]
+        }
+      ],
+      "notes": [
+        "Bottles has no inherent game/program distinction; library.yml records user intent.",
+        "Auto-discovered .lnk programs get random UUIDs on each scan; stored IDs are stronger.",
+        "Shortcuts are normally created through the dynamic-launcher portal and may not be files."
+      ]
+    },
+    {
+      "id": "minigalaxy-installed-directories",
+      "format": "minigalaxy-install-directory-scan",
+      "files": [
+        ".config/minigalaxy/config.json",
+        "GOG Games/Synthetic GOG Linux Game/gameinfo",
+        "GOG Games/Synthetic GOG Linux Game/support/icon.png",
+        "GOG Games/Synthetic GOG Windows Game/goggame-2468101214.info",
+        "GOG Games/Synthetic GOG Windows Game/support/icon.png",
+        "GOG Games/Synthetic Installer/setup.exe",
+        "GOG Games/Synthetic Empty Windows/goggame-1111111111.info"
+      ],
+      "expected_matches": [
+        {
+          "provider": "gog",
+          "provider_id": "1234567890",
+          "scope": "minigalaxy",
+          "title": "Synthetic GOG Linux Game",
+          "title_source": "gameinfo line 1",
+          "install_path": "/home/synthetic/GOG Games/Synthetic GOG Linux Game",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/GOG Games/Synthetic GOG Linux Game/support/icon.png"
+          },
+          "evidence": [
+            "GOG Games/Synthetic GOG Linux Game/gameinfo"
+          ]
+        },
+        {
+          "provider": "gog",
+          "provider_id": "2468101214",
+          "scope": "minigalaxy",
+          "title": "Synthetic GOG Windows Game",
+          "title_source": "goggame-2468101214.info name",
+          "install_path": "/home/synthetic/GOG Games/Synthetic GOG Windows Game",
+          "wine_prefix": "/home/synthetic/GOG Games/Synthetic GOG Windows Game/prefix",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/GOG Games/Synthetic GOG Windows Game/support/icon.png"
+          },
+          "evidence": [
+            "GOG Games/Synthetic GOG Windows Game/goggame-2468101214.info"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "gog",
+          "provider_id": "1111111111",
+          "scope": "minigalaxy",
+          "kind": "empty-play-tasks",
+          "title": "Synthetic Empty Windows",
+          "reason": "goggame info has an empty playTasks list, so Minigalaxy skips the directory.",
+          "evidence": [
+            "GOG Games/Synthetic Empty Windows/goggame-1111111111.info"
+          ]
+        },
+        {
+          "provider": "minigalaxy",
+          "provider_id": "installer-directory",
+          "scope": "minigalaxy",
+          "kind": "installer-directory",
+          "title": "Synthetic Installer",
+          "reason": "The directory has no gameinfo and no goggame-*.info, so it is not an installed game.",
+          "evidence": [
+            "GOG Games/Synthetic Installer"
+          ]
+        }
+      ],
+      "notes": [
+        "Installed games are discovered by scanning config.install_dir; there is no installed.json.",
+        "The gameinfo fifth line is the numeric GOG ID; no ID becomes ID 0.",
+        "Only directories with gameinfo or non-empty Windows playTasks count."
+      ]
+    },
+    {
+      "id": "prism-instances",
+      "format": "prism-instance-and-config",
+      "files": [
+        ".local/share/PrismLauncher/prismlauncher.cfg",
+        ".local/share/PrismLauncher/instances/SyntheticInstance/instance.cfg",
+        ".local/share/PrismLauncher/instances/SyntheticInstance/mmc-pack.json",
+        ".local/share/PrismLauncher/instances/SyntheticInstance/icon.png",
+        ".local/share/PrismLauncher/instances/SyntheticInvalidInstance/instance.cfg",
+        ".local/share/PrismLauncher/icons/custom-synthetic.png"
+      ],
+      "expected_matches": [
+        {
+          "provider": "prism",
+          "provider_id": "0123456789abcdef0123456789abcdef",
+          "scope": "prism",
+          "title": "Synthetic Prism Instance",
+          "title_source": "instance.cfg name",
+          "install_path": "/home/synthetic/.local/share/PrismLauncher/instances/SyntheticInstance",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.local/share/PrismLauncher/icons/custom-synthetic.png"
+          },
+          "evidence": [
+            ".local/share/PrismLauncher/instances/SyntheticInstance/instance.cfg",
+            ".local/share/PrismLauncher/instances/SyntheticInstance/mmc-pack.json"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "prism",
+          "provider_id": "fedcba9876543210fedcba9876543210",
+          "scope": "prism",
+          "kind": "unsupported-instance-type",
+          "title": "Synthetic Invalid Instance",
+          "reason": "InstanceType=Legacy is not empty or OneSix, so Prism skips it.",
+          "evidence": [
+            ".local/share/PrismLauncher/instances/SyntheticInvalidInstance/instance.cfg"
+          ]
+        }
+      ],
+      "notes": [
+        "uuid is persisted in instance.cfg and accepted by --launch; the instance directory name is a fallback key.",
+        "AdditionalInstanceDirs can add roots; duplicate directory IDs are skipped."
+      ]
+    },
+    {
+      "id": "epic-egl-installed",
+      "format": "epic-egl-installed-item",
+      "files": [
+        "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/11111111111111111111111111111111.item",
+        "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/22222222222222222222222222222222.item",
+        "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/33333333333333333333333333333333.item",
+        "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/44444444444444444444444444444444.item",
+        "Games/EpicPrefixes/SyntheticEGL/drive_c/Program Files/Synthetic EGL Game/SyntheticEglGame.exe"
+      ],
+      "expected_matches": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEglGame",
+          "scope": "wine-prefix:SyntheticEGL",
+          "title": "Synthetic EGL Game",
+          "title_source": "item DisplayName",
+          "install_path": "/home/synthetic/Games/EpicPrefixes/SyntheticEGL/drive_c/Program Files/Synthetic EGL Game",
+          "manifest_install_location": "C:\\Program Files\\Synthetic EGL Game",
+          "executable": "/home/synthetic/Games/EpicPrefixes/SyntheticEGL/drive_c/Program Files/Synthetic EGL Game/SyntheticEglGame.exe",
+          "wine_prefix": "/home/synthetic/Games/EpicPrefixes/SyntheticEGL",
+          "icon": null,
+          "evidence": [
+            "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/11111111111111111111111111111111.item"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEglDlc",
+          "scope": "wine-prefix:SyntheticEGL",
+          "kind": "dlc-or-content",
+          "title": "Synthetic EGL Game - Extra Content",
+          "reason": "AppName differs from MainGameAppName, which identifies it as content of the base game.",
+          "evidence": [
+            "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/22222222222222222222222222222222.item"
+          ]
+        },
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEglTool",
+          "scope": "wine-prefix:SyntheticEGL",
+          "kind": "application-not-game",
+          "title": "Synthetic EGL Tool",
+          "reason": "AppCategories lacks games and MainGameAppName is empty.",
+          "evidence": [
+            "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/33333333333333333333333333333333.item"
+          ]
+        },
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEglIncomplete",
+          "scope": "wine-prefix:SyntheticEGL",
+          "kind": "incomplete-install",
+          "title": "Synthetic EGL Incomplete Game",
+          "reason": "bIsIncompleteInstall is true.",
+          "evidence": [
+            "Games/EpicPrefixes/SyntheticEGL/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/44444444444444444444444444444444.item"
+          ]
+        }
+      ],
+      "notes": [
+        "The Wine prefix must be chosen by the user; the .item gives a Windows InstallLocation.",
+        "The manifest has no artwork.",
+        "No official Epic Linux client or official Flatpak is represented here."
+      ]
+    },
+    {
+      "id": "legendary-installed",
+      "format": "legendary-installed-v1",
+      "files": [
+        ".config/legendary/installed.json",
+        "Games/Legendary/SyntheticLegendaryGame/SyntheticLegendaryGame.exe"
+      ],
+      "expected_matches": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticLegendaryGame",
+          "scope": "legendary",
+          "title": "Synthetic Legendary Game",
+          "title_source": "installed.json title",
+          "install_path": "/home/synthetic/Games/Legendary/SyntheticLegendaryGame",
+          "executable": "/home/synthetic/Games/Legendary/SyntheticLegendaryGame/SyntheticLegendaryGame.exe",
+          "icon": null,
+          "evidence": [
+            ".config/legendary/installed.json"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticLegendaryDlc",
+          "scope": "legendary",
+          "kind": "dlc",
+          "title": "Synthetic Legendary Game - Extra Content",
+          "reason": "installed.json has is_dlc true.",
+          "evidence": [
+            ".config/legendary/installed.json"
+          ]
+        }
+      ],
+      "notes": [
+        "Standalone Legendary defaults to ~/.config/legendary; Heroic uses its own legendaryConfig path.",
+        "installed.json does not record the Wine prefix; the caller's configuration does."
+      ]
+    },
+    {
+      "id": "retroarch-playlists",
+      "format": "retroarch-lpl",
+      "files": [
+        ".config/retroarch/playlists/Synthetic Arcade.lpl",
+        "roms/synthetic-platform/Amber Quest.gba",
+        "roms/synthetic-platform/Blue Quest.gba"
+      ],
+      "expected_matches": [
+        {
+          "provider": "retroarch",
+          "provider_id": "4db004d24b80875777f3643d",
+          "scope": "retroarch",
+          "context": "28be8ab31f5d0137",
+          "playlist_path": "/home/synthetic/.config/retroarch/playlists/Synthetic Arcade.lpl",
+          "rom_path": "/home/synthetic/roms/synthetic-platform/Amber Quest.gba",
+          "title": "Amber Quest",
+          "title_source": "playlist label",
+          "icon": null,
+          "evidence": [
+            ".config/retroarch/playlists/Synthetic Arcade.lpl"
+          ]
+        },
+        {
+          "provider": "retroarch",
+          "provider_id": "567dbdb66077c7c93ae5ee84",
+          "scope": "retroarch",
+          "context": "28be8ab31f5d0137",
+          "playlist_path": "/home/synthetic/.config/retroarch/playlists/Synthetic Arcade.lpl",
+          "rom_path": "/home/synthetic/roms/synthetic-platform/Blue Quest.gba",
+          "title": "Blue Quest",
+          "title_source": "playlist path stem because label is empty",
+          "icon": null,
+          "evidence": [
+            ".config/retroarch/playlists/Synthetic Arcade.lpl"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "retroarch",
+          "provider_id": "https://example.invalid/stream/remote.gba",
+          "scope": "retroarch",
+          "kind": "remote-content",
+          "title": "Synthetic Remote Stream",
+          "reason": "HTTP(S) content URLs are not local playable ROM files.",
+          "evidence": [
+            ".config/retroarch/playlists/Synthetic Arcade.lpl"
+          ]
+        },
+        {
+          "provider": "retroarch",
+          "provider_id": "7f2113b1cc6e4101502c8643",
+          "scope": "retroarch",
+          "context": "28be8ab31f5d0137",
+          "playlist_path": "/home/synthetic/.config/retroarch/playlists/Synthetic Arcade.lpl",
+          "rom_path": "/home/synthetic/roms/synthetic-platform/Missing Quest.gba",
+          "kind": "missing-rom",
+          "title": "Synthetic Missing Quest",
+          "reason": "The playlist entry's ROM file does not exist; verify playability before importing.",
+          "evidence": [
+            ".config/retroarch/playlists/Synthetic Arcade.lpl"
+          ]
+        }
+      ],
+      "notes": [
+        "A label is user-facing text; the current tree's provider_id hashes the ROM path and the playlist path supplies context.",
+        "The current scanner ignores remote URLs but does not verify local ROM existence.",
+        "Hash-based identifiers use the virtual /home/synthetic paths in this file. If a harness stages the home elsewhere, recompute hashes from the staged paths."
+      ]
+    },
+    {
+      "id": "rpcs3-games-yml",
+      "format": "rpcs3-games-yml",
+      "files": [
+        ".config/rpcs3/games.yml",
+        "roms/ps3/Synthetic PS3 Game/PS3_GAME/PARAM.SFO",
+        "roms/ps3/Synthetic PS3 Disc/PS3_GAME/PARAM.SFO"
+      ],
+      "expected_matches": [
+        {
+          "provider": "rpcs3",
+          "provider_id": "BLUS00042",
+          "scope": "rpcs3",
+          "title": null,
+          "title_source": "PS3_GAME/PARAM.SFO (not present in games.yml)",
+          "install_path": "/home/synthetic/roms/ps3/Synthetic PS3 Game",
+          "icon": null,
+          "evidence": [
+            ".config/rpcs3/games.yml"
+          ]
+        },
+        {
+          "provider": "rpcs3",
+          "provider_id": "BCES00001",
+          "scope": "rpcs3",
+          "title": null,
+          "title_source": "PS3_GAME/PARAM.SFO (not present in games.yml)",
+          "install_path": "/home/synthetic/roms/ps3/Synthetic PS3 Disc",
+          "icon": null,
+          "evidence": [
+            ".config/rpcs3/games.yml"
+          ]
+        }
+      ],
+      "expected_false_positives": [
+        {
+          "provider": "rpcs3",
+          "provider_id": "BLJM00000",
+          "scope": "rpcs3",
+          "kind": "missing-game-path",
+          "reason": "The mapped game directory does not exist.",
+          "evidence": [
+            ".config/rpcs3/games.yml"
+          ]
+        },
+        {
+          "provider": "rpcs3",
+          "provider_id": "BAD00000",
+          "scope": "rpcs3",
+          "kind": "empty-entry",
+          "reason": "The games.yml loader ignores entries with an empty scalar path.",
+          "evidence": [
+            ".config/rpcs3/games.yml"
+          ]
+        }
+      ],
+      "notes": [
+        "games.yml maps title ID to game path and stores no display titles or artwork.",
+        "Titles require PARAM.SFO; this fixture intentionally leaves them unresolved."
+      ]
+    },
+    {
+      "id": "desktop-launcher-application-entries",
+      "format": "desktop-entry",
+      "files": [
+        ".local/share/applications/com.heroicgameslauncher.hgl.desktop",
+        ".local/share/applications/net.lutris.Lutris.desktop",
+        ".local/share/applications/io.github.Faugus.faugus-launcher.desktop",
+        ".local/share/applications/com.usebottles.bottles.desktop",
+        ".local/share/applications/io.github.sharkwouter.Minigalaxy.desktop",
+        ".local/share/applications/org.prismlauncher.PrismLauncher.desktop",
+        ".local/share/applications/com.libretro.RetroArch.desktop",
+        ".local/share/flatpak/exports/share/applications/org.libretro.RetroArch.desktop",
+        ".local/share/flatpak/exports/share/applications/org.DolphinEmu.dolphin-emu.desktop",
+        ".local/share/flatpak/exports/share/applications/net.pcsx2.PCSX2.desktop",
+        ".local/share/flatpak/exports/share/applications/net.rpcs3.RPCS3.desktop",
+        ".local/share/flatpak/exports/share/applications/org.duckstation.DuckStation.desktop",
+        ".local/share/flatpak/exports/share/applications/org.ppsspp.PPSSPP.desktop",
+        ".local/share/flatpak/exports/share/applications/app.xemu.xemu.desktop"
+      ],
+      "expected_matches": [],
+      "expected_false_positives": [
+        {
+          "provider": "desktop",
+          "provider_id": "com.heroicgameslauncher.hgl.desktop",
+          "scope": "desktop",
+          "kind": "launcher-application",
+          "title": "Heroic Games Launcher",
+          "reason": "The launcher application's own desktop entry, not an installed game.",
+          "evidence": [
+            ".local/share/applications/com.heroicgameslauncher.hgl.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "net.lutris.Lutris.desktop",
+          "scope": "desktop",
+          "kind": "launcher-application",
+          "title": "Lutris",
+          "reason": "The launcher application's own desktop entry, not an installed game.",
+          "evidence": [
+            ".local/share/applications/net.lutris.Lutris.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "io.github.Faugus.faugus-launcher.desktop",
+          "scope": "desktop",
+          "kind": "launcher-application",
+          "title": "Faugus",
+          "reason": "The launcher application's own desktop entry, not an installed game.",
+          "evidence": [
+            ".local/share/applications/io.github.Faugus.faugus-launcher.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "com.usebottles.bottles.desktop",
+          "scope": "desktop",
+          "kind": "launcher-application",
+          "title": "Bottles",
+          "reason": "The launcher application's own desktop entry, not an installed game.",
+          "evidence": [
+            ".local/share/applications/com.usebottles.bottles.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "io.github.sharkwouter.Minigalaxy.desktop",
+          "scope": "desktop",
+          "kind": "launcher-application",
+          "title": "Minigalaxy",
+          "reason": "The real launcher application ID is currently missing from the scanner's launcher-ID guard.",
+          "evidence": [
+            ".local/share/applications/io.github.sharkwouter.Minigalaxy.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "org.prismlauncher.PrismLauncher.desktop",
+          "scope": "desktop",
+          "kind": "launcher-application",
+          "title": "Prism Launcher",
+          "reason": "The launcher application's own desktop entry, not an installed game.",
+          "evidence": [
+            ".local/share/applications/org.prismlauncher.PrismLauncher.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "com.libretro.RetroArch.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "RetroArch",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/applications/com.libretro.RetroArch.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "org.libretro.RetroArch.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "RetroArch",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/org.libretro.RetroArch.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "org.DolphinEmu.dolphin-emu.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "Dolphin Emulator",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/org.DolphinEmu.dolphin-emu.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "net.pcsx2.PCSX2.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "PCSX2",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/net.pcsx2.PCSX2.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "net.rpcs3.RPCS3.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "RPCS3",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/net.rpcs3.RPCS3.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "org.duckstation.DuckStation.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "DuckStation",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/org.duckstation.DuckStation.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "org.ppsspp.PPSSPP.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "PPSSPP",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/org.ppsspp.PPSSPP.desktop"
+          ]
+        },
+        {
+          "provider": "desktop",
+          "provider_id": "app.xemu.xemu.desktop",
+          "scope": "desktop",
+          "kind": "emulator-application",
+          "title": "xemu",
+          "reason": "The emulator's own desktop entry has Categories=Game;Emulator;.",
+          "evidence": [
+            ".local/share/flatpak/exports/share/applications/app.xemu.xemu.desktop"
+          ]
+        }
+      ],
+      "notes": [
+        "Launcher application entries are not games.",
+        "The current scanner filters most launcher IDs and emulator categories, but its guard contains io.github.minigalaxy instead of io.github.sharkwouter.Minigalaxy.",
+        "These files are input to a desktop reader only; no Exec field is executed."
+      ]
+    },
+    {
+      "id": "desktop-exported-game-shortcuts",
+      "format": "desktop-entry",
+      "files": [
+        ".local/share/applications/Synthetic Epic Game.desktop",
+        ".local/share/applications/net.lutris.synthetic-lutris-game-42.desktop",
+        ".local/share/applications/synthetic-faugus-game.desktop",
+        ".local/share/applications/Synthetic Prism Instance.desktop"
+      ],
+      "expected_matches": [
+        {
+          "provider": "epic",
+          "provider_id": "SyntheticEpicApp",
+          "scope": "heroic",
+          "title": "Synthetic Epic Game",
+          "desktop_file": ".local/share/applications/Synthetic Epic Game.desktop",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.config/heroic/icons/SyntheticEpicApp.jpg"
+          },
+          "evidence": [
+            ".local/share/applications/Synthetic Epic Game.desktop"
+          ]
+        },
+        {
+          "provider": "lutris",
+          "provider_id": "42",
+          "scope": "lutris",
+          "title": "Synthetic Lutris Game",
+          "desktop_file": ".local/share/applications/net.lutris.synthetic-lutris-game-42.desktop",
+          "icon": {
+            "kind": "theme",
+            "value": "lutris_synthetic-lutris-game",
+            "resolved_file": "/home/synthetic/.local/share/icons/hicolor/128x128/apps/lutris_synthetic-lutris-game.png"
+          },
+          "evidence": [
+            ".local/share/applications/net.lutris.synthetic-lutris-game-42.desktop"
+          ]
+        },
+        {
+          "provider": "faugus",
+          "provider_id": "synthetic-faugus-game",
+          "scope": "faugus",
+          "title": "Synthetic Faugus Game",
+          "desktop_file": ".local/share/applications/synthetic-faugus-game.desktop",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.local/share/faugus-launcher/icons/synthetic-faugus-game.png"
+          },
+          "evidence": [
+            ".local/share/applications/synthetic-faugus-game.desktop"
+          ]
+        },
+        {
+          "provider": "prism",
+          "provider_id": "0123456789abcdef0123456789abcdef",
+          "scope": "prism",
+          "title": "Synthetic Prism Instance",
+          "desktop_file": ".local/share/applications/Synthetic Prism Instance.desktop",
+          "icon": {
+            "kind": "file",
+            "value": "/home/synthetic/.local/share/PrismLauncher/instances/SyntheticInstance/icon.png"
+          },
+          "evidence": [
+            ".local/share/applications/Synthetic Prism Instance.desktop"
+          ]
+        }
+      ],
+      "expected_false_positives": [],
+      "notes": [
+        "The shortcuts carry provider-specific handles in Exec: Heroic appName/runner, Lutris numeric ID, Faugus gameid, Prism UUID.",
+        "The current generic desktop reader returns these as provider=desktop and does not extract those stable IDs."
+      ]
+    }
+  ],
+  "runtime_hints": [
+    {
+      "id": "faugus-running-games",
+      "format": "faugus-running-games-json",
+      "fixture": ".local/state/faugus-launcher/running-games.json",
+      "fields": "gameid -> runner PID",
+      "expected_hint": {
+        "provider": "faugus",
+        "provider_id": "synthetic-faugus-game",
+        "value": 424242
+      },
+      "trust": "Private, unsupported state file. The PID is the runner, can be stale or reused, and does not by itself prove the game is running.",
+      "use": "Research only; any future use requires live process validation, freshness and explicit user consent."
+    },
+    {
+      "id": "lutris-now-playing",
+      "format": "lutris-now-playing-text",
+      "fixture": ".cache/lutris/now-playing.txt",
+      "fields": "single game name",
+      "expected_hint": {
+        "title": "Synthetic Lutris Game"
+      },
+      "trust": "Private, single-value cache file with no game ID. It is overwritten by concurrent starts and may survive a crash.",
+      "use": "Not sufficient to match a linked game or trigger a switch."
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=RPCS3
+Icon=rpcs3
+Exec=rpcs3 %f
+Categories=Game;Emulator;

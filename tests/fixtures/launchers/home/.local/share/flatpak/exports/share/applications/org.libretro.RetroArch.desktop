@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=RetroArch
+TryExec=retroarch
+Exec=retroarch %F
+Icon=com.libretro.RetroArch
+Categories=Game;Emulator;
+NoDisplay=false

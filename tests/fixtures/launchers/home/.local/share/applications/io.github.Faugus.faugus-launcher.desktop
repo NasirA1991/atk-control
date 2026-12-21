@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Faugus
+Exec=faugus-launcher %f
+Icon=io.github.Faugus.faugus-launcher
+Categories=Game;

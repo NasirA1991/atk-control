@@ -1,0 +1,26 @@
+[
+  {
+    "gameid": "synthetic-faugus-game",
+    "title": "Synthetic Faugus Game",
+    "path": "/home/synthetic/Games/Faugus/SyntheticGame/SyntheticGame.exe",
+    "prefix": "/home/synthetic/Faugus/synthetic-faugus-game",
+    "runner": "Proton",
+    "launch_arguments": "--synthetic",
+    "icon": "/home/synthetic/.local/share/faugus-launcher/icons/synthetic-faugus-game.png",
+    "hidden": false,
+    "playtime": 0,
+    "category": false,
+    "epic_app": "",
+    "gog_app": "",
+    "bnet_app": ""
+  },
+  {
+    "gameid": "ea-app",
+    "title": "EA App",
+    "path": "C:\\Program Files (x86)\\Electronic Arts\\EA Desktop\\EA Desktop\\EA desktop.exe",
+    "prefix": "/home/synthetic/Faugus/ea-app",
+    "runner": "Proton",
+    "launch_arguments": "",
+    "hidden": false
+  }
+]

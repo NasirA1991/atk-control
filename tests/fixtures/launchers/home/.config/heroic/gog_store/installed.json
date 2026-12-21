@@ -1,0 +1,14 @@
+{
+  "installed": [
+    {
+      "appName": "1234567890",
+      "executable": "SyntheticGogGame.exe",
+      "install_path": "/home/synthetic/Games/Heroic/SyntheticGogGame",
+      "install_size": "123456",
+      "is_dlc": false,
+      "version": "1.0.0",
+      "platform": "windows",
+      "buildId": "synthetic-build-1"
+    }
+  ]
+}

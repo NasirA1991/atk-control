@@ -1,0 +1,11 @@
+{
+  "name": "Synthetic GOG Windows Game",
+  "gameId": "2468101214",
+  "playTasks": [
+    {
+      "path": "SyntheticGogGame.exe",
+      "name": "Synthetic GOG Windows Game",
+      "type": "FileTask"
+    }
+  ]
+}

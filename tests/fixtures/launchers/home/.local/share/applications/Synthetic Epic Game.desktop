@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Synthetic Epic Game
+Exec=xdg-open heroic://launch?appName=SyntheticEpicApp&runner=legendary
+Terminal=false
+Type=Application
+Icon=/home/synthetic/.config/heroic/icons/SyntheticEpicApp.jpg
+Categories=Game;
