@@ -113,6 +113,18 @@ approved manual session from section B, so treat that action as a write.
   lingering helpers, crashes and exit timing. Do not claim title compatibility
   from simulated logs or scopes.
 
+### Shared activity suggestions
+
+- [ ] Use a native build with suggestions enabled and keep Game Profiles open.
+  Check the existing GameMode portal, CachyOS wrapper or falcond setup, one at
+  a time. No launch option changes are required. Leave the mouse untouched.
+- [ ] Verify the selected profile appears as a suggestion for unidentified
+  activity. A recognized title must take priority. Closing the page, disabling
+  detection or disconnecting the mouse should stop the hint observers.
+- [ ] Verify no hint from an ordinary performance preset, a stale falcond
+  report, an unrelated hold or a prior Steam-only consent. Check that Flatpak
+  adds no system bus access.
+
 ### Linked game switching — only with explicit hardware approval
 
 - [ ] Select **Switch automatically**, verify that cancel preserves the old mode,

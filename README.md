@@ -87,6 +87,10 @@ Choose **When a game starts** on a native install.
   after the last linked game closes. Wine, ROM and Steam scope matches only
   show suggestions.
 
+Keep your existing launch options. [GameMode, CachyOS game-performance and
+falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
+when the game is unknown.
+
 Detection and automatic switching are opt-in. Flatpak supports manual sessions
 and the optional shared GameMode signal under **GameMode settings**.
 

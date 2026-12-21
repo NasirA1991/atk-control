@@ -1053,8 +1053,9 @@ class GameSessionManager:
                 self._begin_end("auto disabled")
             else:
                 self._message = (
-                    f"Switched to {self._profile(session.target)} for the gaming session. "
-                    f"The starting profile is {self._profile(session.baseline)}."
+                    f"End this session to return to {self._profile(session.baseline)}."
+                    if session.source == SOURCE_MANUAL else
+                    f"Return to {self._profile(session.baseline)} when the session ends."
                 )
                 if session.source in AUTO_SOURCES and self._source_state == GAMEMODE_INACTIVE:
                     self._schedule_auto_end()

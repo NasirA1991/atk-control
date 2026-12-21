@@ -418,12 +418,14 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert "Steam only" in page.detection_subtitle.get_text()
             assert page.detection_card.get_visible()
             assert page.detected_title.get_text() == "Counter-Strike 2 is running"
+            assert page.detected_icon.get_visible()
             assert page.detected_action.get_label() == "Use Adventure"
             assert page._detected_target == 3
             assert page.start_button.get_label() == "Start with Everyday"
             with patch.object(service, "target_slot", return_value=3):
                 page.refresh()
                 assert not page.start_button.get_visible()
+                assert not page.session_card.get_visible()
                 assert page.detected_action.get_visible()
             page.refresh()
             assert page.start_button.get_visible()
@@ -456,6 +458,27 @@ def check_game_profiles(application: Adw.Application) -> None:
                 page.launch_mode.set_selected(1)
                 ask.assert_called_once_with(1)
                 assert service.launch_mode() == 0
+            assert service.set_launch_mode(1, consent=True)
+            controller.refresh_rule()
+            with (
+                patch.object(page._hints, "_observe"),
+                patch.object(page._hints.portal, "start"),
+                patch.object(page.scroller, "get_mapped", return_value=True),
+            ):
+                page.refresh()
+                assert page._hints.pending is not None
+                page._hints.sources.add("game-performance")
+                observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset()))
+                page.refresh()
+                assert page.session_pill.get_text() == "SUGGESTION"
+                assert page.start_button.get_label() == "Use Everyday"
+                assert manager.view.phase == "idle"
+                observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
+                assert page.detected_action.get_label() == "Use Adventure"
+                assert page.session_pill.get_text() != "SUGGESTION"
+                assert manager.view.phase == "idle"
+            page.launch_mode.set_selected(0)
+            assert not page._hints.sources
         assert manager.manual_start()
         window.on_state(worker.state, set(), caps=worker.capabilities)
         assert manager.view.phase == "active"

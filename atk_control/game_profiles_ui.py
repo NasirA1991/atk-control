@@ -17,9 +17,11 @@ from . import config, game_icons, game_library  # noqa: E402
 from .game_detection import (  # noqa: E402
     TITLE_OFF,
     TITLE_WATCHING,
+    TitleDetectionController,
     detectable_title,
 )
 from .game_files import game_file  # noqa: E402
+from .game_hints import GameHints  # noqa: E402
 from .game_icon_ui import GameAvatar, GameIconLoader  # noqa: E402
 from .game_preview import (  # noqa: E402
     PROFILE_SCOPE_NOTE,
@@ -92,6 +94,9 @@ class GameProfilesPage:
         self._detected_action_kind: str | None = None
         self._detected_target: int | None = None
         self._detection_platform_blocked = config.in_flatpak()
+        self._hints = GameHints(self.refresh)
+        self._icon_signature: tuple | None = None
+        self._closed = False
         self._build()
         self.refresh()
 
@@ -113,6 +118,8 @@ class GameProfilesPage:
         self._build_detection_card()
         self._build_recovery_card()
         self._build_session_card()
+        self.scroller.connect("map", lambda *_: self.refresh())
+        self.scroller.connect("unmap", lambda *_: self._hints.stop())
 
     def _hero_cell(self, icon_name: str, caption: str):
         cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -154,7 +161,7 @@ class GameProfilesPage:
         self.target_dropdown.set_hexpand(True)
         self.target_dropdown.connect("notify::selected", self._target_changed)
         self.window._setting_row(
-            "Use profile", "Choose an onboard profile set up in Device.", self.target_dropdown, body
+            "Use profile", "Set up onboard profiles in Device.", self.target_dropdown, body
         )
         body.append(Gtk.Separator())
 
@@ -207,7 +214,9 @@ class GameProfilesPage:
         self.window._set_a11y_label(self.launch_mode, "When a game starts")
         self.include_files = Gtk.Button(label="Include game files")
         self.include_files.add_css_class("flat")
-        self.include_files.connect("clicked", lambda *_: self._ask_detection_consent())
+        self.include_files.connect("clicked", lambda *_: self._ask_detection_consent(
+            self.service.launch_mode() if self.service else 1
+        ))
         detection.append(self.include_files)
         detection.append(self.launch_mode)
         body.append(detection)
@@ -226,6 +235,9 @@ class GameProfilesPage:
         line.set_valign(Gtk.Align.CENTER)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_hexpand(True)
+        self.detected_icon = Gtk.Box()
+        self.detected_icon.set_valign(Gtk.Align.CENTER)
+        line.append(self.detected_icon)
         self.detected_title = self.window._label("", "row-title", wrap=True)
         self.detected_detail = self.window._label("", "row-sub", wrap=True)
         text.append(self.detected_title)
@@ -296,12 +308,13 @@ class GameProfilesPage:
         self.auto_switch.set_valign(Gtk.Align.CENTER)
         self.auto_switch.connect("notify::active", self._auto_switch_changed)
         self.advanced = Gtk.Expander(label="GameMode settings")
+        self.advanced.set_margin_start(8)
+        self.advanced.set_margin_end(8)
         self.advanced.set_child(self.window._setting_row(
             "Switch with GameMode",
             "Any app using GameMode can trigger this profile, even if it isn’t linked.",
             self.auto_switch,
         ))
-        body.append(self.advanced)
         self.session_status = self.window._label(
             "No gaming session active.", "row-title", wrap=True
         )
@@ -328,6 +341,7 @@ class GameProfilesPage:
         self.session_actions = actions
         self.session_card = card
         self.root.append(card)
+        self.root.append(self.advanced)
 
     # -- helpers -----------------------------------------------------------
     def _icon_loader_if_needed(self) -> GameIconLoader:
@@ -432,8 +446,8 @@ class GameProfilesPage:
                 return (
                     "ACTIVE",
                     "",
-                    "Manual gaming session active",
-                    f"{target} is active; End restores {baseline}.",
+                    "",
+                    f"End this session to return to {baseline}.",
                 )
             return ("ACTIVE", "", "Gaming session active", f"{target} is active.")
         if phase == "starting":
@@ -526,7 +540,7 @@ class GameProfilesPage:
             "OFF",
             "offline",
             "",
-            "Start switches profiles. End returns to your previous profile.",
+            "Start now and return to your previous profile when you finish.",
         )
 
     def _refresh_session(self, view) -> None:
@@ -912,7 +926,7 @@ class GameProfilesPage:
                 self.window.toast("Automatic switching requires a uniquely identified, writable mouse.")
                 return
         settings = self.service.store.detection(self.service.active_id)
-        if mode == 2 or (mode and not settings.get("files")):
+        if mode == 2 or (mode and not settings.get("hints")):
             self._ask_detection_consent(mode)
         else:
             if not self.service.set_launch_mode(mode):
@@ -947,7 +961,8 @@ class GameProfilesPage:
         dialog = Adw.AlertDialog(
             heading="Switch profiles automatically?" if auto else "Suggest game profiles?",
             body=detail + "\n\nATK Control checks local Steam activity. For linked game files "
-            "it checks your running apps and Wine or emulator arguments. "
+            "it checks running apps and Wine or emulator arguments. "
+            "Shared game signals (GameMode, game-performance or falcond) can suggest a profile here. "
             "No play history is saved.",
         )
         dialog.add_response("cancel", "No thanks")
@@ -1000,8 +1015,20 @@ class GameProfilesPage:
             active and self.service.store.writable and controller is not None
             and not self._detection_platform_blocked and not (session and session.auto_locked)
         ))
-        legacy = mode == 1 and not self.service.store.detection(active).get("files")
-        self.include_files.set_visible(legacy and self.launch_mode.get_sensitive())
+        settings = self.service.store.detection(active)
+        legacy = bool(mode and not settings.get("files"))
+        self.include_files.set_label("Include game files" if legacy else "Include other games")
+        self.include_files.set_visible(bool(
+            mode and not settings.get("hints") and self.launch_mode.get_sensitive()
+        ))
+        if (mode and active and settings.get("hints") and self.scroller.get_mapped()
+                and self.window._connected and not self._detection_platform_blocked
+                and not self.service.automation_enabled() and self.service.store.writable
+                and isinstance(controller, TitleDetectionController) and not self._closed
+                and session and session.can_start_manual):
+            self._hints.start()
+        else:
+            self._hints.stop()
         if self._detection_platform_blocked:
             subtitle = "Game detection is unavailable inside Flatpak."
         elif not active:
@@ -1021,9 +1048,36 @@ class GameProfilesPage:
         elif mode == 2:
             subtitle = "Restore the previous profile on exit. Some games only support suggestions."
         else:
-            subtitle = "Show a suggestion for linked games."
+            subtitle = "You choose whether to switch."
         self.detection_subtitle.set_text(subtitle)
         self._refresh_detection_card(view, bool(mode))
+
+    def _game_icon(self, games) -> None:
+        """Reuse the library artwork, including user-selected icons."""
+        record = None
+        if self.service and len(games) == 1:
+            link = games[0]
+            for key, slot in self.service.links().items():
+                if slot != link.slot:
+                    continue
+                game = self.service.game(key)
+                if game and (
+                    (link.provider == "file" and "file:" + game.context_path == link.provider_id)
+                    or (game.provider, game.provider_id) == (link.provider, link.provider_id)
+                ):
+                    record = game
+                    break
+        signature = (record.id, record.title, record.icon) if record else None
+        self.detected_icon.set_visible(record is not None)
+        if signature == self._icon_signature:
+            return
+        self._icon_signature = signature
+        for child in list(self.detected_icon):
+            self.detected_icon.remove(child)
+        if record:
+            self.detected_icon.append(GameAvatar(
+                record.title, record.id, record.icon, size=40, loader=self._icon_loader_if_needed(),
+            ).widget)
 
     def _refresh_detection_card(self, view, enabled: bool) -> None:
         if not enabled or view is None or view.state != TITLE_WATCHING:
@@ -1043,6 +1097,7 @@ class GameProfilesPage:
             self._detected_action_kind = None
             self._detected_target = None
             return
+        self._game_icon(games)
         titles = list(getattr(match, "titles", ()))
         if len(titles) == 1:
             headline = f"{titles[0]} is running"
@@ -1135,13 +1190,27 @@ class GameProfilesPage:
         self._refresh_session(view)
         self._refresh_recovery(view)
         self._refresh_detection()
-        if self._detected_action_kind == "use" and view and view.can_start_manual:
+        self.session_card.set_visible(True)
+        hint = self._hints.sources
+        detection = self._detection_view()
+        if (hint and view and view.can_start_manual and target and target != self._current_profile_slot()
+                and not self.detection_card.get_visible() and detection and not detection.running
+                and not view.auto_start_scheduled and view.phase in ("idle", "waiting")):
+            self.session_status.set_text("Gaming activity detected")
+            self.session_status.set_visible(True)
+            self.session_detail.set_text(" + ".join(sorted(hint)) + " · Game title unknown")
+            self.session_detail.set_visible(True)
+            self._set_session_pill("SUGGESTION", "")
+            self.start_button.set_label(f"Use {profile_name(names, target)}")
+            self.start_button.add_css_class("suggested-action")
+        elif self._detected_action_kind == "use" and view and view.can_start_manual:
             # Offer a second action only if it selects a different bank.
             if self._detected_target == target:
                 self.start_button.set_visible(False)
                 self.session_actions.set_visible(False)
                 if not view.auto_enabled and not view.message:
                     self.session_detail.set_visible(False)
+                    self.session_card.set_visible(False)
             elif target is not None:
                 self.start_button.set_label(f"Start with {profile_name(names, target)}")
                 self.start_button.remove_css_class("suggested-action")
@@ -1399,6 +1468,8 @@ class GameProfilesPage:
         self._preview_dialog.dialog.present(self.window)
 
     def close(self) -> None:
+        self._closed = True
+        self._hints.stop()
         if self._games_dialog is not None:
             self._games_dialog.close()
             self._games_dialog = None

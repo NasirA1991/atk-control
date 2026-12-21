@@ -105,6 +105,22 @@ profiles prevent a new switch. An active session keeps its profile until all
 observed linked games close. If evidence is lost, review the interrupted session.
 See the [manual test plan](GAME_PROFILES_TESTING.md).
 
+### Other gaming tools
+
+Keep your existing launch options. On a native install, **Suggest profile**
+and **Switch automatically** can show a suggestion for an unidentified game
+while this page is open. ATK Control recognizes GameMode activity, a matching
+CachyOS `game-performance` request and compatible falcond reports on PikaOS
+or Nobara. If you previously allowed Steam only, choose **Include game files**.
+Earlier game-file users can choose **Include other games**.
+
+A linked game takes priority. A shared signal can come from another app or
+user, so check the selected profile before choosing **Use**. Choose **End and
+restore** when you finish. A shared suggestion never switches the mouse on
+its own. See [Linux gaming signals](research/linux-gaming-signals.md).
+
+<img src="screenshots/game-hint.png" width="740" alt="Demo showing an optional Competitive profile suggestion from game-performance">
+
 ### Automatic GameMode switching — opt in, default off
 
 Open **GameMode settings** and turn on **Switch with GameMode** if you want the selected target
@@ -212,7 +228,7 @@ Steam activity log or user systemd manager; linked games remain manual.
 ## Limits and non-goals
 
 - **No focus tracking.** Switching follows launches and exits. Alt-Tab leaves the active session alone.
-- **No power mode detection.** System-wide power settings do not identify a game.
+- **Power presets.** Manually selecting Performance does not trigger a suggestion or a switch.
 - **No automatic return after lost evidence.** If the source or device is lost,
   the session stops and asks for review. It never replays an old mutation.
 - **No automatic replay from snapshots.** Preview values are observations, not
@@ -233,12 +249,10 @@ The implementation follows the local-store, game-library, guarded-session and
 recovery boundaries from the Game Profiles design and its independent review.
 See the [design study](design/game-profiles/) and
 [independent review](audit/game-profiles-review.md).
-The review warned that GameMode is a shared client latch and cannot identify a
-title; it recommended manual or suggestion-only control. The requested product
-scope includes opt-in automatic switching, so automatic mode is limited to the
-shared GameMode source, explicitly off by default, warned in the UI and never
-extended to title-dependent heuristics. Manual Start/End, stable-baseline
-settling, source-loss review and the private recovery record are included.
+The original review highlighted that GameMode cannot identify individual
+titles. The app separates its shared-profile option from automatic linked-game
+sessions. Both require explicit opt-in and use the same recovery checks.
+Additional shared hints only offer a manual session.
 
 ## Testing
 

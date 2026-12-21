@@ -504,7 +504,7 @@ def _validate_detection(raw: object) -> dict[str, Any]:
     if not isinstance(enabled, bool) or not isinstance(consent, bool):
         raise ValueError("Game detection data is invalid.")
     result = {"enabled": enabled and consent, "consent": consent}
-    for key in ("files", "asked", "automatic"):
+    for key in ("files", "asked", "automatic", "hints"):
         value = raw.get(key, False)
         if not isinstance(value, bool):
             raise ValueError("Game detection data is invalid.")
@@ -1181,7 +1181,7 @@ class GameProfileStore:
             return False
         settings.update(asked=True, enabled=bool(mode), automatic=mode == 2)
         if consent is True:
-            settings.update(consent=True, files=True)
+            settings.update(consent=True, files=True, hints=True)
         return self._commit(candidate)
 
     def set_detection_enabled(

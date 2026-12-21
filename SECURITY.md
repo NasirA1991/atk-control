@@ -26,6 +26,8 @@ Game Profiles adds local profile names, game entries, links, automation settings
 
 On native installs, optional game detection reads new local Steam activity or user scopes. When you opt in to game file matching, it checks your own process executable paths and bounded Wine or emulator arguments for exact file matches. These checks do not save command lines or play history. File paths and Steam events are local signals, not authenticated launch events. Only link trusted games. Automatic switching needs separate confirmation and a stable mouse identity.
 
+With broader detection consent, the native Game Profiles page can check the GameMode portal, system power profile holds and falcond service status for activity hints. These signals may reflect other users. They only offer a manual action. ATK Control does not store application IDs or profile names from these hints.
+
 Automatic GameMode switching reads the shared portal property on the session bus. It does not add a Flatpak permission, launch the portal, call the portal's `Set` method or send state to the mouse beyond the guarded profile switch you requested. Recovery is never replayed automatically at launch.
 
 Review [report contents](docs/DEVICE_REPORTS.md#2-what-is-in-it) before sharing. Choose a new filename in a private directory for each saved report. Discovery reports include HID descriptors.
