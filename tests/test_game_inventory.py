@@ -1,7 +1,9 @@
 """End-to-end discovery using only synthetic launcher files."""
 
+import json
 import shutil
 import sqlite3
+import struct
 import tempfile
 import unittest
 from collections import Counter
@@ -45,7 +47,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(Counter(g.source for g in result.games), {
             "Heroic": 2, "Epic Games": 1, "Legendary": 1, "Faugus": 1,
             "Lutris": 1, "Bottles": 1, "Minigalaxy": 2, "RetroArch": 2,
-            "Prism Launcher": 1,
+            "Prism Launcher": 1, "RPCS3": 2,
         })
         shortcuts = [g for g in result.games if g.id.startswith("desktop:")]
         self.assertEqual(len(shortcuts), 4)
@@ -59,7 +61,7 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(store.merge_scan(result.games), store.error)
         self.assertTrue(store.merge_scan(self.scan().games))
         self.assertEqual(store.library_revision, 1)
-        self.assertEqual(store.game_count(), 12)
+        self.assertEqual(store.game_count(), 14)
         self.assertEqual(before, self.db.read_bytes())
 
     def test_ambiguous_shortcut_keeps_separate_instances(self):
@@ -68,6 +70,208 @@ class InventoryTests(unittest.TestCase):
         a = replace(exported, id="a", provider_id=shortcut.context)
         b = replace(a, id="b", context_path="/different/game")
         self.assertEqual(list(combine_shortcuts([shortcut], [a, b])), [shortcut, a, b])
+
+    def test_lutris_finds_game_configs_in_the_data_directory(self):
+        config = self.home / ".config/lutris"
+        data = self.home / ".local/share/lutris"
+        shutil.copytree(config / "games", data / "games")
+        shutil.rmtree(config)
+        result = self.scan()
+        self.assertFalse(result.warnings)
+        self.assertTrue(any(
+            game.source == "Lutris" and game.title == "Synthetic Lutris Game"
+            for game in result.games
+        ))
+
+    def test_lutris_honors_pga_path(self):
+        custom = self.home / "custom-lutris" / "pga.db"
+        custom.parent.mkdir(parents=True)
+        shutil.copy2(self.db, custom)
+        self.db.unlink()
+        (self.home / ".config/lutris/lutris.conf").write_text(
+            "[lutris]\npga_path = " + str(custom) + "\n", encoding="utf-8"
+        )
+        result = self.scan()
+        self.assertFalse(result.warnings)
+        self.assertTrue(any(
+            game.source == "Lutris" and game.title == "Synthetic Lutris Game"
+            for game in result.games
+        ))
+
+    def test_faugus_category_lists_do_not_hide_games(self):
+        path = self.home / ".local/share/faugus-launcher/games.json"
+        games = json.loads(path.read_text())
+        games[0]["category"] = ["Action", "Favourites"]
+        path.write_text(json.dumps(games))
+        result = self.scan()
+        self.assertTrue(any(
+            game.source == "Faugus" and game.title == "Synthetic Faugus Game"
+            for game in result.games
+        ))
+
+    def test_heroic_uses_local_gog_metadata_when_the_library_cache_is_missing(self):
+        (self.home / ".config/heroic/store_cache/gog_library.json").unlink()
+        (self.home / "Games/Heroic/SyntheticGogGame/goggame-1234567890.info").write_text(
+            json.dumps({"name": "Local GOG Metadata Title"}),
+            encoding="utf-8",
+        )
+        result = self.scan()
+        game = next(
+            g for g in result.games
+            if g.source == "Heroic" and g.title == "Local GOG Metadata Title"
+        )
+        self.assertIsNotNone(game.context_path)
+
+    def test_minigalaxy_uses_cached_artwork_when_local_icons_are_absent(self):
+        game_dir = self.home / "GOG Games" / "Synthetic GOG Linux Game"
+        (game_dir / "support" / "icon.png").unlink()
+        (game_dir / "thumbnail.jpg").unlink()
+        result = self.scan()
+        game = next(g for g in result.games if g.title == "Synthetic GOG Linux Game")
+        self.assertEqual(
+            game.icon,
+            {
+                "kind": "file",
+                "value": str(
+                    self.home / ".cache/minigalaxy/icons/1234567890.png"
+                ),
+            },
+        )
+
+    def test_bottles_falls_back_to_a_bottle_program_icon(self):
+        library = self.home / ".local/share/bottles/library.yml"
+        lines = [
+            line for line in library.read_text().splitlines()
+            if not line.strip().startswith("icon:")
+        ]
+        library.write_text("\n".join(lines) + "\n")
+        result = self.scan()
+        game = next(
+            g for g in result.games
+            if g.source == "Bottles" and g.title == "Synthetic Game"
+        )
+        self.assertEqual(
+            game.icon,
+            {
+                "kind": "file",
+                "value": str(
+                    self.home
+                    / ".local/share/bottles/bottles/SyntheticBottle/icons/Synthetic Game.png"
+                ),
+            },
+        )
+
+    def test_bottles_custom_path(self):
+        source = self.home / ".local/share/bottles/bottles/SyntheticBottle"
+        custom = self.home / "Custom Bottles" / "Moved Bottle"
+        custom.parent.mkdir()
+        shutil.copytree(source, custom)
+        library = self.home / ".local/share/bottles/library.yml"
+        library.write_text(
+            library.read_text().replace(
+                "    name: SyntheticBottle\n    path: SyntheticBottle",
+                f"    name: SyntheticBottle\n    path: {custom}",
+            ),
+            encoding="utf-8",
+        )
+        result = self.scan()
+        game = next(
+            g for g in result.games
+            if g.source == "Bottles" and g.title == "Synthetic Game"
+        )
+        self.assertTrue(Path(game.context_path).is_relative_to(custom))
+
+    def test_bottles_steam_environment(self):
+        source = self.home / ".local/share/bottles/bottles/SyntheticBottle"
+        virtual = self.home / ".local/share/bottles/steam/9999"
+        shutil.copytree(source, virtual)
+        prefix = self.home / "Steam/steamapps/compatdata/9999/pfx"
+        (prefix / "drive_c").parent.mkdir(parents=True)
+        shutil.copytree(source / "drive_c", prefix / "drive_c")
+        library = self.home / ".local/share/bottles/library.yml"
+        text = (
+            library.read_text()
+            .replace(
+                "    name: SyntheticBottle\n    path: SyntheticBottle",
+                f"    name: 9999\n    path: {prefix}",
+            )
+            .replace("  name: Synthetic Game\n", "  name: Synthetic Game\n  steam: true\n", 1)
+        )
+        text = "\n".join(
+            line for line in text.splitlines() if not line.strip().startswith("icon:")
+        ) + "\n"
+        library.write_text(text, encoding="utf-8")
+        result = self.scan()
+        game = next(
+            g for g in result.games
+            if g.source == "Bottles" and g.title == "Synthetic Game"
+        )
+        self.assertTrue(Path(game.context_path).is_relative_to(prefix))
+        self.assertEqual(
+            game.icon,
+            {"kind": "file", "value": str(virtual / "icons/Synthetic Game.png")},
+        )
+
+    def test_prism_additional_instances_do_not_require_mmc_pack(self):
+        additional = self.home / "ExtraPrism"
+        instance = additional / "ExtraInstance"
+        instance.mkdir(parents=True)
+        (instance / "instance.cfg").write_text(
+            "[General]\nConfigVersion=1.3\nInstanceType=OneSix\n"
+            "name=Extra Prism Instance\nuuid=extra-prism-uuid\n",
+            encoding="utf-8",
+        )
+        (self.home / ".local/share/PrismLauncher/prismlauncher.cfg").write_text(
+            "[General]\nInstanceDir=instances\n"
+            "AdditionalInstanceDirs=" + json.dumps([str(additional)]) + "\n"
+            "IconsDir=icons\n",
+            encoding="utf-8",
+        )
+        result = self.scan()
+        self.assertTrue(any(
+            game.source == "Prism Launcher" and game.title == "Extra Prism Instance"
+            for game in result.games
+        ))
+
+    def test_prism_uses_configured_instance_dir(self):
+        custom = self.home / "My Custom Instances"
+        instance = custom / "CustomInstance"
+        instance.mkdir(parents=True)
+        (instance / "instance.cfg").write_text(
+            "[General]\nConfigVersion=1.3\nInstanceType=OneSix\n"
+            "name=Custom Prism Instance\nuuid=custom-prism-uuid\n",
+            encoding="utf-8",
+        )
+        (self.home / ".local/share/PrismLauncher/prismlauncher.cfg").write_text(
+            "[General]\nInstanceDir=" + json.dumps(str(custom)) + "\n"
+            "AdditionalInstanceDirs=[]\nIconsDir=icons\n",
+            encoding="utf-8",
+        )
+        result = self.scan()
+        self.assertTrue(any(
+            game.source == "Prism Launcher" and game.title == "Custom Prism Instance"
+            for game in result.games
+        ))
+
+    def test_rpcs3_reads_param_sfo_title_and_icon(self):
+        directory = self.home / "roms/ps3/SFO Game"
+        ps3_game = directory / "PS3_GAME"
+        ps3_game.mkdir(parents=True)
+        value = b"Synthetic SFO Title\x00"
+        key_table = b"TITLE\x00"
+        header = b"\x00PSF" + struct.pack("<IIII", 0x101, 36, 42, 1)
+        entry = struct.pack("<HHIII", 0, 0x0204, len(value), len(value), 0)
+        (ps3_game / "PARAM.SFO").write_bytes(header + entry + key_table + value)
+        (ps3_game / "ICON0.PNG").write_bytes(b"\x89PNG\r\n\x1a\n")
+        with (self.home / ".config/rpcs3/games.yml").open("a") as games:
+            games.write(f"BXYZ00001: {directory}\n")
+        result = self.scan()
+        game = next(g for g in result.games if g.title == "Synthetic SFO Title")
+        self.assertEqual(game.source, "RPCS3")
+        self.assertEqual(game.icon, {
+            "kind": "file",
+            "value": str(ps3_game / "ICON0.PNG"),
+        })
 
     def test_flatpak_skips_all_host_readers(self):
         with patch("atk_control.game_inventory.scan_launchers") as read:

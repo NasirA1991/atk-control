@@ -139,6 +139,20 @@ class SteamLibraryTests(unittest.TestCase):
         games, _warnings = scan_steam_roots([self.primary])
         self.assertEqual({game.provider_id for game in games}, {"100", "200"})
 
+    def test_legacy_libraryfolders_key_and_string_entries(self) -> None:
+        self.manifest(self.primary, "100", "Game One")
+        self.manifest(self.secondary, "200", "Game Two")
+        (self.primary_steamapps / "libraryfolders.vdf").write_text(
+            '"LibraryFolders"\n{\n'
+            f'  "1" "{self.primary}"\n'
+            f'  "2" "{self.secondary}"\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        games, warnings = scan_steam_roots([self.primary])
+        self.assertEqual(warnings, [])
+        self.assertEqual({game.provider_id for game in games}, {"100", "200"})
+
     def test_malformed_libraryfolders_warns_without_crashing(self) -> None:
         (self.primary_steamapps / "libraryfolders.vdf").write_text(
             '"libraryfolders" {', encoding="utf-8"
@@ -177,6 +191,10 @@ class DesktopLibraryTests(unittest.TestCase):
             self.first, "unknown.desktop", title="Unknown Game",
             exec_value="/opt/games/run", icon="unknown",
         )
+        write_desktop(
+            self.first, "steamworld-dig.desktop", title="SteamWorld Dig",
+            exec_value="/opt/games/SteamWorldDig", icon="steamworld-dig",
+        )
         # Steam shortcuts are covered by appmanifest inventory; skip them.
         write_desktop(
             self.first, "steam-game.desktop", title="Steam Game",
@@ -214,13 +232,15 @@ class DesktopLibraryTests(unittest.TestCase):
         by_id = {game.provider_id: game for game in games}
         self.assertEqual(
             set(by_id),
-            {"amber.desktop", "desert.desktop", "faugus.desktop", "unknown.desktop"},
+            {"amber.desktop", "desert.desktop", "faugus.desktop", "unknown.desktop",
+             "steamworld-dig.desktop"},
         )
         self.assertEqual(by_id["amber.desktop"].title, "Amber Summit")
         self.assertEqual(by_id["amber.desktop"].source, "Heroic")
         self.assertEqual(by_id["desert.desktop"].source, "RetroArch")
         self.assertEqual(by_id["faugus.desktop"].source, "Faugus")
         self.assertEqual(by_id["unknown.desktop"].source, "Desktop shortcut")
+        self.assertEqual(by_id["steamworld-dig.desktop"].source, "Desktop shortcut")
         self.assertTrue(all(game.provider == "desktop" for game in games))
         self.assertTrue(
             all(game.id == f"desktop:{game.provider_id}" for game in games)
@@ -288,6 +308,19 @@ class RetroArchTests(unittest.TestCase):
             games, warnings = scan_retroarch_directories([root])
             self.assertFalse(warnings)
             self.assertEqual([g.context_path for g in games], [str(root / paths[0])])
+
+    def test_playlist_count_is_bounded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            root.joinpath("amber.gba").touch()
+            for name in ("One.lpl", "Two.lpl"):
+                root.joinpath(name).write_text(json.dumps([
+                    {"path": "amber.gba", "label": name},
+                ]))
+            with patch("atk_control.game_library.MAX_PLAYLISTS", 1):
+                games, warnings = scan_retroarch_directories([root])
+        self.assertEqual(len(games), 1)
+        self.assertTrue(any("left unscanned" in warning for warning in warnings))
 
 
 class LauncherFixtureTests(unittest.TestCase):

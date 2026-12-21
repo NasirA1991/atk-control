@@ -34,6 +34,7 @@ MAX_LIBRARIES = 64
 MAX_ICON_BYTES = 65_536
 MAX_PLAYLIST_BYTES = 8 * 1024 * 1024
 MAX_PLAYLIST_ENTRIES = 20_000
+MAX_PLAYLISTS = 512
 
 _FLATPAK_NOTE = (
     "Installed-game scanning is unavailable inside Flatpak. Add games manually."
@@ -114,7 +115,6 @@ _SOURCE_HINTS: tuple[tuple[str, str], ...] = (
     ("duckstation", "DuckStation"),
     ("ppsspp", "PPSSPP"),
     ("xemu", "xemu"),
-    ("steam", "Steam"),
 )
 
 
@@ -308,6 +308,9 @@ def _library_paths_from_vdf(path: Path) -> set[Path]:
         return set()
     libraries = document.get("libraryfolders")
     if not isinstance(libraries, Mapping):
+        # Pre-2021 Steam used the capitalised key and direct path strings.
+        libraries = document.get("LibraryFolders")
+    if not isinstance(libraries, Mapping):
         return set()
     result: set[Path] = set()
     for entry in libraries.values():
@@ -487,17 +490,23 @@ def _desktop_application_dirs(home: Path, env: Mapping[str, str]) -> list[Path]:
     return result
 
 
-def _desktop_source(exec_value: str, icon_value: str, desktop_id: str) -> str:
+def _desktop_source(exec_value: str) -> str:
     tokens: list[str] = []
     try:
         tokens = shlex.split(exec_value, posix=True)
     except ValueError:
         tokens = exec_value.split()
-    haystack = " ".join(
-        [*tokens, icon_value, desktop_id]
-    ).casefold()
+    candidates: set[str] = set()
+    for token in tokens:
+        if not token or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", token):
+            continue
+        lowered = token.casefold()
+        candidates.add(lowered)
+        candidates.add(os.path.basename(lowered))
+        if ":" in lowered:
+            candidates.add(lowered.split(":", 1)[0])
     for needle, label in _SOURCE_HINTS:
-        if needle.casefold() in haystack:
+        if needle.casefold() in candidates:
             return label
     return "Desktop shortcut"
 
@@ -568,9 +577,7 @@ def _scan_desktop_file(path: Path, directory: Path, desktop_id: str) -> GameCand
         for char in desktop_id
     ):
         return None
-    source = _desktop_source(exec_value, icon_value, desktop_id)
-    if source == "Steam":
-        return None
+    source = _desktop_source(exec_value)
     title = _clean_title(name)
     if title is None or len(f"desktop:{desktop_id}".encode("utf-8")) > 200:
         return None
@@ -690,14 +697,26 @@ def scan_retroarch_directories(
         root = Path(directory)
         if not root.is_dir():
             continue
+        playlists: list[Path] = []
+        truncated = False
         try:
-            playlists = sorted(root.glob("*.lpl"))
+            with os.scandir(root) as entries:
+                for entry in entries:
+                    if not entry.name.endswith(".lpl"):
+                        continue
+                    if len(playlists) >= MAX_PLAYLISTS:
+                        truncated = True
+                        break
+                    candidate = Path(entry.path)
+                    if not candidate.is_symlink() and candidate.is_file():
+                        playlists.append(candidate)
         except OSError:
             warnings.append("Some RetroArch playlists could not be read.")
             continue
+        if truncated:
+            warnings.append("Some RetroArch playlists were left unscanned.")
+        playlists.sort()
         for playlist in playlists:
-            if playlist.is_symlink():
-                continue
             data = _read_bytes(playlist, MAX_PLAYLIST_BYTES)
             if data is None:
                 continue
