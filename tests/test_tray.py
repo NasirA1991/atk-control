@@ -403,6 +403,7 @@ class TrayMenuUpdateTests(unittest.TestCase):
         self.assertIn("Profile 2", session_item["label"])
         self.assertTrue(session_item["enabled"])
 
+        view.source = "linked"
         view.can_end = False
         tray.set_game_session(view)
         items = tray._items()

@@ -163,7 +163,7 @@ def _profile_service(worker: DemoWorker):
         service.add_manual_game("Night Flight", context_path="/tmp/night-flight")
         service.set_target_slot(1)
         service.set_game_links(1, ["steam:demo:101", "desktop:demo:blue"])
-        service.set_detection_enabled(True, consent=True)
+        service.set_launch_mode(1, consent=True)
         service.capture_snapshot(
             replace(worker.state, profile=1, dpi=800, dpi_y=800, polling_rate=4000),
             now=time.time() - 180,

@@ -25,18 +25,18 @@ configuration and DemoWorker.
 
 ## Game Profiles (Beta)
 
-The local profile names, game library, linked target, opt-in GameMode controls
+The local profile names, game library, linked target, launch options
 and simulated Steam launch suggestion use demo data. No physical mouse is
 opened by the screenshot generators. The detection card is a synthetic
 observation view; it never writes the mouse.
 
 | Game Profiles | Manual session active |
 | --- | --- |
-| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with local names, linked games, a simulated running Steam title and the opt-in GameMode switch"> | <img src="screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> |
+| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with local names, linked games, a simulated running Steam title and the launch preference"> | <img src="screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> |
 | **Game library** | **Profile settings preview** |
 | <img src="screenshots/game-library.png" width="430" alt="Game library dialog with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and the unverified scope notice"> |
 | **Manual game entry** | **Previous session review** |
-| <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, shortcut and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
+| <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
 | **Recovery confirmation** | |
 | <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> | |
 

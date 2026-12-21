@@ -16,7 +16,7 @@ from . import config
 RECOVERY_VERSION = 1
 RECOVERY_FILENAME = "game-session-recovery.json"
 MAX_RECOVERY_BYTES = 64 * 1024
-_RECOVERY_SOURCES = ("manual", "gamemode")
+_RECOVERY_SOURCES = ("manual", "gamemode", "linked")
 _RECOVERY_ERROR = "Could not write the game-session recovery record; no profile was switched."
 
 

@@ -327,6 +327,7 @@ class GameCandidate:
     provider_id: str
     context: str = ""
     icon: dict[str, str] | None = None
+    context_path: str = ""
 
 
 @dataclass(frozen=True)
@@ -502,7 +503,14 @@ def _validate_detection(raw: object) -> dict[str, Any]:
     consent = raw.get("consent", False)
     if not isinstance(enabled, bool) or not isinstance(consent, bool):
         raise ValueError("Game detection data is invalid.")
-    return {"enabled": enabled and consent, "consent": consent}
+    result = {"enabled": enabled and consent, "consent": consent}
+    for key in ("files", "asked", "automatic"):
+        value = raw.get(key, False)
+        if not isinstance(value, bool):
+            raise ValueError("Game detection data is invalid.")
+        result[key] = value
+    result["automatic"] = result["automatic"] and result["enabled"] and result["files"]
+    return result
 
 
 def _validate_automation(raw: object) -> dict[str, Any]:
@@ -947,7 +955,7 @@ class GameProfileStore:
                     "title_custom": False,
                     "icon_custom": False,
                     "manual": False,
-                    "context_path": "",
+                    "context_path": item.context_path,
                     "added": now,
                 }
                 normalized = _validate_game_record(game_id, raw)
@@ -1111,6 +1119,9 @@ class GameProfileStore:
             if enabled is not _UNSET:
                 if not isinstance(enabled, bool):
                     raise ValueError("Automation enabled state is invalid.")
+                if enabled and candidate["enrollments"][enrollment_id]["detection"].get("automatic"):
+                    self.error = "Turn off automatic game detection first."
+                    return False
                 automation["enabled"] = enabled
             if source is not _UNSET:
                 if source not in AUTOMATION_SOURCES:
@@ -1155,6 +1166,23 @@ class GameProfileStore:
         if record is None:
             return _default_detection()
         return dict(record["detection"])
+
+    def set_launch_mode(self, enrollment_id: str, mode: int, *, consent: bool) -> bool:
+        if not self.writable or enrollment_id not in self._data["enrollments"]:
+            return False
+        if type(mode) is not int or mode not in (0, 1, 2):
+            return False
+        candidate = copy.deepcopy(self._data)
+        record = candidate["enrollments"][enrollment_id]
+        settings = record["detection"]
+        if mode and consent is not True and not (settings.get("files") or settings.get("enabled")):
+            return False
+        if mode == 2 and (consent is not True or record["automation"]["enabled"]):
+            return False
+        settings.update(asked=True, enabled=bool(mode), automatic=mode == 2)
+        if consent is True:
+            settings.update(consent=True, files=True)
+        return self._commit(candidate)
 
     def set_detection_enabled(
         self,
@@ -1467,13 +1495,30 @@ class GameProfileService:
         links = self.links()
         if not links:
             return ()
+        files = self.store.detection(self._active).get("files", False)
         result: list[tuple[str, str, str, int]] = []
         for game_id, slot in links.items():
             game = self.game(game_id)
             if game is not None:
-                result.append((game.provider, game.provider_id, game.title, slot))
+                if game.provider != "steam" and game.context_path and files:
+                    result.append(("file", "file:" + game.context_path, game.title, slot))
+                else:
+                    result.append((game.provider, game.provider_id, game.title, slot))
         result.sort(key=lambda item: (item[2].casefold(), item[0], item[1], item[3]))
         return tuple(result)
+
+    def launch_mode(self) -> int:
+        settings = self.store.detection(self._active)
+        if not settings["enabled"]:
+            return 0
+        return 2 if settings.get("automatic") else 1
+
+    def set_launch_mode(self, mode: int, *, consent: bool = False) -> bool:
+        if self._active is None:
+            return False
+        saved = self.store.set_launch_mode(self._active, mode, consent=consent)
+        self._publish(notify=True)
+        return saved
 
     def detection_enabled(self) -> bool:
         return bool(self.store.detection(self._active).get("enabled", False))

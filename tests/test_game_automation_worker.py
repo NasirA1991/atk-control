@@ -142,6 +142,14 @@ class AutomationWorkerTests(unittest.TestCase):
                 rf_id="",
             )
 
+    def test_linked_games_require_reliable_identity(self):
+        self._pair("")
+        self.worker._store_state(self.controller.state)
+        self.assertFalse(self.worker.request_profile_transition(
+            session_id="a", action="start", target=2, source="linked",
+            callback=self.outcomes.append,
+        ))
+
     def test_auto_requires_reliable_identity(self):
         self._pair("")
         self.worker._store_state(self.controller.state)

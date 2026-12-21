@@ -1,0 +1,200 @@
+"""Read-only matching of linked local game files, independent of launcher."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import threading
+from pathlib import Path
+from typing import Callable
+
+from gi.repository import GLib
+
+from .game_detection import (
+    TITLE_CONNECTING,
+    TITLE_UNAVAILABLE,
+    TITLE_UNKNOWN,
+    TITLE_WATCHING,
+    SteamScopeObserver,
+    TitleObservation,
+)
+from .game_steam_log import SteamProcessLogObserver
+
+_EMULATORS = {
+    "retroarch", "dolphin-emu", "pcsx2", "pcsx2-qt", "duckstation-qt", "rpcs3",
+    "mgba", "mgba-qt", "ppssppqt", "ryujinx", "yuzu", "cemu", "snes9x-gtk",
+}
+_WINE = {"wine", "wine64", "wine-preloader", "wine64-preloader"}
+_WRAPPERS = _WINE | _EMULATORS | {
+    "env", "flatpak", "sh", "bash", "java", "steam", "lutris", "heroic",
+    "faugus-launcher", "bottles", "bottles-cli", "gamemoderun", "gamescope",
+    "proton", "umu-run", "electron", "mangohud", "mono", "prismlauncher",
+    "xdg-open", "gio", "dash", "zsh", "fish", "node", "ruby", "perl",
+    "epicgameslauncher.exe", "minigalaxy", "legendary", "heroic.appimage",
+}
+_ROM = {".iso", ".chd", ".cue", ".rvz", ".gcm", ".nes", ".gba", ".gb", ".gbc",
+        ".smc", ".sfc", ".z64", ".n64", ".nds", ".3ds", ".nsp", ".xci", ".zip"}
+
+
+def game_file(path: str) -> bool:
+    name = os.path.basename(path).casefold()
+    return bool(path.startswith("/") and name and name not in _WRAPPERS
+                and not name.startswith("python") and not name.endswith(".desktop"))
+
+
+def shortcut_file(command: str) -> str:
+    """Accept direct absolute paths only. Never expand or execute a shortcut."""
+    try:
+        args = shlex.split(command)
+    except ValueError:
+        return ""
+    if not args:
+        return ""
+    runner = os.path.basename(args[0]).casefold()
+    if runner in _WINE | _EMULATORS:
+        files = [arg for arg in args[1:] if game_file(arg)
+                 and Path(arg).suffix.lower() in (_ROM if runner in _EMULATORS else {".exe"})]
+        return files[0] if len(files) == 1 else ""
+    return args[0] if game_file(args[0]) else ""
+
+
+def running_files(
+    paths: frozenset[str], proc: Path = Path("/proc"), *, tracked: set[str] | None = None,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Keep only matched PIDs between samples to distinguish access loss from exit."""
+    if proc == Path("/proc") and not (proc / "self").is_dir():
+        raise OSError("Process information unavailable")
+    matched: set[str] = set()
+    wanted = frozenset(path for path in paths if game_file(path))
+    runners = set()
+    if any(path.lower().endswith(".exe") for path in wanted):
+        runners.update(_WINE)
+    if any(Path(path).suffix.lower() in _ROM for path in wanted):
+        runners.update(_EMULATORS)
+    found: set[str] = set()
+    native: set[str] = set()
+    uid = os.getuid()
+    with os.scandir(proc) as entries:
+        for index, entry in enumerate(entries):
+            if index > 32768:
+                raise OSError("Process list too large")
+            if not entry.name.isdecimal():
+                continue
+            try:
+                if entry.stat(follow_symlinks=False).st_uid != uid:
+                    if tracked and entry.name in tracked:
+                        raise PermissionError
+                    continue
+                directory = Path(entry.path)
+                exe = os.readlink(directory / "exe")
+                runner = os.path.basename(exe).casefold()
+                if exe.endswith(" (deleted)") and tracked and entry.name in tracked:
+                    raise OSError("Game executable changed")
+                if exe in wanted:
+                    matched.add(entry.name)
+                    found.add(exe)
+                    native.add(exe)
+                elif runner in runners:
+                    with (directory / "cmdline").open("rb") as stream:
+                        argv = stream.read(16384).split(b"\0")[:-1]
+                    for raw in argv:
+                        arg = os.fsdecode(raw)
+                        if runner in _WINE and arg[:3].lower() == "z:\\":
+                            arg = arg[2:].replace("\\", "/")
+                        if arg in wanted:
+                            matched.add(entry.name)
+                            found.add(arg)
+            except PermissionError:
+                if tracked and entry.name in tracked:
+                    raise
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+    if tracked is not None:
+        tracked.clear()
+        tracked.update(matched)
+    return frozenset(found), frozenset(native)
+
+
+class GameObserver:
+    """Merge Steam and file observations before establishing a launch baseline."""
+
+    def __init__(
+        self, callback: Callable[[TitleObservation], None],
+        wanted: Callable[[], frozenset[str]], *, fallback: bool = False,
+    ) -> None:
+        self.callback = callback
+        ids = wanted()
+        self.files = frozenset(key[5:] for key in ids if key.startswith("file:"))
+        steam = frozenset(key for key in ids if key.isdecimal())
+        factory = SteamScopeObserver if fallback else SteamProcessLogObserver
+        self.steam = factory(self._steam, wanted_app_ids=lambda: steam) if steam else None
+        self.source_label = factory.source_label if steam else ""
+        if self.files:
+            self.source_label = (self.source_label + "+files").lstrip("+")
+        self.activity = TitleObservation(TITLE_CONNECTING if steam else TITLE_WATCHING)
+        self.local = TitleObservation(TITLE_CONNECTING if self.files else TITLE_WATCHING)
+        self.timer = 0
+        self.stopped = False
+        self.busy = False
+        self.fallback = fallback
+        self.seen_steam = False
+        self._tracked: set[str] = set()
+
+    def start(self) -> None:
+        if self.steam:
+            self.steam.start()
+        if self.files and not self.stopped:
+            self.timer = GLib.timeout_add_seconds(4, self._sample)
+            self._sample()
+
+    def stop(self) -> None:
+        self.stopped = True
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if self.steam:
+            self.steam.stop()
+
+    def _sample(self) -> bool:
+        if not self.busy and not self.stopped:
+            self.busy = True
+            threading.Thread(target=self._read, daemon=True, name="atk-game-files").start()
+        return not self.stopped
+
+    def _read(self) -> None:
+        try:
+            found, native = running_files(self.files, tracked=self._tracked)
+            result = TitleObservation(
+                TITLE_WATCHING, frozenset("file:" + p for p in found),
+                eligible=frozenset("file:" + p for p in native),
+            )
+        except (OSError, ValueError):
+            result = TitleObservation(TITLE_UNKNOWN, reason="Game files could not be checked.")
+        GLib.idle_add(self._finish, result)
+
+    def _finish(self, result: TitleObservation) -> bool:
+        self.busy = False
+        self.local = result
+        self._publish()
+        return False
+
+    def _steam(self, observation: TitleObservation) -> None:
+        if observation.state == TITLE_WATCHING:
+            self.seen_steam = True
+        if (self.files and self.fallback and not self.seen_steam
+                and observation.state == TITLE_UNAVAILABLE):
+            observation = TitleObservation(TITLE_WATCHING, reason="Steam unavailable. Checking game files.")
+        self.activity = observation
+        self._publish()
+
+    def _publish(self) -> None:
+        if self.stopped:
+            return
+        for result in (self.activity, self.local):
+            if result.state != TITLE_WATCHING:
+                self.callback(result)
+                return
+        self.callback(TitleObservation(
+            TITLE_WATCHING, self.activity.running | self.local.running, self.activity.reason,
+            self.local.eligible | (frozenset() if self.fallback else self.activity.running),
+        ))

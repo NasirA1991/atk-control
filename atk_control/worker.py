@@ -363,7 +363,7 @@ class DeviceWorker:
         """
         if action not in ("start", "restore"):
             return False
-        if source not in ("manual", "gamemode"):
+        if source not in ("manual", "gamemode", "linked"):
             return False
         if not isinstance(target, int) or isinstance(target, bool) or not 1 <= target <= 4:
             return False
@@ -382,7 +382,7 @@ class DeviceWorker:
             if self._has_edits_locked():
                 return False
             identity = self._identity(self._controller, self._state)
-            if source == "gamemode" and (identity is None or not identity.has_strong):
+            if source in ("gamemode", "linked") and (identity is None or not identity.has_strong):
                 return False
             if expected_identity is not None and identity != expected_identity:
                 return False
@@ -1928,7 +1928,7 @@ class DemoWorker:
         if action not in ("start", "restore") or target not in (1, 2, 3, 4):
             return False
         identity = identity_from_device(self._state, self.device_info)
-        if source == "gamemode" and (identity is None or not identity.has_strong):
+        if source in ("gamemode", "linked") and (identity is None or not identity.has_strong):
             return False
         if expected_identity is not None and identity != expected_identity:
             return False

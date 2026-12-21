@@ -574,7 +574,9 @@ def _scan_desktop_file(path: Path, directory: Path, desktop_id: str) -> GameCand
     title = _clean_title(name)
     if title is None or len(f"desktop:{desktop_id}".encode("utf-8")) > 200:
         return None
+    from .game_files import shortcut_file
     return GameCandidate(
+        context_path=shortcut_file(exec_value),
         id=f"desktop:{desktop_id}",
         title=title,
         source=source,
@@ -715,6 +717,7 @@ def scan_retroarch_directories(
                         id=f"retroarch:{context}:{provider_id}",
                         title=title,
                         source="RetroArch",
+                        context_path=rom_path if isinstance(rom_path, str) and rom_path.startswith("/") else "",
                         provider="retroarch",
                         provider_id=provider_id,
                         context=context,

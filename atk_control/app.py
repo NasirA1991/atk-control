@@ -17,11 +17,11 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import config  # noqa: E402
 from .game_detection import (  # noqa: E402
-    SteamScopeObserver,
     TitleDetectionController,
     TitleDetectionRule,
     TitleLink,
 )
+from .game_files import GameObserver  # noqa: E402
 from .game_profiles import (  # noqa: E402
     GameProfileService,
     GameProfileStore,
@@ -30,7 +30,6 @@ from .game_profiles import (  # noqa: E402
     profile_name,
 )
 from .game_session import AutoRule, GameSessionManager  # noqa: E402
-from .game_steam_log import SteamProcessLogObserver  # noqa: E402
 from .logging_setup import configure as configure_logging  # noqa: E402
 from .protocol import DeviceInfo  # noqa: E402
 from .state import MouseState  # noqa: E402
@@ -124,12 +123,8 @@ class AtkApplication(Adw.Application):
                         rule_provider=self._game_detection_rule,
                         on_change=self._game_detection_changed,
                         observer_factories=(
-                            lambda callback, wanted: SteamProcessLogObserver(
-                                callback, wanted_app_ids=wanted
-                            ),
-                            lambda callback, wanted: SteamScopeObserver(
-                                callback, wanted_app_ids=wanted
-                            ),
+                            GameObserver,
+                            lambda callback, wanted: GameObserver(callback, wanted, fallback=True),
                         ),
                     )
                 except Exception:
@@ -358,19 +353,23 @@ class AtkApplication(Adw.Application):
             current = self.worker.state.profile
         else:
             current = None
+        linked = bool(
+            service.launch_mode() == 2 and self.game_detection is not None
+            and not config.in_flatpak() and not self.demo and not automation.get("enabled")
+        )
         return AutoRule(
             enrollment_id=service.active_id,
             identity=service.identity,
             enabled=bool(
                 service.store.writable and service.identity is not None
-                and service.identity.has_strong and automation.get("enabled", False)
+                and service.identity.has_strong and (linked or automation.get("enabled", False))
             ),
             target=effective_target_slot(automation.get("target"), current),
-            source=str(automation.get("source", "gamemode")),
+            source="linked" if linked else "gamemode",
         )
 
     def _game_detection_rule(self) -> TitleDetectionRule:
-        """Return the active enrollment's opt-in and linked Steam titles."""
+        """Return the active enrollment's opt-in and linked games."""
         service = self._profile_service()
         if (
             service is None
@@ -381,6 +380,7 @@ class AtkApplication(Adw.Application):
             return TitleDetectionRule()
         return TitleDetectionRule(
             enabled=service.detection_enabled(),
+            automatic=service.launch_mode() == 2,
             enrollment_id=service.active_id,
             links=tuple(
                 TitleLink(provider, provider_id, title, slot)
@@ -403,6 +403,8 @@ class AtkApplication(Adw.Application):
         self._continue_quit_after_restore()
 
     def _game_detection_changed(self, view) -> None:
+        if self.game_session is not None:
+            self.game_session.on_titles(view)
         if self.window is not None:
             self.window.on_game_detection_changed(view)
 
@@ -684,7 +686,7 @@ class AtkApplication(Adw.Application):
                 view = None
             if view is not None:
                 if (
-                    view.source in ("manual", "gamemode")
+                    view.source in ("manual", "gamemode", "linked")
                     and view.phase == "active"
                 ):
                     if view.can_end:
@@ -714,7 +716,7 @@ class AtkApplication(Adw.Application):
             if view.baseline
             else "the starting profile"
         )
-        session_kind = "GameMode session" if view.source == "gamemode" else "manual session"
+        session_kind = {"linked": "linked game session", "gamemode": "GameMode session"}.get(view.source or "", "manual session")
         dialog = Adw.AlertDialog(
             heading="End the gaming session before quitting?",
             body=(

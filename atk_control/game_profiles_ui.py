@@ -15,14 +15,11 @@ from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
 from . import config, game_icons, game_library  # noqa: E402
 from .game_detection import (  # noqa: E402
-    TITLE_CONNECTING,
-    TITLE_DISCONNECTED,
     TITLE_OFF,
-    TITLE_UNAVAILABLE,
-    TITLE_UNKNOWN,
     TITLE_WATCHING,
     detectable_title,
 )
+from .game_files import game_file  # noqa: E402
 from .game_icon_ui import GameAvatar, GameIconLoader  # noqa: E402
 from .game_preview import (  # noqa: E402
     PROFILE_SCOPE_NOTE,
@@ -48,7 +45,7 @@ def _detection_source_label(source: str) -> str:
     return {
         "steam-log": "Steam's activity log",
         "steam-scopes": "Steam user scopes",
-    }.get(source, "Steam launch activity")
+    }.get(source, "local game detection")
 
 
 class _SignalHost:
@@ -167,7 +164,7 @@ class GameProfilesPage:
         text.set_hexpand(True)
         self.linked_title = self.window._label("Linked games", "row-title")
         self.linked_title.set_tooltip_text(
-            "Each game can use its own profile. Steam titles can also be observed."
+            "Choose the games that use this profile."
         )
         self.linked_subtitle = self.window._label("", "row-sub", wrap=True)
         text.append(self.linked_title)
@@ -195,17 +192,24 @@ class GameProfilesPage:
         detection_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         detection_text.set_hexpand(True)
         self.detection_title = self.window._label(
-            "Detect running Steam games", "row-title"
+            "When a game starts", "row-title"
         )
         self.detection_subtitle = self.window._label("", "row-sub", wrap=True)
         detection_text.append(self.detection_title)
         detection_text.append(self.detection_subtitle)
         detection.append(detection_text)
-        self.detection_switch = Gtk.Switch()
-        self.detection_switch.set_valign(Gtk.Align.CENTER)
-        self.detection_switch.connect("notify::active", self._detection_switch_changed)
-        self.window._set_a11y_label(self.detection_switch, "Detect running Steam games")
-        detection.append(self.detection_switch)
+        self.launch_mode = Gtk.DropDown.new_from_strings([
+            "Manual", "Suggest profile", "Switch automatically",
+        ])
+        self._requested_mode = 1
+        self.launch_mode.set_valign(Gtk.Align.CENTER)
+        self.launch_mode.connect("notify::selected", self._launch_mode_changed)
+        self.window._set_a11y_label(self.launch_mode, "When a game starts")
+        self.include_files = Gtk.Button(label="Include game files")
+        self.include_files.add_css_class("flat")
+        self.include_files.connect("clicked", lambda *_: self._ask_detection_consent())
+        detection.append(self.include_files)
+        detection.append(self.launch_mode)
         body.append(detection)
         body.append(Gtk.Separator())
 
@@ -291,12 +295,13 @@ class GameProfilesPage:
         self.auto_switch = Gtk.Switch()
         self.auto_switch.set_valign(Gtk.Align.CENTER)
         self.auto_switch.connect("notify::active", self._auto_switch_changed)
-        self.window._setting_row(
-            "Switch automatically with GameMode",
+        self.advanced = Gtk.Expander(label="GameMode settings")
+        self.advanced.set_child(self.window._setting_row(
+            "Switch with GameMode",
             "Any app using GameMode can trigger this profile, even if it isn’t linked.",
             self.auto_switch,
-            body,
-        )
+        ))
+        body.append(self.advanced)
         self.session_status = self.window._label(
             "No gaming session active.", "row-title", wrap=True
         )
@@ -352,7 +357,7 @@ class GameProfilesPage:
     def _target_locked(view) -> bool:
         return bool(
             view is not None
-            and getattr(view, "source", None) in ("manual", "gamemode")
+            and getattr(view, "source", None) in ("manual", "gamemode", "linked")
             and getattr(view, "phase", None) in ("starting", "active", "ending")
         )
 
@@ -389,7 +394,7 @@ class GameProfilesPage:
         self.refresh()
 
     def on_detection_changed(self, _view=None) -> None:
-        if self.service is None or not hasattr(self, "detection_switch"):
+        if self.service is None or not hasattr(self, "launch_mode"):
             return
         self.refresh()
 
@@ -413,6 +418,9 @@ class GameProfilesPage:
                 "Connect a supported mouse to use gaming sessions.",
             )
         if phase == "active":
+            if source == "linked":
+                return ("ACTIVE", "", "Game profile active",
+                        f"Return to {baseline} when linked games close.")
             if source == "gamemode":
                 return (
                     "ACTIVE",
@@ -550,16 +558,25 @@ class GameProfilesPage:
 
         names = self._display_names()
         pill, css, status, fallback = self._session_texts(view, names)
+        linked = self.service.launch_mode() == 2
+        if linked and view.auto_enabled and view.phase in ("waiting", "idle"):
+            pill, css, status, fallback = "AUTO", "", "Automatic switching", ""
+            if view.observer_state in ("unknown", "off", "unavailable"):
+                pill, css, status = "PAUSED", "offline", "Waiting for game detection"
+        if pill == "OFF" and self.service.detection_enabled():
+            pill = "IDLE"
         self._set_session_pill(pill, css)
         self.session_status.set_text(status)
         self.session_status.set_visible(bool(status))
         detail = getattr(view, "message", "") or fallback
+        if linked and view.auto_enabled and view.phase in ("waiting", "idle", "active"):
+            detail = fallback if view.source != "manual" else detail
         self.session_detail.set_text(detail)
         self.session_detail.set_visible(bool(detail))
 
         self._auto_updating = True
         try:
-            self.auto_switch.set_active(bool(view.auto_enabled))
+            self.auto_switch.set_active(bool(view.auto_enabled and not linked))
         finally:
             self._auto_updating = False
         identity = self.service.identity
@@ -570,7 +587,10 @@ class GameProfilesPage:
             and not view.auto_locked
             and (view.auto_enabled or (can_identify and self.window.worker.can_switch_profiles))
         )
-        self.auto_switch.set_sensitive(can_toggle)
+        self.auto_switch.set_sensitive(can_toggle and not linked)
+        self.advanced.set_visible(not linked)
+        if self.auto_switch.get_active():
+            self.advanced.set_expanded(True)
         if view.auto_locked:
             toggle_tip = "End the active gaming session before changing automatic switching."
         elif self.service.active_id is None:
@@ -588,7 +608,7 @@ class GameProfilesPage:
         self.start_button.set_sensitive(bool(view.can_start_manual))
         self.end_button.set_sensitive(bool(view.can_end))
         show_end = bool(
-            view.source in ("manual", "gamemode")
+            view.source in ("manual", "gamemode", "linked")
             and view.phase in ("starting", "active", "ending")
         )
         self.start_button.set_visible(not show_end)
@@ -646,7 +666,7 @@ class GameProfilesPage:
         names = self._recovery_names(record)
         baseline = profile_name(names, record["baseline"])
         target = profile_name(names, record["target"])
-        source = "GameMode session" if record.get("source") == "gamemode" else "Manual session"
+        source = {"linked": "Linked game session", "gamemode": "GameMode session"}.get(record.get("source"), "Manual session")
         current_slot = self._current_profile_slot()
         current_names = self._display_names()
         current = (
@@ -686,7 +706,7 @@ class GameProfilesPage:
         names = self._recovery_names(record)
         baseline = profile_name(names, record["baseline"])
         target = profile_name(names, record["target"])
-        source = "GameMode session" if record.get("source") == "gamemode" else "Manual session"
+        source = {"linked": "Linked game session", "gamemode": "GameMode session"}.get(record.get("source"), "Manual session")
         current_slot = self._current_profile_slot()
         current_names = self._display_names()
         current_label = (
@@ -876,54 +896,62 @@ class GameProfilesPage:
         controller = self._detection_controller()
         return controller.view if controller is not None else None
 
-    def _revert_detection_switch(self) -> None:
-        service = self.service
-        if service is None:
+    def _launch_mode_changed(self, dropdown, _param) -> None:
+        if self._detection_updating or self.service is None:
             return
-        self._detection_updating = True
-        try:
-            self.detection_switch.set_active(service.detection_enabled())
-        finally:
-            self._detection_updating = False
+        mode = dropdown.get_selected()
+        self._refresh_detection()
+        if not self.launch_mode.get_sensitive() or mode == self.service.launch_mode():
+            return
+        if mode == 2:
+            identity = self.service.identity
+            if self.service.automation_enabled():
+                self.window.toast("Turn off GameMode in Gaming session first.")
+                return
+            if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):
+                self.window.toast("Automatic switching requires a uniquely identified, writable mouse.")
+                return
+        settings = self.service.store.detection(self.service.active_id)
+        if mode == 2 or (mode and not settings.get("files")):
+            self._ask_detection_consent(mode)
+        else:
+            if not self.service.set_launch_mode(mode):
+                self.window.toast("Could not save the game detection setting.")
+            self._refresh_detection()
 
-    def _detection_switch_changed(self, switch: Gtk.Switch, _param) -> None:
+    def offer_detection(self) -> None:
         service = self.service
-        if self._detection_updating or service is None:
+        if not service or not self.launch_mode.get_sensitive():
             return
-        if (
-            self._detection_controller() is None
-            or service.active_id is None
-            or not service.store.writable
-        ):
-            self._revert_detection_switch()
-            self.refresh()
+        settings = service.store.detection(service.active_id)
+        if settings.get("asked") or settings.get("files"):
             return
-        enabled = bool(switch.get_active())
-        if enabled and not service.detection_consent():
-            self._revert_detection_switch()
-            self._ask_detection_consent()
-            return
-        if not service.set_detection_enabled(enabled, consent=True if enabled else None):
-            self._revert_detection_switch()
-            self.window.toast(
-                service.view.error or "Could not save the detection setting."
-            )
-            return
-        self.refresh()
+        for key in service.links():
+            game = service.game(key)
+            if game and (game_file(game.context_path) or (
+                not settings.get("consent") and detectable_title(game.provider, game.provider_id)
+            )):
+                self._ask_detection_consent(1)
+                return
 
-    def _ask_detection_consent(self) -> None:
-        if self.service is None:
+    def _ask_detection_consent(self, mode: int = 1) -> None:
+        if self.service is None or self._detection_consent_dialog is not None:
             return
-        dialog = Adw.AlertDialog(
-            heading="Detect running Steam games?",
-            body=(
-                "ATK Control checks Steam’s local activity log or systemd for linked "
-                "games and suggests a profile. It saves no launch history. "
-                "GameMode switching is a separate setting."
-            ),
+        self._requested_mode = mode
+        auto = mode == 2
+        detail = (
+            "Switch to the linked profile and restore the previous one on exit. "
+            "Wine, ROM and less certain matches only show suggestions."
+            if auto else "Get a profile suggestion when you launch a linked game."
         )
-        dialog.add_response("cancel", "Cancel")
-        dialog.add_response("allow", "Allow detection")
+        dialog = Adw.AlertDialog(
+            heading="Switch profiles automatically?" if auto else "Suggest game profiles?",
+            body=detail + "\n\nATK Control checks local Steam activity. For linked game files "
+            "it checks your running apps and Wine or emulator arguments. "
+            "No play history is saved.",
+        )
+        dialog.add_response("cancel", "No thanks")
+        dialog.add_response("allow", "Enable switching" if auto else "Suggest profiles")
         dialog.set_response_appearance("allow", Adw.ResponseAppearance.SUGGESTED)
         dialog.set_close_response("cancel")
         dialog.set_default_response("cancel")
@@ -938,18 +966,21 @@ class GameProfilesPage:
         if dialog is not self._detection_consent_dialog:
             return
         self._detection_consent_dialog = None
-        if (
-            response != "allow" or self.service is None or enrollment_id is None
-            or self.service.active_id != enrollment_id
-        ):
-            self._revert_detection_switch()
-            self.refresh()
+        service = self.service
+        if (service is None or enrollment_id is None or service.active_id != enrollment_id
+                or not self.launch_mode.get_sensitive()):
             return
-        if not self.service.set_detection_enabled(True, consent=True):
-            self.window.toast(
-                self.service.view.error or "Could not enable Steam launch detection."
-            )
-        self._revert_detection_switch()
+        if response == "allow":
+            if self._requested_mode == 2 and not (
+                service.identity and service.identity.has_strong
+                and self.window.worker.can_switch_profiles
+            ):
+                self.window.toast("The mouse is no longer available for automatic switching.")
+                return
+            if not service.set_launch_mode(self._requested_mode, consent=True):
+                self.window.toast(service.view.error or "Could not save game detection.")
+        else:
+            service.set_launch_mode(service.launch_mode())
         self.refresh()
 
     def _refresh_detection(self) -> None:
@@ -958,54 +989,41 @@ class GameProfilesPage:
         controller = self._detection_controller()
         view = self._detection_view()
         active = self.service.active_id
-        writable = self.service.store.writable
-        enabled = self.service.detection_enabled()
+        mode = self.service.launch_mode()
         self._detection_updating = True
         try:
-            self.detection_switch.set_active(enabled)
+            self.launch_mode.set_selected(mode)
         finally:
             self._detection_updating = False
-        sensitive = bool(
-            active is not None
-            and writable
-            and controller is not None
-            and not self._detection_platform_blocked
-        )
-        self.detection_switch.set_sensitive(sensitive)
-        self.detection_title.set_sensitive(controller is not None)
-
-        if active is None:
-            subtitle = "Save or confirm this mouse before using detection."
-        elif not writable:
-            subtitle = self.service.store.error or "Local profile data is read-only."
-        elif self._detection_platform_blocked:
-            subtitle = "Steam launch detection is unavailable inside Flatpak."
+        session = self._session_view()
+        self.launch_mode.set_sensitive(bool(
+            active and self.service.store.writable and controller is not None
+            and not self._detection_platform_blocked and not (session and session.auto_locked)
+        ))
+        legacy = mode == 1 and not self.service.store.detection(active).get("files")
+        self.include_files.set_visible(legacy and self.launch_mode.get_sensitive())
+        if self._detection_platform_blocked:
+            subtitle = "Game detection is unavailable inside Flatpak."
+        elif not active:
+            subtitle = "Save or confirm this mouse first."
         elif controller is None:
-            subtitle = "Steam launch detection is unavailable."
-        elif not enabled:
-            subtitle = "Off. Suggests a profile when a linked Steam game launches."
-        elif view is None:
-            subtitle = "Steam launch detection is unavailable."
+            subtitle = "Game detection is unavailable."
+        elif not mode:
+            subtitle = "Start sessions yourself."
+        elif view is None or view.state == TITLE_OFF:
+            subtitle = "Link a Steam game or choose a game file."
+        elif view.state != TITLE_WATCHING:
+            subtitle = view.reason or "Checking for linked games…"
+        elif view.reason:
+            subtitle = view.reason
+        elif legacy:
+            subtitle = "Steam only"
+        elif mode == 2:
+            subtitle = "Restore the previous profile on exit. Some games only support suggestions."
         else:
-            state = view.state
-            source = _detection_source_label(view.source)
-            if state == TITLE_WATCHING:
-                subtitle = f"Watching {source}. Suggestions only."
-            elif state == TITLE_CONNECTING:
-                subtitle = view.reason or "Waiting for Steam's launch activity."
-            elif state == TITLE_UNAVAILABLE:
-                subtitle = view.reason or "Steam launch detection is unavailable."
-            elif state == TITLE_UNKNOWN:
-                subtitle = view.reason or "Steam launch detection was interrupted."
-            elif state == TITLE_DISCONNECTED:
-                subtitle = "Connect the saved mouse to resume detection."
-            elif state == TITLE_OFF:
-                subtitle = "Link a Steam game to start detection."
-            else:
-                subtitle = "Steam launch detection is unavailable."
+            subtitle = "Show a suggestion for linked games."
         self.detection_subtitle.set_text(subtitle)
-        self.detection_switch.set_tooltip_text(subtitle)
-        self._refresh_detection_card(view, enabled)
+        self._refresh_detection_card(view, bool(mode))
 
     def _refresh_detection_card(self, view, enabled: bool) -> None:
         if not enabled or view is None or view.state != TITLE_WATCHING:
@@ -1052,14 +1070,19 @@ class GameProfilesPage:
             source = _detection_source_label(getattr(view, "source", ""))
             self._detected_action_kind = "use"
             self._detected_target = slot
-            if current == slot:
+            session = self._session_view()
+            if (session and session.auto_start_scheduled
+                    and self.service and self.service.launch_mode() == 2):
+                self.detected_detail.set_text(f"Switching to {name}…")
+                self.detected_action.set_visible(False)
+                self._detected_action_kind = None
+            elif current == slot:
                 self.detected_detail.set_text(
                     f"Detected via {source}. {name} is already active."
                 )
                 self.detected_action.set_visible(False)
                 self._detected_action_kind = None
             else:
-                session = self._session_view()
                 can_start = bool(session is not None and session.can_start_manual)
                 self.detected_detail.set_text(
                     "Use End and restore when you finish playing."
@@ -1333,7 +1356,7 @@ class GameProfilesPage:
             )
         )
         self.details_button.set_sensitive(bool(active is not None and target is not None))
-        self.linked_button.set_sensitive(True)
+        self.linked_button.set_sensitive(not (view and view.source == "linked" and view.auto_locked))
 
     def _refresh_notice(self, active: str | None) -> None:
         assert self.service is not None
@@ -1772,13 +1795,13 @@ class GamesDialog(_SignalHost):
         title.set_tooltip_text(game.title)
         subtitle_text = game.source
         if (
-            detectable_title(game.provider, game.provider_id)
+            (detectable_title(game.provider, game.provider_id) or game_file(game.context_path))
             and self._scan_available
             and getattr(self.window, "game_detection", None) is not None
         ):
-            subtitle_text += " · launch detection"
+            subtitle_text += " · detection available"
         else:
-            subtitle_text += " · manual only"
+            subtitle_text += " · choose a game file" if self._scan_available else " · manual only"
         duplicates = self._duplicate_sources.get(game.id, ())
         if duplicates:
             subtitle_text += " · also in " + ", ".join(duplicates)
@@ -1967,6 +1990,8 @@ class GamesDialog(_SignalHost):
             self._set_status(self.store.error or "Could not save the linked games.")
             return
         self.close()
+        if selected:
+            self.page.offer_detection()
 
 
 class GameEditorDialog(_SignalHost):
@@ -2057,7 +2082,7 @@ class GameEditorDialog(_SignalHost):
         self._set_entry_a11y(self.name_entry, "Game name")
         content.append(self._field("Name", self.name_entry))
 
-        show_context = self.game is None or self.game.manual
+        show_context = self.game is None or self.game.provider != "steam"
         self._context_label: Gtk.Label | None = None
         if show_context:
             context_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -2069,8 +2094,12 @@ class GameEditorDialog(_SignalHost):
             self._connect(choose_context, "clicked", lambda *_: self._choose_context())
             context_box.append(self._context_label)
             context_box.append(choose_context)
+            clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic")
+            clear.set_tooltip_text("Clear game file")
+            self._connect(clear, "clicked", lambda *_: self._clear_file())
+            context_box.append(clear)
             content.append(self._field(
-                "Shortcut, executable or ROM (optional)", context_box
+                "Game executable or ROM (optional)", context_box
             ))
 
         icon_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -2114,6 +2143,11 @@ class GameEditorDialog(_SignalHost):
     @staticmethod
     def _set_entry_a11y(entry: Gtk.Entry, label: str) -> None:
         entry.update_property([Gtk.AccessibleProperty.LABEL], [label])
+
+    def _clear_file(self) -> None:
+        self._context_path = ""
+        if self._context_label is not None:
+            self._context_label.set_text(self._context_display())
 
     def _context_display(self) -> str:
         if not self._context_path:
@@ -2210,7 +2244,7 @@ class GameEditorDialog(_SignalHost):
             game = self.game
             title_changed = title != game.title
             context_changed = bool(
-                self.game.manual and self._context_path != game.context_path
+                self._context_path != game.context_path
             )
             icon_changed = self._icon_changed
             if not (title_changed or context_changed or icon_changed):

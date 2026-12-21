@@ -37,6 +37,8 @@ PHASE_REVIEW = "review"
 SOURCE_MANUAL = "manual"
 SOURCE_GAMEMODE = "gamemode"
 SOURCE_RECOVERY = "recovery"
+SOURCE_LINKED = "linked"
+AUTO_SOURCES = (SOURCE_GAMEMODE, SOURCE_LINKED)
 
 START_DEBOUNCE_SECONDS = 1.0
 END_DEBOUNCE_SECONDS = 5.0
@@ -181,6 +183,7 @@ class GameSessionManager:
                 pass
         if hasattr(worker, "on_manual_intent"):
             worker.on_manual_intent = self.manual_intent
+        self._linked_target: int | None = None
         self._link = False
         self._rule: AutoRule | None = None
         self._auto_enabled = False
@@ -403,7 +406,7 @@ class GameSessionManager:
                     # still cancels its write, but the record stays for review.
                     pending.abandoned_by_manual = True
                     self._message = "A manual change interrupted the previous-session check."
-                elif pending.source == SOURCE_GAMEMODE:
+                elif pending.source in AUTO_SOURCES:
                     pending.abandoned_by_manual = True
                     self._clear_session_and_record(
                         self._session if self._session is not None else None,
@@ -451,7 +454,7 @@ class GameSessionManager:
             return
         session = self._session
         if session is not None and self._phase == PHASE_ACTIVE:
-            if session.source == SOURCE_GAMEMODE or method == "profile":
+            if session.source in AUTO_SOURCES or method == "profile":
                 self._cancel_timer()
                 self._clear_session_and_record(session)
                 self._session = None
@@ -461,7 +464,7 @@ class GameSessionManager:
                 self._message = (
                     "A manual change ended the session; automatic restoration "
                     "was cancelled."
-                    if session.source == SOURCE_GAMEMODE
+                    if session.source in AUTO_SOURCES
                     else "A manual profile change ended the session."
                 )
                 self._settle_idle_phase()
@@ -480,7 +483,7 @@ class GameSessionManager:
         enabled = bool(
             rule is not None
             and rule.enabled
-            and rule.source == SOURCE_GAMEMODE
+            and rule.source in AUTO_SOURCES
             and rule.enrollment_id
             and 1 <= rule.target <= 4
         )
@@ -502,6 +505,10 @@ class GameSessionManager:
             self._refresh_recovery()
             self._message = "Mouse changed. Check your profile before continuing."
             self._auto_enabled = False
+        if previous and rule and previous.source != rule.source:
+            self._cancel_timer()
+            self._stop_observer()
+            self._auto_enabled = False
         was_enabled = self._auto_enabled
         self._rule = rule
         self._auto_enabled = enabled
@@ -513,13 +520,13 @@ class GameSessionManager:
             if (
                 self._pending is not None
                 and self._pending.kind == "start"
-                and self._pending.source == SOURCE_GAMEMODE
+                and self._pending.source in AUTO_SOURCES
             ):
                 self._pending.auto_disabled = False
             self._start_observer_if_allowed()
         else:
             self._stop_observer()
-            if was_enabled or (self._session is not None and self._session.source == SOURCE_GAMEMODE):
+            if was_enabled or (self._session is not None and self._session.source in AUTO_SOURCES):
                 self._handle_auto_disabled()
             self._cancel_timer("settle")
             self._cancel_timer("start")
@@ -531,12 +538,12 @@ class GameSessionManager:
         self._cancel_timer("settle")
         self._cancel_timer("start")
         pending = self._pending
-        if pending is not None and pending.kind == "start" and pending.source == SOURCE_GAMEMODE:
+        if pending is not None and pending.kind == "start" and pending.source in AUTO_SOURCES:
             pending.auto_disabled = True
             self._cancel_worker_request()
             self._message = "Automatic switching was turned off while a switch was pending."
             return
-        if self._session is not None and self._session.source == SOURCE_GAMEMODE and pending is None:
+        if self._session is not None and self._session.source in AUTO_SOURCES and pending is None:
             if self._phase == PHASE_ACTIVE:
                 self._message = "Automatic switching was turned off; returning to the starting profile."
                 self._begin_end("auto disabled")
@@ -546,6 +553,8 @@ class GameSessionManager:
             self._stop_observer()
             return
         try:
+            if self._rule and self._rule.source == SOURCE_LINKED:
+                return
             if not self._source_observer.running:
                 self._source_state = GAMEMODE_CONNECTING
                 self._observer_version = None
@@ -564,8 +573,46 @@ class GameSessionManager:
         except Exception:
             logger.exception("could not stop the GameMode observer")
         self._source_state = "off"
+        self._linked_target = None
         self._observer_version = None
         self._observer_reason = ""
+
+    def on_titles(self, view) -> None:
+        """Use the existing guarded session lifecycle for a single fresh target."""
+        if (self._closed or not self._auto_enabled or not self._link
+                or not self._rule or self._rule.source != SOURCE_LINKED):
+            return
+        if view.state != "watching" or not view.link:
+            self._linked_target = None
+            self._on_game_mode(GameModeObservation(GAMEMODE_UNKNOWN))
+            return
+        if not view.running:
+            self._linked_target = None
+            if self._source_state != GAMEMODE_INACTIVE:
+                self._on_game_mode(GameModeObservation(GAMEMODE_INACTIVE))
+            return
+        # Pre-existing titles, conflicting profiles and suggestion-only evidence
+        # must never cause a write. Wait until all games have exited to re-arm.
+        match = view.match
+        allowed = (len(match.slots) == 1 and view.running <= view.eligible
+                   and view.running == frozenset(game.provider_id for game in match.games))
+        target = next(iter(match.slots)) if allowed else None
+        if self._session is not None and self._session.source == SOURCE_LINKED:
+            if self._pending and self._pending.kind == "start" and target != self._session.target:
+                self._on_game_mode(GameModeObservation(GAMEMODE_UNKNOWN))
+                return
+            if self._source_state != GAMEMODE_ACTIVE:
+                self._on_game_mode(GameModeObservation(GAMEMODE_ACTIVE))
+            return
+        if self._source_state == GAMEMODE_ACTIVE and target == self._linked_target:
+            return
+        if target is None or self._source_state == GAMEMODE_ACTIVE:
+            self._cancel_timer("start")
+            self._handled_active = True
+            self._linked_target = None
+        else:
+            self._linked_target = target
+        self._on_game_mode(GameModeObservation(GAMEMODE_ACTIVE))
 
     def _on_game_mode(self, observation: GameModeObservation) -> None:
         if self._closed:
@@ -592,14 +639,14 @@ class GameSessionManager:
         pending = self._pending
         if (
             pending is not None
-            and pending.source == SOURCE_GAMEMODE
+            and pending.source in AUTO_SOURCES
             and pending.end_reason != "recovery"
         ):
             pending.source_lost = True
             self._cancel_worker_request()
         if (
             self._session is not None
-            and self._session.source == SOURCE_GAMEMODE
+            and self._session.source in AUTO_SOURCES
             and pending is None
         ):
             self._session = None
@@ -623,7 +670,7 @@ class GameSessionManager:
         pending = self._pending
         if (
             session is not None
-            and session.source == SOURCE_GAMEMODE
+            and session.source in AUTO_SOURCES
             and self._phase == PHASE_ACTIVE
             and pending is None
         ):
@@ -654,7 +701,7 @@ class GameSessionManager:
             return
         session = self._session
         pending = self._pending
-        if session is not None and session.source == SOURCE_GAMEMODE:
+        if session is not None and session.source in AUTO_SOURCES:
             if self._phase == PHASE_ENDING and pending is not None and pending.end_reason == "gamemode":
                 pending.reactivation_cancel = True
                 self._cancel_worker_request()
@@ -687,9 +734,9 @@ class GameSessionManager:
             return
         if self._settled or self._timer_kind == "settle":
             return
-        if self._session is not None and self._session.source == SOURCE_GAMEMODE:
+        if self._session is not None and self._session.source in AUTO_SOURCES:
             return
-        if self._pending is not None and self._pending.source == SOURCE_GAMEMODE:
+        if self._pending is not None and self._pending.source in AUTO_SOURCES:
             return
         self._schedule_timer("settle", SETTLE_SECONDS)
 
@@ -749,13 +796,17 @@ class GameSessionManager:
                 and self._recovery is None
                 and not self._recovery_unreadable
             ):
-                self._begin_start(SOURCE_GAMEMODE, automatic=True)
+                if self._rule and self._rule.source == SOURCE_LINKED:
+                    if self._linked_target is not None:
+                        self._begin_start(SOURCE_LINKED, automatic=True, target=self._linked_target)
+                else:
+                    self._begin_start(SOURCE_GAMEMODE, automatic=True)
             self._notify()
             return
         if kind == "end":
             if (
                 self._session is not None
-                and self._session.source == SOURCE_GAMEMODE
+                and self._session.source in AUTO_SOURCES
                 and self._phase == PHASE_ACTIVE
                 and self._pending is None
                 and self._source_state == GAMEMODE_INACTIVE
@@ -786,7 +837,7 @@ class GameSessionManager:
             self._handled_active = True
             self._notify()
             return False
-        if source == SOURCE_GAMEMODE and not (
+        if source in AUTO_SOURCES and not (
             self._auto_enabled
             and self._source_state == GAMEMODE_ACTIVE
             and self._settled
@@ -809,7 +860,7 @@ class GameSessionManager:
             target=chosen_target,
             expected_current=None,
             session=session,
-            from_auto=(source == SOURCE_GAMEMODE),
+            from_auto=(source in AUTO_SOURCES),
         )
         self._cancel_timer()
         self._session = session
@@ -828,7 +879,7 @@ class GameSessionManager:
             self._session = None
             self._settle_idle_phase()
             self._message = "Could not queue the guarded profile switch. No settings were changed."
-            if source == SOURCE_GAMEMODE:
+            if source in AUTO_SOURCES:
                 self._handled_active = True
         self._notify()
         return accepted
@@ -997,7 +1048,7 @@ class GameSessionManager:
             if pending.from_auto or self._source_state == GAMEMODE_ACTIVE:
                 self._handled_active = True
             self._refresh_recovery()
-            if pending.auto_disabled and session.source == SOURCE_GAMEMODE:
+            if pending.auto_disabled and session.source in AUTO_SOURCES:
                 self._message = "Automatic switching was turned off; returning to the starting profile."
                 self._begin_end("auto disabled")
             else:
@@ -1005,7 +1056,7 @@ class GameSessionManager:
                     f"Switched to {self._profile(session.target)} for the gaming session. "
                     f"The starting profile is {self._profile(session.baseline)}."
                 )
-                if session.source == SOURCE_GAMEMODE and self._source_state == GAMEMODE_INACTIVE:
+                if session.source in AUTO_SOURCES and self._source_state == GAMEMODE_INACTIVE:
                     self._schedule_auto_end()
                 if self._on_notice is not None:
                     self._notice(
@@ -1262,7 +1313,7 @@ class GameSessionManager:
         rule = self._rule
         auto_target = rule.target if rule is not None else None
         auto_locked = bool(
-            (session is not None and session.source == SOURCE_GAMEMODE)
+            (session is not None and session.source in AUTO_SOURCES)
             or (pending is not None and pending.from_auto)
         )
         return SessionView(
@@ -1275,7 +1326,8 @@ class GameSessionManager:
             observer_state=self._source_state,
             observer_version=self._observer_version,
             observer_reason=self._observer_reason,
-            message=self._message,
+            message=(self._message.replace("GameMode", "Game detection")
+                     if rule and rule.source == SOURCE_LINKED else self._message),
             recovery=record,
             recovery_unreadable=self._recovery_unreadable,
             pending=pending.kind if pending is not None else None,

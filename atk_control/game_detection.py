@@ -44,6 +44,7 @@ class TitleObservation:
     state: str
     running: frozenset[str] = field(default_factory=frozenset)
     reason: str = ""
+    eligible: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,9 @@ def is_steam_app_id(value: object) -> bool:
 
 
 def detectable_title(provider: object, provider_id: object) -> bool:
-    """Whether this local game record can be looked up by the Steam source."""
+    if provider == "file" and isinstance(provider_id, str) and provider_id.startswith("file:/"):
+        from .game_files import game_file
+        return game_file(provider_id[5:])
     return provider == STEAM_PROVIDER and is_steam_app_id(provider_id)
 
 
@@ -103,14 +106,14 @@ def match_title_links(
     running: Iterable[str],
     links: Sequence[TitleLink],
 ) -> TitleMatch:
-    """Match active Steam AppIDs to the current enrollment's linked games."""
+    """Match active game identifiers to the current enrollment's linked games."""
     active = set(running)
     games = tuple(
         sorted(
             (
                 link
                 for link in links
-                if link.provider == STEAM_PROVIDER and link.provider_id in active
+                if detectable_title(link.provider, link.provider_id) and link.provider_id in active
             ),
             key=lambda link: (link.title.casefold(), link.provider_id, link.slot),
         )
@@ -578,6 +581,7 @@ class TitleDetectionRule:
     enabled: bool = False
     links: tuple[TitleLink, ...] = ()
     enrollment_id: str | None = None
+    automatic: bool = False
 
 
 @dataclass(frozen=True)
@@ -592,6 +596,7 @@ class TitleDetectionView:
     running: frozenset[str]
     match: TitleMatch
     link: bool
+    eligible: frozenset[str] = frozenset()
 
 
 TITLE_OFF = "off"
@@ -599,7 +604,7 @@ TITLE_DISCONNECTED = "disconnected"
 
 
 class TitleDetectionController:
-    """Own the opt-in observer and match it against linked Steam games.
+    """Own the opt-in observer and match it against linked games.
 
     The controller only observes.  A suggestion is an explicit user action in
     the session manager; this class never calls the worker, a launcher or a
@@ -638,6 +643,7 @@ class TitleDetectionController:
         self._baseline_pending = True
         self._baseline_running: frozenset[str] = frozenset()
         self._closed = False
+        self._eligible: frozenset[str] = frozenset()
         self._last: TitleDetectionView | None = None
 
     @property
@@ -651,6 +657,7 @@ class TitleDetectionController:
             running=self._running,
             match=self._match,
             link=self._link,
+            eligible=self._eligible,
         )
 
     def close(self) -> None:
@@ -685,6 +692,7 @@ class TitleDetectionController:
             rule.enabled != self._rule.enabled
             or rule.enrollment_id != self._rule.enrollment_id
             or rule.links != self._rule.links
+            or rule.automatic != self._rule.automatic
         )
         self._rule = rule
         if changed:
@@ -694,7 +702,11 @@ class TitleDetectionController:
             )
             # Re-read the source for a changed link set or enrollment.  A
             # running title is not guessed from a previous enrollment.
+            if self._observer is not None and rule.automatic:
+                self._state = TITLE_CONNECTING
+                self._notify()
             self._stop_observer()
+            self._last = None
         self._refresh_observer()
         if self._state == TITLE_WATCHING:
             fresh = self._running - self._baseline_running
@@ -717,7 +729,7 @@ class TitleDetectionController:
             self._stop_observer()
             if self._rule.enabled and self._rule.enrollment_id and not self._link:
                 self._state = TITLE_DISCONNECTED
-                self._reason = "Connect the saved mouse to observe Steam launches."
+                self._reason = "Connect the saved mouse to detect games."
             else:
                 self._state = TITLE_OFF
                 self._reason = ""
@@ -775,6 +787,7 @@ class TitleDetectionController:
         observer = self._observer
         self._observer = None
         self._observer_token = None
+        self._eligible = frozenset()
         if observer is not None:
             try:
                 observer.stop()
@@ -809,6 +822,7 @@ class TitleDetectionController:
             self._ever_watched = True
             self._state = TITLE_WATCHING
             self._running = observation.running & self._wanted
+            self._eligible = observation.eligible & self._running
             if self._baseline_pending:
                 # Titles already active when a source attaches are not a new
                 # launch.  Let one fresh transition establish the baseline.

@@ -807,6 +807,27 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(reloaded.set_detection_enabled(True))
         self.assertTrue(reloaded.detection_enabled())
 
+    def test_old_steam_consent_never_grants_file_or_switch_permission(self):
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        game = service.add_manual_game("Test", context_path="/game")
+        self.assertTrue(service.set_game_links(3, [game]))
+        self.assertTrue(service.set_detection_enabled(True, consent=True))
+        self.assertEqual(service.launch_mode(), 1)
+        self.assertEqual(service.detection_links()[0][0], "manual")
+        self.assertFalse(service.set_launch_mode(2))
+        self.assertTrue(service.set_launch_mode(1, consent=True))
+        self.assertEqual(service.detection_links()[0][:2], ("file", "file:/game"))
+        self.assertFalse(service.set_launch_mode(2))
+        self.assertTrue(service.set_launch_mode(2, consent=True))
+        self.assertFalse(service.set_automation_enabled(True))
+        reloaded = GameProfileService(GameProfileStore.load(self.path))
+        reloaded.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertEqual(reloaded.launch_mode(), 2)
+        self.assertTrue(reloaded.set_launch_mode(0))
+        self.assertFalse(reloaded.detection_enabled())
+        self.assertTrue(reloaded.store.detection(reloaded.active_id)["asked"])
+
     def test_detection_links_include_the_linked_title_and_target(self) -> None:
         service = self.service()
         service.observe(state_for(), info_for("USB-1"), generation=1)

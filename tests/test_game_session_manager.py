@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from atk_control import session_recovery
+from atk_control.game_detection import TitleLink, match_title_links
 from atk_control.game_mode import (
     GAMEMODE_ACTIVE,
     GAMEMODE_INACTIVE,
@@ -228,6 +229,82 @@ class GameSessionManagerTests(unittest.TestCase):
     def finish_auto_start(self) -> None:
         self.worker.complete("applied")
         self.assertEqual(self.manager.view.phase, "active")
+
+    def titles(self, *ids, eligible=True, state="watching"):
+        links = (TitleLink("steam", "73", "Steam", 3), TitleLink("file", "file:/a", "Local", 4))
+        self.manager.on_titles(SimpleNamespace(
+            link=True, running=frozenset(ids), match=match_title_links(ids, links),
+            eligible=frozenset(ids) if eligible else frozenset(), state=state,
+        ))
+
+    def arm_titles(self):
+        self.rule = AutoRule("e1", True, 2, source="linked")
+        self.manager.refresh_rule()
+        self.assertFalse(self.observer.running)
+        self.titles()
+        self.scheduler.advance(SETTLE_SECONDS)
+
+    def test_linked_switch_uses_game_target_and_restores_after_last_exit(self):
+        self.arm_titles()
+        self.titles("73")
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.assertEqual(self.worker.requests[0].target, 3)
+        self.finish_auto_start()
+        self.assertEqual(self.manager.view.source, "linked")
+        self.titles("73", "file:/a")
+        self.titles("file:/a")
+        self.scheduler.advance(10)
+        self.assertFalse(self.worker.requests)
+        self.titles()
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.worker.complete()
+        self.assertEqual(self.worker.profile, 1)
+
+    def test_linked_conflict_weak_signal_and_early_exit_never_start(self):
+        self.arm_titles()
+        self.titles("73")
+        self.titles("73", "file:/a")
+        self.titles("file:/a")
+        self.scheduler.advance(10)
+        self.titles()
+        self.titles("73", eligible=False)
+        self.scheduler.advance(10)
+        self.titles()
+        self.titles("73")
+        self.titles()
+        self.scheduler.advance(10)
+        self.assertFalse(self.worker.requests)
+
+    def test_conflict_cancels_queued_linked_request(self):
+        self.arm_titles()
+        self.titles("73")
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.assertEqual(len(self.worker.requests), 1)
+        self.titles("73", "file:/a")
+        self.assertTrue(self.worker.cancelled)
+        self.worker.complete("cancelled")
+        self.scheduler.advance(10)
+        self.assertFalse(self.worker.requests)
+        self.assertEqual(self.worker.profile, 1)
+
+    def test_title_loss_is_not_an_exit(self):
+        self.arm_titles()
+        self.titles("file:/a")
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.finish_auto_start()
+        self.titles(state="unknown")
+        self.titles()
+        self.scheduler.advance(10)
+        self.assertFalse(self.worker.requests)
+        self.assertEqual(self.worker.profile, 4)
+        self.assertIsNotNone(self.manager.view.recovery)
+
+    def test_suggestions_cannot_trigger_gamemode(self):
+        self.enable_auto()
+        self.arm_auto()
+        self.titles("73")
+        self.scheduler.advance(10)
+        self.assertFalse(self.worker.requests)
 
     def test_range_probe_preserves_automatic_return(self):
         self.start_auto()

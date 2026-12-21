@@ -395,8 +395,8 @@ def check_game_profiles(application: Adw.Application) -> None:
     try:
         page = window.game_profiles_page
         if flatpak:
-            assert not page.detection_switch.get_active()
-            assert not page.detection_switch.get_sensitive()
+            assert not page.launch_mode.get_selected()
+            assert not page.launch_mode.get_sensitive()
             assert "unavailable inside Flatpak" in page.detection_subtitle.get_text()
             assert not page.detection_card.get_visible()
         else:
@@ -406,16 +406,16 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
         assert "Amber Summit" in page.linked_subtitle.get_text()
-        assert page.session_pill.get_text() == "OFF"
+        assert page.session_pill.get_text() == ("OFF" if flatpak else "IDLE")
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
         assert page.start_button.get_visible()
         assert page.start_button.get_sensitive()
         assert not page.end_button.get_visible()
         if not flatpak:
-            assert page.detection_switch.get_active()
-            assert page.detection_switch.get_sensitive()
-            assert "Watching Steam's activity log" in page.detection_subtitle.get_text()
+            assert page.launch_mode.get_selected()
+            assert page.launch_mode.get_sensitive()
+            assert "Steam only" in page.detection_subtitle.get_text()
             assert page.detection_card.get_visible()
             assert page.detected_title.get_text() == "Counter-Strike 2 is running"
             assert page.detected_action.get_label() == "Use Adventure"
@@ -435,10 +435,12 @@ def check_game_profiles(application: Adw.Application) -> None:
 
             old = OldConsent()
             page._detection_consent_dialog = old
-            with patch.object(service, "set_detection_enabled") as enable:
+            with patch.object(service, "set_launch_mode") as enable:
                 page._detection_consent_response(old, None, "previous-enrollment")
                 enable.assert_not_called()
 
+            assert page.include_files.get_visible()
+            assert not page.advanced.get_expanded()
             page._detected_action_clicked()
             assert manager.view.phase == "active"
             assert manager.view.target == 3
@@ -447,6 +449,13 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert manager.end_session()
             window.on_state(worker.state, set(), caps=worker.capabilities)
 
+        if not flatpak:
+            page.launch_mode.set_selected(0)
+            assert service.launch_mode() == 0
+            with patch.object(page, "_ask_detection_consent") as ask:
+                page.launch_mode.set_selected(1)
+                ask.assert_called_once_with(1)
+                assert service.launch_mode() == 0
         assert manager.manual_start()
         window.on_state(worker.state, set(), caps=worker.capabilities)
         assert manager.view.phase == "active"

@@ -80,14 +80,15 @@ approved manual session from section B, so treat that action as a write.
 - [ ] With detection off, confirm there is no Steam log monitor, no systemd
   subscription and no extra suggestion card. Close and reopen the app to verify
   the setting is still off.
-- [ ] Turn on **Detect running Steam games**. Confirm the local notice explains
-  that only AppID/process identifiers are read, no command lines or history
+- [ ] Choose **Suggest profile**. Confirm the local notice explains
+  that local Steam and game file activity may be read, no command lines or history
   are stored, and nothing switches automatically. Confirm the consent remains
   remembered for that saved mouse.
-- [ ] Open **Link games**. Steam rows say **launch detection** when the native
-  observer is present; manual, desktop-shortcut, RetroArch and other rows say
-  **manual only**. In Flatpak every row is manual-only and the switch explains
-  that host Steam observation is unavailable.
+- [ ] Link a game file, decline detection and reopen the library. Verify the
+  prompt stays dismissed. Existing Steam consent must leave files unmonitored.
+- [ ] Compare native executable, Wine and emulator paths. Verify another
+  game with the same basename in another directory produces no match.
+  In Flatpak confirm all entries remain manual and no host check starts.
 - [ ] Native diagnostic: run `atkctl detect-games` before and during a normal
   Steam launch. Confirm it opens no mouse, reports `started` and, after the
   game exits, `ended`, and never prints a launch command. Run
@@ -110,8 +111,18 @@ approved manual session from section B, so treat that action as a write.
 - [ ] Run a real-launch matrix (native Steam Linux, Proton, non-Steam shortcut,
   Flatpak Steam, and a host without systemd) and record starts, missed starts,
   lingering helpers, crashes and exit timing. Do not claim title compatibility
-  from simulated logs or scopes. Title automation remains disabled until this
-  matrix and the [monitor audit](audit/integration-0.11.md) have real evidence.
+  from simulated logs or scopes.
+
+### Linked game switching — only with explicit hardware approval
+
+- [ ] Select **Switch automatically**, verify that cancel preserves the old mode,
+  and confirm the prompt explicitly mentions mouse switching.
+- [ ] Test consented Steam and native launches with a profile different from the
+  selected manual target. Verify the linked slot, then the starting slot on exit.
+- [ ] Check simultaneous launches, conflicting targets, quick exits, source loss,
+  manual override and receiver sleep. Require review after lost evidence.
+- [ ] Confirm that scope, Wine and emulator matches only suggest, and that
+  GameMode switching cannot be enabled at the same time.
 
 ## D. Automatic GameMode — controlled writes, opt-in
 
@@ -199,10 +210,12 @@ The checked results are in
 - [ ] Idle with GameMode enabled and a valid portal: one observer, no periodic
   timers after the initial baseline, and no measured idle CPU regression
   within benchmark noise.
-- [ ] Idle with Steam observation enabled: one log monitor (or one systemd
+- [ ] Idle with only Steam games linked: one log monitor (or one systemd
   subscription), no periodic scan, no extra process scan, and no measured idle
   CPU regression within benchmark noise. Disable it and confirm the source
   stops.
+- [ ] With linked files, verify one four-second sampling timer, no overlapping
+  samples and no remaining callbacks after disabling detection.
 - [ ] After repeated start/end cycles, confirm at most one source observer and
   no accumulating session timers or objects. The 0.10.0 tray style-chooser
   retention defect should remain fixed: closed choosers must be released.

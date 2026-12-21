@@ -76,18 +76,19 @@ onboard profiles names on **Device**, add games manually or scan the local
 library on a native install, link them to a target profile and review each
 profile's last observed settings.
 
-<img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and an opt-in GameMode switch">
+<img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and a launch preference">
 
-Game Profiles can start a manual session and return to the starting profile
-with **End and restore**. Automatic switching is **off by default** and opt-in
-per enrolled mouse. It uses the shared GameMode signal; it cannot identify the
-running game, and any GameMode-enabled app can set that signal. ATK Control
-ignores a GameMode signal that is already active at startup, waits for a
-stable inactive baseline, and moves interrupted sessions to review instead of
-guessing. On native installs, an optional **Detect running Steam games**
-observer can recognize a linked Steam launch and offer a one-click **Use
-<profile>** suggestion. That observation never switches the mouse by itself,
-and title-specific automatic switching remains disabled.
+Choose **When a game starts** on a native install.
+
+- **Manual** keeps you in control with **Start gaming session** and **End and restore**.
+- **Suggest profile** offers a button when a linked game starts.
+- **Switch automatically** uses the linked profile for supported Steam launches
+  and exact native executable matches. It returns to your previous profile
+  after the last linked game closes. Wine, ROM and Steam scope matches only
+  show suggestions.
+
+Detection and automatic switching are opt-in. Flatpak supports manual sessions
+and the optional shared GameMode signal under **GameMode settings**.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in
@@ -109,7 +110,7 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 | **Game Profiles · Link local games** | **Preview last observed settings** |
 | <img src="docs/screenshots/game-library.png" width="430" alt="Game library for a profile with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with the scope-unverified notice and last-seen settings"> |
 | **Manual gaming session** | **Previous session recovery** |
-| <img src="docs/screenshots/game-active.png" width="430" alt="Manual GameMode session active with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
+| <img src="docs/screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
 
 **Ultra Long Range Mode** is available in **Performance** on eligible Compx V1
 mice. See the [wireless range screenshot](docs/screenshots/ultra-long-range.png)
@@ -121,12 +122,9 @@ and [scope and access rules](docs/CAPABILITIES.md#ultra-long-range-mode-fardista
 
 **Where did the window go?** Closing it may leave the app in the tray. Reopen it there or choose **Quit** before using the [command line](docs/CLI.md).
 
-**Does ATK Control know which game is running?** On native installs it can
-observe linked Steam launches and show a profile suggestion; it does not switch
-automatically from a game title. Automatic switching uses the shared GameMode
-signal, which has no game title. It is opt-in, uses one selected profile, and
-never claims title-specific automation. See
-[Game Profiles](docs/GAME_PROFILES.md#automatic-gamemode-switching-opt-in-default-off).
+**What if my launcher isn’t listed?** On a native install, edit the game
+and select its executable or ROM. Detection depends on the file the game
+actually runs. [Check detection support](docs/GAME_PROFILES.md#game-detection).
 
 **Are profile names saved on the mouse?** No. Names, game links and previews
 stay in the local config. The mouse keeps its own profile settings. The four

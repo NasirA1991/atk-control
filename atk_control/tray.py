@@ -683,7 +683,7 @@ class Tray(dbus.service.Object):
         if (
             session is not None
             and getattr(session, "phase", None) in ("starting", "active", "ending")
-            and getattr(session, "source", None) in ("manual", "gamemode")
+            and getattr(session, "source", None) in ("manual", "gamemode", "linked")
         ):
             if getattr(session, "can_end", False) and getattr(session, "baseline", None):
                 label = (
