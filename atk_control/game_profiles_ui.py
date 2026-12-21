@@ -20,7 +20,7 @@ from .game_detection import (  # noqa: E402
     TitleDetectionController,
     detectable_title,
 )
-from .game_files import game_file, suggestion_only  # noqa: E402
+from .game_files import game_file, suggestion_only, unsupported_launch_form  # noqa: E402
 from .game_hints import GameHints  # noqa: E402
 from .game_icon_ui import GameAvatar, GameIconLoader  # noqa: E402
 from .game_preview import (  # noqa: E402
@@ -915,7 +915,7 @@ class GameProfilesPage:
             return
         for key in service.links():
             game = service.game(key)
-            if game and (game_file(game.context_path) or (
+            if game and (detectable_title("file", "file:" + game.context_path) or (
                 not settings.get("consent") and detectable_title(game.provider, game.provider_id)
             )):
                 self._ask_detection_consent(1)
@@ -1536,7 +1536,7 @@ class GameList(_SignalHost):
         content.append(self.empty_label)
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.listbox.add_css_class("boxed-list")
-        self.window._set_a11y_label(self.listbox, "Game profiles")
+        self.window._set_a11y_label(self.listbox, "Game library")
         content.append(self.listbox)
         self.pager = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.pager.set_halign(Gtk.Align.CENTER)
@@ -1625,12 +1625,18 @@ class GameList(_SignalHost):
         source = game.source
         if not self._scan_available:
             source += " · Manual"
+        elif (game.provider != "steam" and game.context_path
+              and unsupported_launch_form(game.context_path)):
+            source += " · Manual switching only"
         elif not (detectable_title(game.provider, game.provider_id) or game_file(game.context_path)):
             source += " · Choose a file to detect"
         elif game.provider != "steam" and suggestion_only(game.context_path):
             source += " · Suggestions only"
+        if game.missing:
+            source += " · Not found in last scan"
         subtitle = self.window._label(source, "row-sub")
         subtitle.set_ellipsize(Pango.EllipsizeMode.END)
+        subtitle.set_tooltip_text(source)
         text.append(subtitle)
         line.append(text)
         dropdown = Gtk.DropDown.new_from_strings(["Unassigned", *names])
@@ -1720,7 +1726,10 @@ class GameList(_SignalHost):
             self._set_status("Could not scan games. You can still add a game manually.")
         elif self._locked():
             self._set_status("Scan again after the gaming session.")
-        elif not self.service.merge_scan(result.games, scanned_at=result.scanned_at):
+        elif not self.service.merge_scan(
+            result.games, scanned_at=result.scanned_at,
+            complete=not result.warnings,
+        ):
             self._set_status(self.store.error or "Could not save the game library.")
         else:
             self._icon_loader.invalidate()

@@ -507,6 +507,52 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(manual.title, "Manual Game")
         self.assertEqual(manual.context_path, "/tmp/game")
 
+    def test_complete_rescan_marks_absent_auto_entries_without_dropping_links(self) -> None:
+        store = GameProfileStore.load(self.path)
+        one = GameCandidate("steam:ctx:100", "One", "Steam", "steam", "100", "ctx")
+        two = GameCandidate("steam:ctx:200", "Two", "Steam", "steam", "200", "ctx")
+        manual = store.add_manual_game("Manual")
+        assert manual is not None
+        identity = state_identity()
+        enrollment = store.create_enrollment(identity)
+        assert enrollment is not None
+        self.assertTrue(store.merge_scan([one, two]))
+        self.assertTrue(store.set_game_links(enrollment, 2, [two.id]))
+
+        self.assertTrue(store.merge_scan([one], complete=False))
+        self.assertFalse(store.game(two.id).missing)
+        self.assertTrue(store.merge_scan([one]))
+        self.assertFalse(store.game(one.id).missing)
+        self.assertTrue(store.game(two.id).missing)
+        self.assertEqual(store.links(enrollment), {two.id: 2})
+        self.assertFalse(store.game(manual).missing)
+
+        # A partial scan leaves an existing marker alone.
+        self.assertTrue(store.merge_scan([one], complete=False))
+        self.assertTrue(store.game(two.id).missing)
+        self.assertTrue(store.merge_scan([one, two]))
+        self.assertFalse(store.game(two.id).missing)
+
+    def test_scanned_context_paths_refresh_until_the_user_sets_one(self) -> None:
+        store = GameProfileStore.load(self.path)
+        old = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item",
+                            context_path="/games/old")
+        new = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item",
+                            context_path="/games/new")
+        self.assertTrue(store.merge_scan([old]))
+        self.assertTrue(store.merge_scan([new]))
+        game = store.game(old.id)
+        assert game is not None
+        self.assertEqual(game.context_path, "/games/new")
+        self.assertFalse(game.context_custom)
+
+        self.assertTrue(store.edit_game(old.id, context_path=""))
+        self.assertTrue(store.merge_scan([new]))
+        game = store.game(old.id)
+        assert game is not None
+        self.assertEqual(game.context_path, "")
+        self.assertTrue(game.context_custom)
+
     def test_game_links_move_remove_and_validate(self) -> None:
         store = GameProfileStore.load(self.path)
         identity = state_identity()

@@ -346,6 +346,8 @@ class GameRecord:
     manual: bool
     context_path: str
     added: float
+    missing: bool = False
+    context_custom: bool = False
 
 
 def enrollment_label(summary: EnrollmentSummary) -> str:
@@ -451,7 +453,11 @@ def _validate_game_record(game_id: str, raw: object) -> dict[str, Any]:
     title_custom = raw.get("title_custom", False)
     icon_custom = raw.get("icon_custom", False)
     manual = raw.get("manual", False)
-    if not all(isinstance(flag, bool) for flag in (title_custom, icon_custom, manual)):
+    missing = raw.get("missing", False)
+    context_custom = raw.get("context_custom", False)
+    if not all(isinstance(flag, bool) for flag in (
+        title_custom, icon_custom, manual, missing, context_custom
+    )):
         raise ValueError("Game library flags are invalid.")
     context_path = _game_text(raw.get("context_path", ""), 4096, required=False)
     added = raw.get("added")
@@ -469,6 +475,8 @@ def _validate_game_record(game_id: str, raw: object) -> dict[str, Any]:
         "manual": manual,
         "context_path": context_path,
         "added": float(cast(float, added)),
+        "missing": missing,
+        "context_custom": context_custom,
     }
 
 
@@ -915,6 +923,8 @@ class GameProfileStore:
             manual=bool(record["manual"]),
             context_path=record["context_path"],
             added=float(record["added"]),
+            missing=bool(record.get("missing", False)),
+            context_custom=bool(record.get("context_custom", False)),
         )
 
     def game_records(self) -> tuple[GameRecord, ...]:
@@ -937,12 +947,14 @@ class GameProfileStore:
         candidates: Sequence[GameCandidate],
         *,
         scanned_at: float | None = None,
+        complete: bool = True,
     ) -> bool:
         """Merge an on-demand scan without touching manual entries or overrides."""
         if not self.writable:
             return False
         now = float(time.time() if scanned_at is None else scanned_at)
         candidate = copy.deepcopy(self._data)
+        seen: set[str] = set()
         for item in candidates:
             try:
                 game_id = _game_text(item.id, 200, required=True)
@@ -966,6 +978,7 @@ class GameProfileStore:
                 self.error = "The scanned game library contains invalid data."
                 return False
             existing = candidate["games"].get(game_id)
+            seen.add(game_id)
             if existing is None:
                 candidate["games"][game_id] = normalized
                 continue
@@ -975,14 +988,19 @@ class GameProfileStore:
                 existing["title"] = normalized["title"]
             if not existing["icon_custom"]:
                 existing["icon"] = normalized["icon"]
-            if not existing["context_path"] and not any(
+            if not existing.get("context_custom", False) and not any(
                 game_id in entry["links"] for entry in candidate["enrollments"].values()
             ):
                 existing["context_path"] = normalized["context_path"]
+            existing["missing"] = False
             existing["source"] = normalized["source"]
             existing["provider"] = normalized["provider"]
             existing["provider_id"] = normalized["provider_id"]
             existing["context"] = normalized["context"]
+        if complete:
+            for game_id, record in candidate["games"].items():
+                if game_id not in seen and not record.get("manual"):
+                    record["missing"] = True
         candidate["library_scanned"] = now
         if len(candidate["games"]) > MAX_GAMES:
             self.error = "Too many games for the local profile file."
@@ -1023,6 +1041,8 @@ class GameProfileStore:
             "icon_custom": icon_value is not None,
             "manual": True,
             "context_path": context_text,
+            "context_custom": bool(context_text),
+            "missing": False,
             "added": float(time.time() if now is None else now),
         }
         candidate = copy.deepcopy(self._data)
@@ -1057,6 +1077,7 @@ class GameProfileStore:
                 record["context_path"] = _game_text(
                     context_path, 4096, required=False
                 )
+                record["context_custom"] = True
         except ValueError as exc:
             self.error = str(exc)
             return False
@@ -1548,8 +1569,11 @@ class GameProfileService:
         candidates: Sequence[GameCandidate],
         *,
         scanned_at: float | None = None,
+        complete: bool = True,
     ) -> bool:
-        saved = self.store.merge_scan(candidates, scanned_at=scanned_at)
+        saved = self.store.merge_scan(
+            candidates, scanned_at=scanned_at, complete=complete
+        )
         self._publish(notify=True)
         return saved
 
