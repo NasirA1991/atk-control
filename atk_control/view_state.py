@@ -8,6 +8,17 @@ from __future__ import annotations
 
 from .state import MouseState
 
+FORCE_STATE_REFRESH = "__force_state_refresh__"
+
+
+def state_needs_redraw(
+    signature: tuple,
+    previous: tuple | None,
+    changed: set[str],
+) -> bool:
+    """Return whether the rendered state must replace the current widgets."""
+    return signature != previous or FORCE_STATE_REFRESH in changed
+
 
 def state_signature(state: MouseState) -> tuple:
     """Fields whose values are actually rendered by the window.
@@ -23,7 +34,8 @@ def state_signature(state: MouseState) -> tuple:
         state.fast_trigger, tuple(state.feature_access.items()),
         tuple(state.feature_reasons.items()),
         state.wheel_guard_ms, state.dpi_toggle_enabled, state.dongle_firmware,
-        state.model_name, state.brand, state.sensor, state.firmware,
+        state.model_name, state.usb_name, state.via_receiver,
+        state.identity_issue, state.brand, state.sensor, state.firmware,
         state.usb_bcd, state.cid, state.mid, state.receiver_name,
         state.receiver_pid, state.dpi, state.dpi_y, tuple(state.stages),
         tuple(state.stage_colors), state.active_stage, state.stage_count,
@@ -33,7 +45,10 @@ def state_signature(state: MouseState) -> tuple:
         state.performance_mode, state.sensor_mode,
         state.ultra_long_range,
         state.led_mode, state.led_brightness, state.led_speed, state.profile,
-        tuple((button.name, button.action, button.action_id) for button in state.buttons),
+        tuple(
+            (button.name, button.action, button.action_id, button.readable)
+            for button in state.buttons
+        ),
         state.supports_angle, state.supports_performance_mode,
         state.supports_sensor_max, state.supports_button_remap,
         state.supports_lighting,

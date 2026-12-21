@@ -229,6 +229,7 @@ class GameSessionManager:
 
     def refresh_rule(self) -> None:
         self._load_rule()
+        self._reconcile_worker_generation()
         self._notify()
 
     def refresh_recovery(self) -> None:
@@ -252,6 +253,7 @@ class GameSessionManager:
             self._cancel_timer()
             self._stop_observer()
             self._settled = False
+            owned_session = self._session is not None and self._pending is None
             if self._pending is not None:
                 self._pending.link_lost = True
             self._cancel_worker_request()
@@ -260,7 +262,14 @@ class GameSessionManager:
                 self._phase = PHASE_REVIEW if (
                     self._recovery is not None or self._recovery_unreadable
                 ) else PHASE_IDLE
-            self._message = "The mouse disconnected. Automatic switching is paused."
+            if self._phase == PHASE_REVIEW:
+                self._message = (
+                    "The mouse disconnected. The previous session is waiting for review."
+                )
+                if owned_session:
+                    self._notify_notice(self._message)
+            else:
+                self._message = "The mouse disconnected. Automatic switching is paused."
         self._notify()
 
     def on_state(self, state) -> None:
@@ -533,6 +542,36 @@ class GameSessionManager:
             self._settled = False
         self._settle_idle_phase()
 
+    def _reconcile_worker_generation(self) -> None:
+        """Never keep owning a session from a replaced worker generation."""
+        session = self._session
+        if session is None or session.generation is None:
+            return
+        generation = getattr(self.worker, "generation", None)
+        if generation is None or generation == session.generation:
+            return
+        self._cancel_timer()
+        if self._pending is not None:
+            # The pending request can no longer be trusted. Its outcome will
+            # park the record for review instead of becoming an active session.
+            self._pending.link_lost = True
+            self._cancel_worker_request()
+            self._message = (
+                "The mouse connection changed while switching; checking the result."
+            )
+            return
+        self._session = None
+        self._refresh_recovery()
+        self._settle_idle_phase()
+        if self._recovery is not None or self._recovery_unreadable:
+            self._message = (
+                "The mouse connection changed. Automatic switching is paused "
+                "until you review the previous session."
+            )
+            self._notify_notice(self._message)
+        else:
+            self._message = "The mouse connection changed; the gaming session ended."
+
     def _handle_auto_disabled(self) -> None:
         self._stop_observer()
         self._cancel_timer("settle")
@@ -637,6 +676,7 @@ class GameSessionManager:
         self._settled = False
         self._handled_active = True
         pending = self._pending
+        had_owned_session = False
         if (
             pending is not None
             and pending.source in AUTO_SOURCES
@@ -649,6 +689,7 @@ class GameSessionManager:
             and self._session.source in AUTO_SOURCES
             and pending is None
         ):
+            had_owned_session = True
             self._session = None
             self._settle_idle_phase()
         if observation.state == GAMEMODE_UNKNOWN:
@@ -660,6 +701,8 @@ class GameSessionManager:
             )
         else:
             self._message = "GameMode is reconnecting; automatic switching is paused."
+        if had_owned_session and self._phase == PHASE_REVIEW:
+            self._notify_notice(self._message)
 
     def _handle_source_inactive(self, previous: str) -> None:
         if self._timer_kind == "start":
@@ -1108,6 +1151,17 @@ class GameSessionManager:
             self._maybe_schedule_settle()
             self._notify()
             return
+        loss_interrupted = pending.link_lost or (
+            pending.source in AUTO_SOURCES and pending.source_lost
+        )
+        if loss_interrupted and status not in (
+            "applied", "already_restored", "manual_override",
+        ):
+            self._restore_interrupted(
+                "The mouse or shared activity was lost while restoring. "
+                "The previous session record remains for review."
+            )
+            return
         if pending.manual_session_only:
             if status == "cancelled":
                 self._session = session
@@ -1169,11 +1223,25 @@ class GameSessionManager:
             return
         if status == "cancelled":
             if pending.reactivation_cancel and session is not None:
-                self._session = session
-                self._phase = PHASE_ACTIVE
-                session.phase = PHASE_ACTIVE
-                self._message = "GameMode started again; the session is continuing."
-                self._notify()
+                if self._link and self._source_state in (
+                    GAMEMODE_ACTIVE, GAMEMODE_INACTIVE,
+                ):
+                    self._session = session
+                    self._phase = PHASE_ACTIVE
+                    session.phase = PHASE_ACTIVE
+                    if self._source_state == GAMEMODE_INACTIVE:
+                        self._schedule_auto_end()
+                        self._message = (
+                            "GameMode ended again; the starting profile will be restored."
+                        )
+                    else:
+                        self._message = "GameMode started again; the session is continuing."
+                    self._notify()
+                    return
+                self._restore_interrupted(
+                    "The shared activity changed while restoring. "
+                    "The previous session record remains for review."
+                )
                 return
             if self._recovery is not None or self._recovery_unreadable:
                 self._session = None
@@ -1201,6 +1269,20 @@ class GameSessionManager:
         )
         self._notify()
         self._notify_notice(self._message)
+
+    def _restore_interrupted(self, message: str) -> None:
+        """Stop owning a restore after device/source loss and keep its record."""
+        self._session = None
+        self._refresh_recovery()
+        if self._recovery is not None or self._recovery_unreadable:
+            self._phase = PHASE_REVIEW
+            self._message = message
+            self._notify()
+            self._notify_notice(message)
+            return
+        self._settle_idle_phase()
+        self._message = "The restore was interrupted; the session ended."
+        self._notify()
 
     # -- recovery and phase helpers ----------------------------------------
     def _refresh_recovery(self) -> None:

@@ -6,7 +6,7 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 try:
     from atk_control.app import AtkApplication, main
@@ -202,6 +202,18 @@ class TrayLifecycleTests(unittest.TestCase):
             app._apply_state(MouseState(model_name="MAD R+", battery=10), set())
             app.send_notification.assert_not_called()
 
+    def test_session_profile_drift_runs_before_generation_reconciliation(self) -> None:
+        app = self._notification_app()
+        worker = _ProfileWorker()
+        app.worker = worker
+        app.game_session = Mock()
+        with patch("atk_control.app.config.load", return_value={}):
+            app._apply_state(worker.state, set(), generation=1)
+        self.assertEqual(
+            [item[0] for item in app.game_session.method_calls],
+            ["on_state", "refresh_rule"],
+        )
+
     def test_preferences_cache_reloads_after_config_changes(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             os.environ, {"XDG_CONFIG_HOME": folder}
@@ -245,7 +257,7 @@ class TrayLifecycleTests(unittest.TestCase):
             "stage_dpi_active", 1600, 1600, key="tray-dpi"
         )
 
-    def test_stale_state_and_link_callbacks_are_ignored(self) -> None:
+    def test_stale_state_is_ignored_but_link_callbacks_are_not_dropped(self) -> None:
         app = self._notification_app()
         app.worker.generation = 2
         stale_state = MouseState(model_name="Stale", battery=80)
@@ -255,9 +267,17 @@ class TrayLifecycleTests(unittest.TestCase):
         with patch("atk_control.app.config.load", return_value={}):
             self.assertFalse(app._apply_state(fresh_state, set(), generation=2))
         self.assertEqual(app._latest_state.model_name, "Fresh")
-        app._latest_link = (False, None)
-        self.assertFalse(app._apply_link(True, None, generation=1))
-        self.assertEqual(app._latest_link, (False, None))
+        app.worker.generation = 3
+        app.game_session = Mock()
+        app._latest_link = (True, None)
+        app._apply_link(False, "quick reconnect", generation=2)
+        app._apply_link(True, None, generation=3)
+        self.assertEqual(
+            app.game_session.on_link.call_args_list,
+            [call(False), call(True)],
+        )
+        self.assertEqual(app.game_session.refresh_rule.call_count, 2)
+        self.assertEqual(app._latest_link, (True, None))
 
     def test_disconnect_keeps_the_tray_item_registered(self) -> None:
         tray = _FakeTray()

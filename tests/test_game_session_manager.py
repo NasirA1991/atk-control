@@ -392,6 +392,7 @@ class GameSessionManagerTests(unittest.TestCase):
         self.observer.emit(GAMEMODE_UNKNOWN)
         self.assertEqual(self.manager.view.phase, "review")
         self.assertIsNotNone(self.manager.view.recovery)
+        self.assertTrue(any("GameMode state is unknown" in note for note in self.notices))
         # The observer remains subscribed so it can observe a future recovery,
         # but automatic switching is paused until it re-establishes a baseline.
         self.assertTrue(self.observer.running)
@@ -751,6 +752,88 @@ class GameSessionManagerTests(unittest.TestCase):
         self.manager.on_state(SimpleNamespace(profile=3))
         self.assertEqual(self.manager.view.phase, "idle")
         self.assertIsNone(self.manager.view.recovery)
+
+    def test_worker_generation_change_parks_an_active_session_for_review(self) -> None:
+        self.assertTrue(self.manager.manual_start())
+        self.worker.complete("applied")
+        self.assertEqual(self.manager.view.phase, "active")
+        self.worker.generation += 1
+        self.manager.refresh_rule()
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertFalse(self.manager.view.can_end)
+        self.assertTrue(self.manager.view.can_restore_recovery)
+        self.assertTrue(self.manager.restore_recovery())
+        self.assertEqual(self.worker.requests[0].generation, 2)
+        self.worker.complete("applied")
+        self.assertEqual(self.manager.view.phase, "idle")
+
+    def test_worker_generation_change_during_a_start_never_becomes_active(self) -> None:
+        self.assertTrue(self.manager.manual_start())
+        self.worker.generation += 1
+        self.manager.refresh_rule()
+        self.assertTrue(self.worker.cancelled)
+        self.worker.complete("applied")
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertFalse(self.manager.view.can_end)
+
+    def test_profile_drift_is_not_misread_as_a_generation_change(self) -> None:
+        self.assertTrue(self.manager.manual_start())
+        self.worker.complete("applied")
+        self.manager.on_state(SimpleNamespace(profile=2))
+        self.worker.generation += 1
+        self.manager.on_state(SimpleNamespace(profile=3))
+        self.manager.refresh_rule()
+        self.assertEqual(self.manager.view.phase, "idle")
+        self.assertIsNone(self.manager.view.recovery)
+
+    def test_link_loss_with_reactivation_never_rearms_the_session(self) -> None:
+        self.start_auto()
+        self.finish_auto_start()
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.observer.emit(GAMEMODE_ACTIVE)
+        self.manager.on_link(False)
+        self.worker.complete("cancelled")
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertEqual(self.worker.profile, 2)
+
+    def test_link_loss_during_a_manual_restore_never_keeps_it_active(self) -> None:
+        self.assertTrue(self.manager.manual_start())
+        self.worker.complete("applied")
+        self.assertTrue(self.manager.end_session())
+        self.worker.on_manual_intent("polling")
+        self.manager.on_link(False)
+        self.worker.complete("cancelled")
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertFalse(self.manager.view.link)
+        self.manager.on_link(True)
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertTrue(self.manager.view.can_restore_recovery)
+
+    def test_reactivation_followed_by_an_exit_schedules_the_return(self) -> None:
+        self.start_auto()
+        self.finish_auto_start()
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.observer.emit(GAMEMODE_ACTIVE)
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.worker.complete("cancelled")
+        self.assertEqual(self.manager.view.phase, "active")
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.assertEqual(len(self.worker.requests), 1)
+        self.assertEqual(self.worker.requests[0].action, "restore")
+        self.worker.complete("applied")
+        self.assertEqual(self.manager.view.phase, "waiting")
+
+    def test_link_loss_surfaces_the_review_notice(self) -> None:
+        self.start_auto()
+        self.finish_auto_start()
+        self.manager.on_link(False)
+        self.assertTrue(any("waiting for review" in note for note in self.notices))
 
 
 if __name__ == "__main__":

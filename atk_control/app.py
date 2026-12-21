@@ -462,8 +462,8 @@ class AtkApplication(Adw.Application):
         manager = getattr(self, "game_session", None)
         if manager is not None:
             try:
-                manager.refresh_rule()
                 manager.on_state(state)
+                manager.refresh_rule()
             except Exception:
                 logger.exception("could not update the game-session state")
         detection = getattr(self, "game_detection", None)
@@ -503,9 +503,12 @@ class AtkApplication(Adw.Application):
         error: str | None,
         generation: int | None = None,
     ) -> bool:
-        current = getattr(self.worker, "generation", None)
-        if generation is not None and current is not None and generation != current:
-            return False
+        # Link callbacks are an ordered stream from the worker. A quick
+        # disconnect/reconnect can advance the live generation before the
+        # disconnect callback runs; dropping it would leave a session active
+        # on a stale generation. State snapshots still use the generation
+        # filter in _apply_state.
+        _ = generation
         self._latest_link = (connected, error)
         service = self._profile_service()
         if not connected and service is not None:
@@ -914,7 +917,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--demo", action="store_true", help="use a simulated MAD R+")
     parser.add_argument(
         "--page",
-        choices=["overview", "buttons", "performance", "dpi", "lighting", "device", "preferences"],
+        choices=[
+            "overview", "buttons", "performance", "dpi", "lighting", "device",
+            "game_profiles", "preferences",
+        ],
         help="open a specific page",
     )
     parser.add_argument("--debug", action="store_true", help="enable debug logging")

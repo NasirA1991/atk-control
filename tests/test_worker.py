@@ -13,6 +13,7 @@ from atk_control import devices
 from atk_control.controller import PersistenceUncertain
 from atk_control.protocol import DeviceInfo, PermissionDenied, ProtocolError
 from atk_control.state import MouseState
+from atk_control.view_state import FORCE_STATE_REFRESH
 from atk_control.worker import (
     OPERATIONS,
     DemoWorker,
@@ -810,6 +811,18 @@ class RefreshSemanticsTests(unittest.TestCase):
             worker._run()
         self.assertIn("write", controller.calls)
         self.assertTrue(worker._force_full)
+
+    def test_recovery_marks_the_unchanged_state_for_redraw(self) -> None:
+        changes: list[set[str]] = []
+        worker = DeviceWorker(
+            lambda _state, changed: changes.append(changed),
+            lambda *_: None,
+        )
+        controller = _ReadController()
+        worker._controller = controller
+        worker._store_state(MouseState())
+        self.assertTrue(worker._recover_state(controller))
+        self.assertIn(FORCE_STATE_REFRESH, changes[-1])
 
     def test_lightweight_refresh_does_a_live_read_only(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)

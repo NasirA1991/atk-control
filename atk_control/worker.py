@@ -27,6 +27,7 @@ from .controller import (
 from .game_profiles import DeviceIdentity, identity_from_device
 from .protocol import DeviceInfo, DeviceNotFound, PermissionDenied, ProtocolError, discover
 from .state import Button, MouseState, read_only_reason
+from .view_state import FORCE_STATE_REFRESH
 
 StateCallback = Callable[[MouseState, set[str]], None]
 LinkCallback = Callable[[bool, str | None], None]
@@ -584,9 +585,18 @@ class DeviceWorker:
         self._wake.set()
 
     # -- callbacks --------------------------------------------------------
-    def _emit_state(self, state: MouseState, changed: set[str] | None = None) -> None:
+    def _emit_state(
+        self,
+        state: MouseState,
+        changed: set[str] | None = None,
+        *,
+        force: bool = False,
+    ) -> None:
+        effective = set(changed or ())
+        if force:
+            effective.add(FORCE_STATE_REFRESH)
         try:
-            self.on_state(copy.deepcopy(state), changed or set())
+            self.on_state(copy.deepcopy(state), effective)
         except Exception:
             logger.exception("state callback failed")
 
@@ -1158,7 +1168,7 @@ class DeviceWorker:
                 self._toast(read_only_reason(controller.state) or "Device is read-only")
                 # A direct caller can change a bound control before the worker
                 # rejects the write. Re-emit so the window shows the real state.
-                self._emit_state(controller.state, set())
+                self._emit_state(controller.state, force=True)
             return
         with self._lock:
             pending = list(self._pending)
@@ -1175,6 +1185,7 @@ class DeviceWorker:
                     "Discarded a stale edit after the device, profile or "
                     "stage layout changed."
                 )
+                self._emit_state(controller.state, force=True)
                 continue
             if queued.method == "profile":
                 if wrote:
@@ -1256,7 +1267,7 @@ class DeviceWorker:
             return False
         self._last_full = time.monotonic()
         self._store_state(state)
-        self._emit_state(state, set())
+        self._emit_state(state, force=True)
         return True
 
     def _invalidate_edits(self) -> None:
