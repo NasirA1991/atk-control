@@ -96,7 +96,9 @@ scopes as an observation fallback. `--source log` or `--source scopes` picks
 one source. `--all` includes unlinked Steam titles in the local library; by
 default only linked titles are observed. `--log PATH` is intended for
 diagnostics and tests with a synthetic Steam-format log. `--duration SECONDS`
-stops automatically.
+stops automatically. Use 0 for an indefinite watch or 0.1 to 4294967 seconds
+for a bounded one. The Flatpak CLI declines host detection. An interruption
+such as log rotation resets the baseline without reporting a game exit.
 
 Only the timestamped `AppID`/`PID` prefix is parsed. Command-line suffixes are
 discarded and never printed; no history is stored. Steam running inside Flatpak

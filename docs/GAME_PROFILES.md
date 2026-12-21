@@ -75,16 +75,19 @@ overwriting that choice.
 
 With **Detect running Steam games** on, a linked Steam title appears in a
 small card while its launch is observed. **Use Competitive** (or the linked
-profile's name) starts an ordinary manual session for that profile. Nothing
-switches until you choose that action, and the session still has an explicit
-**End and restore** action. Detection is not title automation.
+profile's name) starts a manual session. If the selected profile differs,
+**Start with** offers that alternative. Choose **End and restore** after
+playing. Steam suggestions require a click. The separate GameMode switch can
+still act on shared activity independently.
 
+- With no linked Steam titles the observer stays idle. Consent belongs to the
+  saved mouse that opened the prompt.
 - The primary native source is Steam's local launch activity log. ATK Control
   starts at the end of the file, reads only new `AppID`/`PID` lines for linked
   Steam titles, and validates the named process's user, PID namespace and
   start time before displaying it. It does not store command lines, scan
   `/proc` broadly or signal processes.
-- If the activity log is unavailable, native ATK Control can use Steam's
+- If the activity log is unavailable at startup, native ATK Control can use Steam's
   systemd user scopes. Scope names carry an AppID but not a title, and a scope
   can outlive or precede playable gameplay. Coverage varies by Steam launch
   path. ATK Control never opens Flatpak Steam logs or starts systemd services.

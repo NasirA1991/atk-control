@@ -7,6 +7,8 @@ gate is listed first.
 
 ## Integration review
 
+- [Independent refinement checks and next game tests](refinement-checks-0.11.md)
+
 - [0.11.0 integration, safety checks and next steps](integration-0.11.md)
 - [0.11.0 refinement review](refinement-0.11.md) — independent review fixes,
   opt-in Steam launch observation, performance, full Flatpak/AppStream
