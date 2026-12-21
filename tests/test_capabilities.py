@@ -47,7 +47,7 @@ class IdentityTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError):
                         getattr(ctl, method)()
                 self.assertFalse(ctl.transport.mock_calls)
-        self.assertEqual(extra, 175)
+        self.assertEqual(extra, 174)
 
     def test_duplicate_ids_are_family_specific(self):
         self.assertNotEqual(session("v1", (2, 8)).read_full().model_name,

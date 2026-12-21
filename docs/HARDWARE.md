@@ -16,7 +16,7 @@ Check **Device → Hardware** for the sensor and the **CID / MID** pair. These a
 
 For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
 
-The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 56 local profiles. The other 175 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
+The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 57 local profiles. The other 174 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
 
 ## Verified
 
@@ -43,6 +43,8 @@ The [full list](devices.csv) includes the MAD R family, other R1 variants, X1 Pr
 | A9 NB Ultra | 8K receiver. No performance mode. |
 
 ## Read-only
+
+The **ATK X1 SE NK** on `0xFF02` (ID 2,77) can now show settings when the system and DPI rows pass validation. The [owner report](https://github.com/NasirA1991/atk-control/issues/33) confirms firmware 1.26, battery and identity on `373b:10c9`. Settings still need owner confirmation. Other X1 SE variants use different identities.
 
 The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants can provide limited information. An unknown device may provide only battery data or a list of interfaces. [Send a device report](DEVICE_REPORTS.md) to help identify it.
 

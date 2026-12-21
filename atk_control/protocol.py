@@ -882,9 +882,13 @@ class V2Transport(CompxTransport):
 
     def __init__(self, path: str, wireless: bool = False,
                  timeout: float = 0.6, debug: bool = False,
-                 lock_scope: str | None = None) -> None:
+                 lock_scope: str | None = None, *,
+                 nearlink_nano: bool = False) -> None:
         super().__init__(path, timeout=timeout, debug=debug, lock_scope=lock_scope)
         self.wireless = wireless
+        self.nearlink_nano = wireless and nearlink_nano
+        self.fixed_reply_seen = False
+        self.identity_issue = ""
 
     def _write_report(self, report: bytes) -> None:
         if self.fd < 0:
@@ -916,11 +920,32 @@ class V2Transport(CompxTransport):
                 raw = self._read_report(max(0.0, deadline - time.monotonic()))
                 if raw is None:
                     break
+                header = raw[1:] if raw.startswith(bytes([V2_REPORT_ID])) else raw
+                if len(header) < 6 or header[0] != V2_MARKER or header[4] != command:
+                    continue
+                # Record only framing metadata. A failed pairing check must
+                # never expose raw payloads or promote a shared USB identity.
+                if command == V2_CMD_READ_IDENTITY and header[1] != V2_EVENT_STATUS:
+                    self.identity_issue = (
+                        f"status 0x{header[1]:02x}, target {header[3]} (expected {target}), "
+                        f"declared length {header[5]}, available {len(header) - 6}"
+                    )
+                # The 1216 NearLink frame documented in #10 has fixed
+                # 3b 00 and trailing 3c, even when requesting target 1.
+                # Require that exact envelope. Keep discovery target-strict.
+                fixed = header[3] != target
+                if fixed and not (
+                    self.nearlink_nano and target == V2_TARGET_MOUSE
+                    and command != V2_CMD_READ_FEATURES
+                    and len(header) == 63 and header[2:4] == b"\x3b\x00"
+                    and header[62] == 0x3C and header[5] <= 56
+                ):
+                    continue
                 payload = decode_v2_reply(raw, command)
                 if payload is not None:
-                    header = raw[1:] if raw.startswith(bytes([V2_REPORT_ID])) else raw
-                    if header[3] == target:
-                        return payload
+                    if fixed:
+                        self.fixed_reply_seen = True
+                    return payload
             last = ProtocolError(
                 f"the mouse did not answer v2 command 0x{command:02x} "
                 "(asleep, out of range, or another app owns it)"
@@ -960,9 +985,13 @@ class V2Transport(CompxTransport):
         return bytes(out)
 
     def read_identity(self) -> tuple[int, int]:
+        self.identity_issue = "No matching identity reply"
         payload = self._command(V2_CMD_READ_IDENTITY, 8, 6)
         if len(payload) != 6 or payload[0] != 0:
+            self.identity_issue = (f"Unexpected identity length {len(payload)}" if len(payload) != 6
+                                   else "Unexpected identity operation")
             raise ProtocolError("invalid v2 identity reply")
+        self.identity_issue = ""
         return payload[1], int.from_bytes(payload[2:6], "little")
 
     def read_features(self) -> dict[str, bool]:
