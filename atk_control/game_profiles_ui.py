@@ -20,7 +20,7 @@ from .game_detection import (  # noqa: E402
     TitleDetectionController,
     detectable_title,
 )
-from .game_files import game_file  # noqa: E402
+from .game_files import game_file, suggestion_only  # noqa: E402
 from .game_hints import GameHints  # noqa: E402
 from .game_icon_ui import GameAvatar, GameIconLoader  # noqa: E402
 from .game_preview import (  # noqa: E402
@@ -82,12 +82,11 @@ class GameProfilesPage:
         self.window = window
         self.service = getattr(window, "_profile_service", None)
         self._icon_loader: GameIconLoader | None = None
-        self._games_dialog: GamesDialog | None = None
+        self.library: GameList | None = None
         self._preview_dialog: ProfilePreviewDialog | None = None
         self._target_updating = False
         self._auto_updating = False
         self._names_signature: tuple[str | None, tuple[str, ...]] | None = None
-        self._link_signature: object | None = None
         self._recovery_dialog: Adw.AlertDialog | None = None
         self._detection_consent_dialog: Adw.AlertDialog | None = None
         self._detection_updating = False
@@ -118,6 +117,7 @@ class GameProfilesPage:
         self._build_detection_card()
         self._build_recovery_card()
         self._build_session_card()
+        self.library = GameList(self)
         self.scroller.connect("map", lambda *_: self.refresh())
         self.scroller.connect("unmap", lambda *_: self._hints.stop())
 
@@ -151,6 +151,7 @@ class GameProfilesPage:
         hero.append(left)
         hero.append(arrow)
         hero.append(right)
+        self.hero = hero
         self.root.append(hero)
 
     def _build_controls(self) -> None:
@@ -160,40 +161,6 @@ class GameProfilesPage:
         )
         self.target_dropdown.set_hexpand(True)
         self.target_dropdown.connect("notify::selected", self._target_changed)
-        self.window._setting_row(
-            "Use profile", "Set up onboard profiles in Device.", self.target_dropdown, body
-        )
-        body.append(Gtk.Separator())
-
-        linked = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        linked.set_valign(Gtk.Align.CENTER)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        text.set_hexpand(True)
-        self.linked_title = self.window._label("Linked games", "row-title")
-        self.linked_title.set_tooltip_text(
-            "Choose the games that use this profile."
-        )
-        self.linked_subtitle = self.window._label("", "row-sub", wrap=True)
-        text.append(self.linked_title)
-        text.append(self.linked_subtitle)
-        linked.append(text)
-        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        right.set_valign(Gtk.Align.CENTER)
-        self.linked_summary_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        right.append(self.linked_summary_box)
-        self.linked_button = Gtk.Button()
-        self.linked_button.add_css_class("pill")
-        linked_child = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.linked_button_label = self.window._label("", "row-title")
-        linked_child.append(self.linked_button_label)
-        linked_child.append(Gtk.Image.new_from_icon_name("go-next-symbolic"))
-        self.linked_button.set_child(linked_child)
-        self.linked_button.connect("clicked", lambda *_: self._open_games_dialog())
-        right.append(self.linked_button)
-        linked.append(right)
-        body.append(linked)
-        body.append(Gtk.Separator())
-
         detection = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         detection.set_valign(Gtk.Align.CENTER)
         detection_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -220,12 +187,10 @@ class GameProfilesPage:
         detection.append(self.include_files)
         detection.append(self.launch_mode)
         body.append(detection)
-        body.append(Gtk.Separator())
 
         self.details_button = Gtk.Button(label="View settings")
         self.details_button.add_css_class("pill")
         self.details_button.connect("clicked", lambda *_: self._open_preview())
-        self.window._setting_row("Mouse settings", "", self.details_button, body)
         self.root.append(card)
 
     def _build_detection_card(self) -> None:
@@ -340,8 +305,16 @@ class GameProfilesPage:
         body.append(actions)
         self.session_actions = actions
         self.session_card = card
-        self.root.append(card)
-        self.root.append(self.advanced)
+        self.manual = Gtk.Expander(label="Manual session")
+        choices = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.window._set_a11y_label(self.target_dropdown, "Manual session profile")
+        choices.append(self.target_dropdown)
+        choices.append(self.details_button)
+        body.prepend(choices)
+        body.append(self.advanced)
+        self.manual.set_child(card)
+        self.root.append(self.manual)
+        self._session_open = False
 
     # -- helpers -----------------------------------------------------------
     def _icon_loader_if_needed(self) -> GameIconLoader:
@@ -920,7 +893,7 @@ class GameProfilesPage:
         if mode == 2:
             identity = self.service.identity
             if self.service.automation_enabled():
-                self.window.toast("Turn off GameMode in Gaming session first.")
+                self.window.toast("Open Manual session and turn off GameMode first.")
                 return
             if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):
                 self.window.toast("Automatic switching requires a uniquely identified, writable mouse.")
@@ -1113,9 +1086,9 @@ class GameProfilesPage:
             slots = sorted(match.slots)
             labels = ", ".join(profile_name(names, slot) for slot in slots)
             self.detected_detail.set_text(
-                f"Different profiles ({labels}). Open Linked games to choose."
+                f"Different profiles ({labels}). Check the assignments below."
             )
-            self.detected_action.set_label("Open linked games")
+            self.detected_action.set_label("Find games")
             self.detected_action.set_sensitive(True)
             self._detected_action_kind = "conflict"
             self._detected_target = None
@@ -1154,7 +1127,8 @@ class GameProfilesPage:
 
     def _detected_action_clicked(self) -> None:
         if self._detected_action_kind == "conflict":
-            self._open_games_dialog()
+            if self.library:
+                self.library.search.grab_focus()
             return
         if self._detected_action_kind != "use" or self._detected_target is None:
             return
@@ -1183,8 +1157,6 @@ class GameProfilesPage:
         target = self._effective_target()
         self._refresh_hero(state, active, names, target)
         self._refresh_targets(active, names, target)
-        self._refresh_linked(state, active, names, target)
-        self._refresh_controls(active, target)
         self._refresh_notice(active)
         view = self._session_view()
         self._refresh_session(view)
@@ -1217,6 +1189,18 @@ class GameProfilesPage:
         else:
             self.start_button.set_label("Start gaming session")
             self.start_button.add_css_class("suggested-action")
+
+        busy = self._target_locked(view)
+        self.hero.set_visible(busy)
+        self.manual.set_visible(self.session_card.get_visible())
+        self.manual.set_label("Current session" if busy else "Manual session")
+        show = busy or bool(view and (view.message or view.auto_start_scheduled)) or bool(
+            hint and not self.detection_card.get_visible())
+        if show != self._session_open:
+            self.manual.set_expanded(show)
+            self._session_open = show
+        if self.library is not None:
+            self.library.refresh()
 
     # -- hero and profile selection ---------------------------------------
     def _refresh_hero(
@@ -1286,11 +1270,12 @@ class GameProfilesPage:
             self.target_dropdown.set_sensitive(
                 bool(active is not None and self.service.store.writable and not locked)
             )
+            self.details_button.set_sensitive(active is not None and target is not None)
             self.target_dropdown.set_tooltip_text(
                 "End the active gaming session before changing its target."
                 if locked
                 else (
-                    "Profile selected for local links and gaming sessions"
+                    "Profile for manual sessions and GameMode"
                     if active is not None
                     else "Open Device to confirm or save this mouse first"
                 )
@@ -1320,113 +1305,6 @@ class GameProfilesPage:
             return
         self.refresh()
 
-    # -- linked-game summary ----------------------------------------------
-    def _refresh_linked(
-        self,
-        state,
-        active: str | None,
-        names: Sequence[str],
-        target: int | None,
-    ) -> None:
-        assert self.service is not None
-        linked_records: list[GameRecord] = []
-        if active is not None and target is not None:
-            links = self.service.links()
-            for game_id, slot in links.items():
-                if slot != target:
-                    continue
-                game = self.service.game(game_id)
-                if game is not None:
-                    linked_records.append(game)
-            linked_records.sort(key=lambda item: (item.title.casefold(), item.id))
-        self._refresh_linked_group(active, target, linked_records)
-        self._refresh_linked_text(active, target, names, linked_records)
-
-    def _refresh_linked_text(
-        self,
-        active: str | None,
-        target: int | None,
-        names: Sequence[str],
-        records: Sequence[GameRecord],
-    ) -> None:
-        assert self.service is not None
-        if active is not None and target is not None:
-            self.linked_title.set_text("Linked games")
-            titles = [record.title for record in records]
-            if not titles:
-                subtitle = "No games linked to this profile."
-                button = "Link games"
-            else:
-                subtitle = " · ".join(titles[:2])
-                if len(titles) > 2:
-                    subtitle += f"  +{len(titles) - 2}"
-                button = f"{len(titles)} game" + ("" if len(titles) == 1 else "s")
-            self.linked_subtitle.set_text(subtitle)
-        else:
-            self.linked_title.set_text("Game library")
-            count = self.service.game_count()
-            self.linked_subtitle.set_text(
-                f"{count} game" + ("" if count == 1 else "s") + " in the local library."
-                if count
-                else "No games yet. Scan installed games or add one manually."
-            )
-            button = "Manage library"
-        self.linked_button_label.set_text(button)
-        self.window._set_a11y_label(self.linked_button, f"{button}: linked games")
-        self.linked_button.set_sensitive(True)
-        if active is not None and target is not None:
-            self.details_button.set_sensitive(True)
-        else:
-            self.details_button.set_sensitive(False)
-
-    def _refresh_linked_group(
-        self, active: str | None, target: int | None, records: Sequence[GameRecord]
-    ) -> None:
-        signature = (
-            active,
-            target,
-            tuple(
-                (
-                    record.id,
-                    record.title,
-                    tuple(sorted(record.icon.items())) if record.icon else (),
-                )
-                for record in records
-            ),
-        )
-        if signature == self._link_signature:
-            return
-        self._link_signature = signature
-        for child in list(self.linked_summary_box):
-            self.linked_summary_box.remove(child)
-        self.linked_summary_box.set_visible(bool(records))
-        loader = self._icon_loader_if_needed() if any(
-            record.icon and record.icon.get("kind") == "file" for record in records
-        ) else None
-        for record in records[:3]:
-            self.linked_summary_box.append(
-                GameAvatar(
-                    record.title,
-                    record.id,
-                    record.icon,
-                    size=24,
-                    loader=loader,
-                ).widget
-            )
-
-    def _refresh_controls(self, active: str | None, target: int | None) -> None:
-        assert self.service is not None
-        view = self._session_view()
-        self.target_dropdown.set_sensitive(
-            bool(
-                active is not None
-                and self.service.store.writable
-                and not self._target_locked(view)
-            )
-        )
-        self.details_button.set_sensitive(bool(active is not None and target is not None))
-        self.linked_button.set_sensitive(not (view and view.source == "linked" and view.auto_locked))
-
     def _refresh_notice(self, active: str | None) -> None:
         assert self.service is not None
         text = ""
@@ -1449,15 +1327,6 @@ class GameProfilesPage:
         self.notice_label.set_visible(bool(text))
 
     # -- actions -----------------------------------------------------------
-    def _open_games_dialog(self) -> None:
-        if self.service is None:
-            return
-        if self._games_dialog is not None and self._games_dialog.dialog.get_mapped():
-            self._games_dialog.dialog.present(self.window)
-            return
-        self._games_dialog = GamesDialog(self)
-        self._games_dialog.dialog.present(self.window)
-
     def _open_preview(self) -> None:
         if self.service is None:
             return
@@ -1470,9 +1339,8 @@ class GameProfilesPage:
     def close(self) -> None:
         self._closed = True
         self._hints.stop()
-        if self._games_dialog is not None:
-            self._games_dialog.close()
-            self._games_dialog = None
+        if self.library is not None:
+            self.library.close()
         if self._preview_dialog is not None:
             self._preview_dialog.close()
             self._preview_dialog = None
@@ -1616,459 +1484,265 @@ class ProfilePreviewDialog:
         ))
 
 
-class GamesDialog(_SignalHost):
-    """Searchable local game library and link editor for one profile."""
+class GameList(_SignalHost):
+    """One searchable library with bounded row creation and immediate local links."""
+
+    PAGE_SIZE = 12
 
     def __init__(self, page: GameProfilesPage) -> None:
         self.page = page
         self.window = page.window
-        service = page.service
-        assert service is not None
-        self.service = service
+        assert page.service is not None
+        self.service = page.service
         self.store = self.service.store
-        self.enrollment_id = self.service.active_id
-        self.names = self.service.names
-        self.link_mode = bool(self.enrollment_id is not None and self.store.writable)
-        self.target_slot = page._effective_target() if self.link_mode else None
-        self.links = self.service.links() if self.link_mode else {}
-        self._checked: dict[str, bool] = {}
-        self._rows: list[dict[str, object]] = []
-        self._all_games: tuple[GameRecord, ...] = ()
-        self._duplicate_sources: dict[str, tuple[str, ...]] = {}
-        self._scanning = False
+        self._track_connections()
         self._closed = False
-        self._editor: GameEditorDialog | None = None
+        self._scanning = False
         self._scan_available = not config.in_flatpak()
         self._icon_loader = page._icon_loader_if_needed()
-        self._track_connections()
-        title = (
-            f"Games for {profile_name(self.names, self.target_slot)}"
-            if self.link_mode and self.target_slot is not None
-            else "Game library"
-        )
-        self.dialog = Adw.Dialog(title=title)
-        self.dialog.set_content_width(600)
-        self.dialog.set_content_height(660)
-        self._mapped_handler = self.dialog.connect(
-            "notify::mapped", self._mapped_changed
-        )
+        self._editor: GameEditorDialog | None = None
+        self._revision = -1
+        self._signature: tuple | None = None
+        self._all_games: tuple[GameRecord, ...] = ()
+        self._offset = 0
+        self._updating = False
+        self._rows: dict[str, Gtk.DropDown] = {}
         self._build()
-        self._reload_games()
-        if not self._scan_available:
-            self._set_status(
-                "Installed-game scanning is unavailable inside Flatpak. Add games manually."
-            )
-
-    # -- construction ------------------------------------------------------
-    def _release_mapped_handler(self) -> None:
-        if self._mapped_handler:
-            try:
-                self.dialog.disconnect(self._mapped_handler)
-            except (TypeError, ValueError):
-                pass
-            self._mapped_handler = 0
-
-    def _mapped_changed(self, *_args) -> None:
-        if not self.dialog.get_mapped():
-            self._disconnect_connections()
-            if self.page._games_dialog is self:
-                self.page._games_dialog = None
-            self._release_mapped_handler()
-
-    def close(self) -> None:
-        self._closed = True
-        if self._editor is not None:
-            self._editor.close()
-            self._editor = None
-        self._disconnect_connections()
-        self._release_mapped_handler()
-        self.dialog.close()
-        if self.page._games_dialog is self:
-            self.page._games_dialog = None
 
     def _build(self) -> None:
-        toolbar = Adw.ToolbarView()
-        toolbar.add_top_bar(Adw.HeaderBar())
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        content.set_margin_top(10)
-        content.set_margin_bottom(18)
-        content.set_margin_start(18)
-        content.set_margin_end(18)
-        toolbar.set_content(content)
-        self.dialog.set_child(toolbar)
-
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.page.root.append(content)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.title = self.window._label("Games", "card-title")
+        self.title.set_hexpand(True)
+        head.append(self.title)
+        self.scan_button = Gtk.Button(label="Scan for games")
+        self.scan_button.set_visible(self._scan_available)
+        self.scan_button.connect("clicked", lambda *_: self._scan_games())
+        head.append(self.scan_button)
+        self.add_button = Gtk.Button(label="Add game")
+        self.add_button.add_css_class("suggested-action")
+        self.add_button.connect("clicked", lambda *_: self._open_editor(None))
+        head.append(self.add_button)
+        content.append(head)
         self.search = Gtk.SearchEntry(placeholder_text="Search games or launchers")
-        self.search.set_hexpand(True)
         self.window._set_a11y_label(self.search, "Search games or launchers")
-        self._connect(self.search, "search-changed", lambda *_: self._apply_filter())
-        top.append(self.search)
-        self.scan_button = Gtk.Button(label="Scan games")
-        self.scan_button.add_css_class("pill")
-        self._connect(self.scan_button, "clicked", lambda *_: self._scan_games())
-        top.append(self.scan_button)
-        content.append(top)
-
+        self.search.connect("search-changed", self._search_changed)
+        content.append(self.search)
         self.status_label = self.window._label("", "row-sub", wrap=True)
         self.status_label.set_visible(False)
         content.append(self.status_label)
         self.empty_label = self.window._label("", "row-sub", wrap=True)
-        self.empty_label.set_vexpand(True)
-        self.empty_label.set_valign(Gtk.Align.CENTER)
-        self.empty_label.set_halign(Gtk.Align.CENTER)
         content.append(self.empty_label)
-
-        self.scroller = Gtk.ScrolledWindow()
-        self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroller.set_vexpand(True)
-        self.scroller.set_min_content_height(360)
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.listbox.add_css_class("boxed-list")
-        self.window._set_a11y_label(self.listbox, "Game library")
-        self.scroller.set_child(self.listbox)
-        content.append(self.scroller)
+        self.window._set_a11y_label(self.listbox, "Game profiles")
+        content.append(self.listbox)
+        self.pager = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.pager.set_halign(Gtk.Align.CENTER)
+        self.position = self.window._label("", "row-sub")
+        self.back = Gtk.Button(label="Previous")
+        self.next = Gtk.Button(label="Next")
+        self.back.connect("clicked", lambda *_: self._turn(-1))
+        self.next.connect("clicked", lambda *_: self._turn(1))
+        for widget in (self.back, self.position, self.next):
+            self.pager.append(widget)
+        content.append(self.pager)
 
-        self.move_label = self.window._label("", "row-sub", wrap=True)
-        self.move_label.set_visible(False)
-        content.append(self.move_label)
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.add_button = Gtk.Button(label="Add game manually")
-        self.add_button.add_css_class("pill")
-        self._connect(self.add_button, "clicked", lambda *_: self._open_editor(None))
-        footer.append(self.add_button)
-        spacer = Gtk.Box()
-        spacer.set_hexpand(True)
-        footer.append(spacer)
-        self.done_button = Gtk.Button(label="Save" if self.link_mode else "Done")
-        self.done_button.add_css_class("suggested-action")
-        self._connect(self.done_button, "clicked", lambda *_: self._save())
-        footer.append(self.done_button)
-        content.append(footer)
+    def _search_changed(self, *_args) -> None:
+        self._offset = 0
+        self.refresh()
+
+    def _turn(self, step: int) -> None:
+        self._offset += step * self.PAGE_SIZE
+        self.refresh()
+        self.search.grab_focus()
+
+    def _locked(self) -> bool:
+        view = self.page._session_view()
+        return bool(view and (view.auto_locked or view.auto_start_scheduled))
+
+    def refresh(self) -> None:
+        if self._closed:
+            return
+        if self._revision != self.store.library_revision:
+            self._revision = self.store.library_revision
+            self._all_games = self.service.games()
         self._update_buttons()
+        active = self.service.active_id
+        names = self.service.names
+        links = self.service.links()
+        query = self.search.get_text().strip().casefold()
+        signature = (self._revision, active, names, self._offset, query, self._locked(),
+                     self.store.writable, self._scan_available)
+        if signature != self._signature:
+            self._signature = signature
+            games = [g for g in self._all_games if not query or query in g.title.casefold()
+                     or query in g.source.casefold()]
+            total = len(games)
+            self._offset = max(0, min(self._offset, ((total - 1) // self.PAGE_SIZE) * self.PAGE_SIZE))
+            end = min(self._offset + self.PAGE_SIZE, total)
+            self.title.set_text(f"Games · {len(self._all_games)}" if self._all_games else "Games")
+            self.position.set_text(f"{self._offset + 1}–{end} of {total}")
+            self.pager.set_visible(total > self.PAGE_SIZE)
+            self.back.set_sensitive(self._offset > 0)
+            self.next.set_sensitive(end < total)
+            self.search.set_visible(bool(self._all_games or query))
+            self.empty_label.set_visible(not total)
+            self.listbox.set_visible(bool(total))
+            self.empty_label.set_text(
+                "No matching games." if query else
+                "Scan your library or add an executable or ROM." if self._scan_available else
+                "Add a game to get started. This installation cannot scan host games."
+            )
+            self._disconnect_connections()
+            self._rows.clear()
+            for child in list(self.listbox):
+                self.listbox.remove(child)
+            for game in games[self._offset:end]:
+                self._append_row(game, active, names)
+        self._updating = True
+        try:
+            for key, dropdown in self._rows.items():
+                dropdown.set_selected(links.get(key, 0))
+        finally:
+            self._updating = False
 
-    # -- status and buttons ------------------------------------------------
+    def _append_row(self, game, active, names):
+        row = Gtk.ListBoxRow(activatable=False)
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        line.set_margin_top(9)
+        line.set_margin_bottom(9)
+        line.set_margin_start(14)
+        line.set_margin_end(10)
+        line.append(GameAvatar(game.title, game.id, game.icon, size=36, loader=self._icon_loader).widget)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.set_hexpand(True)
+        title = self.window._label(game.title, "row-title")
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_tooltip_text(game.title)
+        text.append(title)
+        source = game.source
+        if not self._scan_available:
+            source += " · Manual"
+        elif not (detectable_title(game.provider, game.provider_id) or game_file(game.context_path)):
+            source += " · Choose a file to detect"
+        elif game.provider != "steam" and suggestion_only(game.context_path):
+            source += " · Suggestions only"
+        subtitle = self.window._label(source, "row-sub")
+        subtitle.set_ellipsize(Pango.EllipsizeMode.END)
+        text.append(subtitle)
+        line.append(text)
+        dropdown = Gtk.DropDown.new_from_strings(["Unassigned", *names])
+        dropdown.set_valign(Gtk.Align.CENTER)
+        dropdown.set_sensitive(bool(active and self.store.writable and not self._locked()))
+        self.window._set_a11y_label(dropdown, f"Profile for {game.title}")
+        self._rows[game.id] = dropdown
+        self._connect(dropdown, "notify::selected",
+                      lambda button, *_: self._assign(button, game.id, active))
+        line.append(dropdown)
+        edit = Gtk.Button.new_from_icon_name("document-edit-symbolic")
+        edit.set_valign(Gtk.Align.CENTER)
+        edit.add_css_class("flat")
+        edit.set_sensitive(self.store.writable and not self._locked())
+        edit.set_tooltip_text(f"Edit {game.title}")
+        self.window._set_a11y_label(edit, f"Edit {game.title}")
+        self._connect(edit, "clicked", lambda *_: self._open_editor(game.id))
+        line.append(edit)
+        row.set_child(line)
+        self.listbox.append(row)
+
+    def _assign(self, dropdown, key, active):
+        if self._updating or self._closed or self._rows.get(key) is not dropdown:
+            return
+        slot = dropdown.get_selected()
+        if self._locked() or not self.service.assign_game(key, slot, active):
+            self.refresh()
+            self.window.toast(self.store.error or "Could not save the profile. Check your mouse connection.")
+            return
+        self._set_status("")
+        self.page.refresh()
+        if slot:
+            self.page.offer_detection()
+
     def _set_status(self, text: str) -> None:
         self.status_label.set_text(text)
         self.status_label.set_visible(bool(text))
 
     def _update_buttons(self) -> None:
-        writable = self.store.writable
-        if self._scan_available:
-            label = "Scanning…" if self._scanning else (
-                "Rescan" if self.store.library_timestamp() is not None else "Scan games"
-            )
-        else:
-            label = "Scan unavailable"
-        self.scan_button.set_label(label)
-        self.scan_button.set_sensitive(
-            writable and self._scan_available and not self._scanning
-        )
-        self.scan_button.set_tooltip_text(
-            "Scan installed games using local launcher metadata"
-            if self._scan_available
-            else "Installed-game scanning is unavailable inside Flatpak"
-        )
+        writable = self.store.writable and not self._locked()
+        self.scan_button.set_label("Scanning…" if self._scanning else "Scan for games")
+        self.scan_button.set_sensitive(writable and self._scan_available and not self._scanning)
         self.add_button.set_sensitive(writable)
-        self.done_button.set_sensitive(True)
-        self.done_button.set_label("Save" if self.link_mode else "Done")
-        if not writable and self.store.error:
-            self._set_status(self.store.error)
 
-    # -- rows --------------------------------------------------------------
-    def _reload_games(self) -> None:
-        games = self.service.games()
-        self._all_games = games
-        titles: dict[str, set[str]] = {}
-        for game in games:
-            titles.setdefault(game.title.casefold(), set()).add(game.source)
-        self._duplicate_sources = {
-            game.id: tuple(
-                sorted(
-                    source
-                    for source in titles[game.title.casefold()]
-                    if source != game.source
-                )
-            )
-            for game in games
-        }
-        if self.link_mode:
-            self.links = self.service.links()
-            current_ids = {game.id for game in games}
-            self._checked = {
-                game_id: value
-                for game_id, value in self._checked.items()
-                if game_id in current_ids
-            }
-            for game in games:
-                if game.id not in self._checked:
-                    self._checked[game.id] = self.links.get(game.id) == self.target_slot
-        else:
-            self._checked = {}
-            self.links = {}
-        for child in list(self.listbox):
-            self.listbox.remove(child)
-        self._rows = []
-        order = sorted(
-            games,
-            key=lambda game: (
-                not (self.link_mode and self._checked.get(game.id)),
-                game.title.casefold(),
-                game.id,
-            ),
-        )
-        for game in order:
-            self._append_row(game)
-        self._apply_filter()
-        self._update_move_warning()
-        self._update_buttons()
-
-    def _append_row(self, game: GameRecord) -> None:
-        row = Gtk.ListBoxRow()
-        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        line.set_margin_top(7)
-        line.set_margin_bottom(7)
-        line.set_margin_start(8)
-        line.set_margin_end(8)
-        line.set_valign(Gtk.Align.CENTER)
-        check: Gtk.CheckButton | None = None
-        if self.link_mode:
-            assert self.target_slot is not None
-            check = Gtk.CheckButton()
-            check.set_active(bool(self._checked.get(game.id)))
-            check.set_valign(Gtk.Align.CENTER)
-            self.window._set_a11y_label(
-                check,
-                f"Link {game.title} ({game.source}) to "
-                f"{profile_name(self.names, self.target_slot)}",
-            )
-            if self.store.writable:
-                self._connect(
-                    check,
-                    "toggled",
-                    lambda button, game_id=game.id: self._checked_changed(game_id, button),
-                )
-            else:
-                check.set_sensitive(False)
-            line.append(check)
-        line.append(
-            GameAvatar(
-                game.title,
-                game.id,
-                game.icon,
-                size=32,
-                loader=self._icon_loader,
-            ).widget
-        )
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        text.set_hexpand(True)
-        title = self.window._label(game.title, "row-title")
-        title.set_ellipsize(Pango.EllipsizeMode.END)
-        title.set_tooltip_text(game.title)
-        subtitle_text = game.source
-        if (
-            (detectable_title(game.provider, game.provider_id) or game_file(game.context_path))
-            and self._scan_available
-            and getattr(self.window, "game_detection", None) is not None
-        ):
-            subtitle_text += " · detection available"
-        else:
-            subtitle_text += " · choose a game file" if self._scan_available else " · manual only"
-        duplicates = self._duplicate_sources.get(game.id, ())
-        if duplicates:
-            subtitle_text += " · also in " + ", ".join(duplicates)
-        if self.link_mode:
-            other = self.links.get(game.id)
-            if other is not None and other != self.target_slot:
-                subtitle_text += f" · linked to {profile_name(self.names, other)}"
-        subtitle = self.window._label(subtitle_text, "row-sub")
-        subtitle.set_ellipsize(Pango.EllipsizeMode.END)
-        text.append(title)
-        text.append(subtitle)
-        line.append(text)
-        if self.store.writable:
-            edit = Gtk.Button.new_from_icon_name("document-edit-symbolic")
-            edit.set_tooltip_text(f"Edit {game.title}")
-            self.window._set_a11y_label(edit, f"Edit {game.title}")
-            self._connect(
-                edit,
-                "clicked",
-                lambda _button, game_id=game.id: self._open_editor(game_id),
-            )
-            line.append(edit)
-        row.set_child(line)
-        self.listbox.append(row)
-        self._rows.append({
-            "row": row,
-            "check": check,
-            "game_id": game.id,
-            "search": f"{game.title}\n{subtitle_text}\n{game.provider}".casefold(),
-        })
-
-    def _apply_filter(self) -> None:
-        if not hasattr(self, "search"):
-            return
-        query = self.search.get_text().strip().casefold()
-        visible = 0
-        for record in self._rows:
-            show = not query or query in str(record["search"])
-            row = record["row"]
-            if not isinstance(row, Gtk.Widget):
-                continue
-            row.set_visible(show)
-            if show:
-                visible += 1
-        self.scroller.set_visible(bool(visible))
-        if visible:
-            self.empty_label.set_visible(False)
-            return
-        if query:
-            text = "No games match this search."
-        elif self._all_games:
-            text = "No games are visible."
-        else:
-            text = "No games yet. Scan installed games or add one manually."
-        self.empty_label.set_text(text)
-        self.empty_label.set_visible(True)
-
-    def _checked_changed(self, game_id: str, button: Gtk.CheckButton) -> None:
-        self._checked[game_id] = button.get_active()
-        self._update_move_warning()
-
-    def _update_move_warning(self) -> None:
-        if not self.link_mode:
-            self.move_label.set_visible(False)
-            return
-        moved: list[str] = []
-        unlinked: list[str] = []
-        titles = {game.id: game.title for game in self._all_games}
-        for game_id, checked in self._checked.items():
-            original = self.links.get(game_id)
-            if checked and original is not None and original != self.target_slot:
-                moved.append(
-                    f"{titles.get(game_id, game_id)} (from "
-                    f"{profile_name(self.names, original)})"
-                )
-            elif not checked and original == self.target_slot:
-                unlinked.append(titles.get(game_id, game_id))
-        pieces: list[str] = []
-        if moved:
-            pieces.append("Move " + ", ".join(moved) + "?")
-        if unlinked:
-            pieces.append("Unlink " + ", ".join(unlinked) + ".")
-        self.move_label.set_text(" ".join(pieces))
-        self.move_label.set_visible(bool(pieces))
-
-    # -- actions -----------------------------------------------------------
     def _open_editor(self, game_id: str | None) -> None:
-        game = self.service.game(game_id) if game_id is not None else None
-        if game_id is not None and game is None:
-            self._set_status("That game is no longer in the local library.")
+        game = self.service.game(game_id) if game_id else None
+        if self._closed or self._locked() or self._editor or (game_id and game is None):
             return
-        editor = GameEditorDialog(self, game)
-        self._editor = editor
-        editor.dialog.present(self.dialog)
+        self._editor = GameEditorDialog(self, game)
+        self._editor.dialog.present(self.window)
 
     def _editor_added(self, game_id: str) -> None:
-        if self.link_mode:
-            self._checked[game_id] = True
-        self.search.set_text("")
-        self._reload_games()
-        self.scroller.get_vadjustment().set_value(0)
+        game = self.service.game(game_id)
+        self.search.set_text(game.title if game else "")
+        self._search_changed()
+        self._set_status("Choose a profile beside the game.")
 
     def _editor_changed(self, game_id: str, removed: bool = False) -> None:
-        if removed:
-            self._checked.pop(game_id, None)
-        self._reload_games()
+        self.search.set_text("")
+        self._search_changed()
+        self._set_status("")
+        if not removed and game_id in self.service.links():
+            self.page.offer_detection()
 
     def _scan_games(self) -> None:
-        if self._scanning or not self.store.writable:
-            return
-        if not self._scan_available:
-            self._set_status(
-                "Installed-game scanning is unavailable inside Flatpak. Add games manually."
-            )
+        if self._scanning or not self._scan_available or not self.store.writable or self._locked():
             return
         self._scanning = True
-        self._set_status("Scanning installed games…")
+        self._set_status("Checking installed games…")
         self._update_buttons()
-        threading.Thread(target=self._scan_worker, daemon=True).start()
+        threading.Thread(target=self._scan_worker, daemon=True, name="atk-game-scan").start()
 
     def _scan_worker(self) -> None:
-        result = None
         try:
             result = game_library.scan_installed_games()
         except Exception:
             logger.exception("game library scan failed")
+            result = None
         GLib.idle_add(self._scan_finished, result)
 
     def _scan_finished(self, result) -> bool:
         if self._closed:
             return False
         self._scanning = False
-        mapped = bool(self.dialog.get_mapped())
-        if result is None:
-            if mapped:
-                self._update_buttons()
-                self._set_status("The game library scan could not be completed.")
-            else:
-                self.window.toast("The game library scan could not be completed.")
-            return False
-        if not result.available:
-            message = " ".join(result.warnings) or "Installed-game scanning is unavailable."
-            if mapped:
-                self._update_buttons()
-                self._set_status(message)
-            else:
-                self.window.toast(message)
-            return False
-        saved = self.service.merge_scan(result.games, scanned_at=result.scanned_at)
-        if not saved:
-            message = self.store.error or "Could not save the scanned game library."
-            if mapped:
-                self._update_buttons()
-                self._set_status(message)
-            else:
-                self.window.toast(message)
-            return False
-        self._icon_loader.invalidate()
-        if mapped:
-            self._reload_games()
-            message = f"Found {len(result.games)} installed games."
-            if result.warnings:
-                message += " " + " ".join(result.warnings)
-            self._set_status(message)
+        self._update_buttons()
+        if result is None or not result.available:
+            self._set_status("Could not scan games. You can still add a game manually.")
+        elif self._locked():
+            self._set_status("Scan again after the gaming session.")
+        elif not self.service.merge_scan(result.games, scanned_at=result.scanned_at):
+            self._set_status(self.store.error or "Could not save the game library.")
         else:
-            self.window.toast(f"Game library scan finished: {len(result.games)} games.")
+            self._icon_loader.invalidate()
+            self.search.set_text("")
+            self._search_changed()
+            self._set_status(" ".join(result.warnings) or (
+                "No games found. Add a game manually." if not result.games else ""
+            ))
         return False
 
-    def _save(self) -> None:
-        if not self.link_mode:
-            self.close()
-            return
-        if (
-            not self.store.writable
-            or self.service.active_id != self.enrollment_id
-            or self.target_slot is None
-        ):
-            self._set_status(
-                "The mouse connection changed while this dialog was open. Close it and try again."
-            )
-            return
-        selected = [
-            game_id for game_id, checked in self._checked.items() if checked
-        ]
-        if not self.service.set_game_links(self.target_slot, selected):
-            self._set_status(self.store.error or "Could not save the linked games.")
-            return
-        self.close()
-        if selected:
-            self.page.offer_detection()
+    def close(self) -> None:
+        self._closed = True
+        self._disconnect_connections()
+        if self._editor:
+            self._editor.close()
+
 
 
 class GameEditorDialog(_SignalHost):
     """Add a manual game or edit one local game record."""
 
-    def __init__(self, games_dialog: GamesDialog, game: GameRecord | None) -> None:
+    def __init__(self, games_dialog: GameList, game: GameRecord | None) -> None:
         self.games_dialog = games_dialog
         self.page = games_dialog.page
         self.window = self.page.window
@@ -2251,7 +1925,7 @@ class GameEditorDialog(_SignalHost):
     # -- file selection ----------------------------------------------------
     def _choose_context(self) -> None:
         chooser = Gtk.FileDialog()
-        chooser.set_title("Choose a shortcut, executable or ROM")
+        chooser.set_title("Choose a game executable or ROM")
         chooser.open(self.window, None, self._context_chosen)
 
     def _context_chosen(self, chooser: Gtk.FileDialog, result) -> None:
@@ -2263,7 +1937,18 @@ class GameEditorDialog(_SignalHost):
         if not path:
             self._error("Choose a local file on this computer.")
             return
+        if not self.page._detection_platform_blocked and not game_file(path):
+            self._error("Choose the game itself, such as an .exe or ROM.")
+            return
         self._context_path = path
+        if self.game is None and not self.name_entry.get_text().strip():
+            self.name_entry.set_text(Path(path).stem.replace("_", " ")[:200])
+        if self.game is None and not self._icon_changed and not config.in_flatpak():
+            for extension in (".png", ".jpg", ".webp"):
+                image = str(Path(path).with_suffix(extension))
+                if game_icons.load_icon_pixbuf(image, size=32) is not None:
+                    self._use_image(image)
+                    break
         self._error("")
         if self._context_label is not None:
             self._context_label.set_text(self._context_display())
@@ -2285,6 +1970,9 @@ class GameEditorDialog(_SignalHost):
         if game_icons.load_icon_pixbuf(path, size=32) is None:
             self._error("That image could not be read as a bounded PNG, JPEG or WebP.")
             return
+        self._use_image(path)
+
+    def _use_image(self, path: str) -> None:
         self.page._icon_loader_if_needed().invalidate(path)
         self._icon = {"kind": "file", "value": path}
         self._icon_changed = True
@@ -2304,6 +1992,9 @@ class GameEditorDialog(_SignalHost):
 
     # -- save and remove ---------------------------------------------------
     def _save(self) -> None:
+        if self.games_dialog._locked():
+            self._error("End the session before editing games.")
+            return
         title = self.name_entry.get_text().strip()
         if not title:
             self._error("Enter a name for the game.")
@@ -2389,7 +2080,7 @@ class GameEditorDialog(_SignalHost):
             response = dialog.choose_finish(result)
         except GLib.Error:
             return
-        if response != "remove" or self.game is None:
+        if response != "remove" or self.game is None or self.games_dialog._locked():
             return
         if not self.service.remove_game(self.game.id):
             self._error(self.store.error or "Could not remove the game.")

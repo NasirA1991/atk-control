@@ -31,10 +31,10 @@ def _read_regular(path: Path, limit: int) -> bytes | None:
     except OSError:
         return None
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-            return None
         with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+                return None
             data = handle.read(limit + 1)
     except OSError:
         return None

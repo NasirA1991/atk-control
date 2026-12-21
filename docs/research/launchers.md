@@ -2,6 +2,11 @@
 
 Research branch `research/launcher-fixtures` · 21 December 2026
 
+The [native scanner](../../atk_control/game_inventory.py) now implements a
+subset of these readers. See the [user guide](../GAME_PROFILES.md) for current
+support and [inventory tests](../../tests/test_game_inventory.py) for synthetic
+coverage. The research below also describes options outside that implementation.
+
 This note looks at how Linux game launchers and common emulators record
 installed games, launch them, and announce that a game has ended. It extends
 the [game library design](../design/game-profiles/library.md) and

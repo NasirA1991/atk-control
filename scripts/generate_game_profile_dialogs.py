@@ -210,21 +210,12 @@ def main(argv: list[str] | None = None) -> int:
             fail(exc)
 
     def open_library() -> None:
-        window = holder["window"]
-        window.game_profiles_page._open_games_dialog()
-        step(capture_library, 500)
-
-    def capture_library() -> None:
-        dialog = _dialog("Games for Competitive")
-        if dialog is None:
-            raise RuntimeError("Games dialog did not appear")
-        holder["library_window"] = dialog
-        _capture(dialog, output / "game-library.png")
+        _capture(holder["window"], output / "game-library.png")
         step(open_editor, 200)
 
     def open_editor() -> None:
         window = holder["window"]
-        games = window.game_profiles_page._games_dialog
+        games = window.game_profiles_page.library
         games._open_editor(None)
         step(capture_editor, 400)
 
@@ -238,10 +229,9 @@ def main(argv: list[str] | None = None) -> int:
 
     def close_editor() -> None:
         window = holder["window"]
-        editor = window.game_profiles_page._games_dialog._editor
+        editor = window.game_profiles_page.library._editor
         if editor is not None:
             editor.dialog.close()
-        window.game_profiles_page._games_dialog.dialog.close()
         step(open_preview, 500)
 
     def open_preview() -> None:

@@ -33,7 +33,12 @@ _WRAPPERS = _WINE | _EMULATORS | {
     "epicgameslauncher.exe", "minigalaxy", "legendary", "heroic.appimage",
 }
 _ROM = {".iso", ".chd", ".cue", ".rvz", ".gcm", ".nes", ".gba", ".gb", ".gbc",
-        ".smc", ".sfc", ".z64", ".n64", ".nds", ".3ds", ".nsp", ".xci", ".zip"}
+        ".smc", ".sfc", ".z64", ".n64", ".nds", ".3ds", ".nsp", ".xci", ".zip", ".7z"}
+
+
+def suggestion_only(path: str) -> bool:
+    suffix = Path(path).suffix.lower()
+    return suffix == ".exe" or suffix in _ROM
 
 
 def game_file(path: str) -> bool:
@@ -93,7 +98,8 @@ def running_files(
                 if exe in wanted:
                     matched.add(entry.name)
                     found.add(exe)
-                    native.add(exe)
+                    if not suggestion_only(exe):
+                        native.add(exe)
                 elif runner in runners:
                     with (directory / "cmdline").open("rb") as stream:
                         argv = stream.read(16384).split(b"\0")[:-1]

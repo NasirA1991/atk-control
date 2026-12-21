@@ -405,7 +405,18 @@ def check_game_profiles(application: Adw.Application) -> None:
             observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
-        assert "Amber Summit" in page.linked_subtitle.get_text()
+        assert page.library._rows[first].get_selected() == 1
+        with patch.object(page, "offer_detection"):
+            page.library._rows[first].set_selected(4)
+            assert service.links()[first] == 4 and service.links()[second] == 1
+            page.library._rows[first].set_selected(0)
+            assert first not in service.links()
+            page.library._rows[first].set_selected(1)
+        page.library.search.set_text("amber")
+        page.library._search_changed()
+        assert list(page.library._rows) == [first]
+        page.library.search.set_text("")
+        page.library._search_changed()
         assert page.session_pill.get_text() == ("OFF" if flatpak else "IDLE")
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
@@ -486,6 +497,7 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.end_button.get_sensitive()
         assert not page.start_button.get_visible()
         assert not page.target_dropdown.get_sensitive()
+        assert page.manual.get_expanded()
         assert page.session_pill.get_text() == "ACTIVE"
         assert page.current_caption.get_text() == "Return to"
         assert page.current_name.get_text() == "Competitive"
@@ -498,6 +510,14 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert manager.view.phase == "idle"
         assert page.start_button.get_visible()
         assert not page.end_button.get_visible()
+
+        for index in range(13):
+            assert service.add_manual_game(f"Extra {index}")
+        page.refresh()
+        assert len(page.library._rows) == page.library.PAGE_SIZE
+        page.library._turn(1)
+        assert len(page.library._rows) == 16 - page.library.PAGE_SIZE
+        page.library._turn(-1)
 
         assert session_recovery.write_record(
             session_id="smoke-recovery",

@@ -63,18 +63,19 @@ cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES.m
 1. **Connect** the USB cable or receiver, wake the mouse and open **ATK Control**. If prompted, [fix device permissions](docs/INSTALLATION.md#hid-permissions) and reconnect once.
 2. **Check the active mouse and profile** on **Device**. With several receivers connected, the app can switch mice if one disconnects.
 3. **Choose a control** on **DPI**, **Buttons** or **Performance**. Edits apply directly to the mouse. Wait for the app to finish before unplugging it.
-4. **Optional: link games.** Name a profile on **Device**. In **Game Profiles**,
-   select it under **Use profile**, then choose **Link games**. Several games
-   can share one profile. Linking a game does not switch the mouse.
+4. **Optional game profiles.** Name your onboard profiles on **Device**.
+   Open **Game Profiles** and choose a profile beside each game.
 
 Want to explore without touching your mouse? Run `atk-control --demo` from a native installation.
 
 ## Game Profiles (Beta)
 
-**Names and games are local; the mouse keeps its own settings.** Give the four
-onboard profiles names on **Device**, add games manually or scan the local
-library on a native install, link them to a target profile and review each
-profile's last observed settings.
+Choose **Scan for games** on a native install. Search by game or launcher,
+then pick a profile beside each title. Several games can share a profile.
+Assignments are saved locally and leave the current mouse profile alone.
+
+Missing a game? Choose **Add game** and select its executable, Windows
+`.exe` or ROM. You can also give it a name and icon yourself.
 
 <img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and a launch preference">
 
@@ -92,7 +93,7 @@ falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
 when the game is unknown.
 
 Detection and automatic switching are opt-in. Flatpak supports manual sessions
-and the optional shared GameMode signal under **GameMode settings**.
+and the optional shared GameMode signal under **Manual session → GameMode settings**.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in
@@ -111,8 +112,8 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 | ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Preferences with tray selector, monochrome appearance, startup options and battery notifications](docs/screenshots/preferences.png) |
 | **Connection help · Find a missing mouse** | **Tray · Choose how to show battery life** |
 | ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, percentage, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
-| **Game Profiles · Link local games** | **Preview last observed settings** |
-| <img src="docs/screenshots/game-library.png" width="430" alt="Game library for a profile with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with the scope-unverified notice and last-seen settings"> |
+| **Game Profiles · Choose a profile per game** | **Preview last observed settings** |
+| <img src="docs/screenshots/game-library.png" width="430" alt="Game list with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with the scope-unverified notice and last-seen settings"> |
 | **Manual gaming session** | **Previous session recovery** |
 | <img src="docs/screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
 

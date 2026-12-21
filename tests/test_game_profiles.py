@@ -611,6 +611,42 @@ class ServiceTests(unittest.TestCase):
     def service(self) -> GameProfileService:
         return GameProfileService(GameProfileStore.load(self.path))
 
+    def test_scan_cannot_enable_file_detection_for_existing_link(self):
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        item = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item")
+        self.assertTrue(service.merge_scan([item]))
+        self.assertTrue(service.assign_game(item.id, 2, service.active_id))
+        updated = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item",
+                                context_path="/games/new")
+        self.assertTrue(service.merge_scan([updated]))
+        self.assertFalse(service.game(item.id).context_path)
+        self.assertTrue(service.assign_game(item.id, 0, service.active_id))
+        self.assertTrue(service.merge_scan([updated]))
+        self.assertEqual(service.game(item.id).context_path, "/games/new")
+
+    def test_inline_assignment_preserves_peers_and_rejects_stale_mouse(self):
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        first = service.active_id
+        a = service.add_manual_game("One")
+        b = service.add_manual_game("Two")
+        self.assertTrue(service.assign_game(a, 1, first))
+        self.assertTrue(service.assign_game(b, 1, first))
+        self.assertTrue(service.assign_game(a, 4, first))
+        self.assertEqual(service.links(), {a: 4, b: 1})
+        for invalid in (True, -1, 5):
+            self.assertFalse(service.assign_game(b, invalid, first))
+        self.assertFalse(service.assign_game("unknown", 1, first))
+        self.assertTrue(service.assign_game(b, 0, first))
+        self.assertEqual(service.links(), {a: 4})
+        service.disconnect()
+        self.assertFalse(service.assign_game(a, 3, first))
+        service.observe(state_for(rf_id="A4 19 7D"), info_for("USB-2"), generation=2)
+        self.assertFalse(service.assign_game(a, 3, first))
+        self.assertEqual(service.links(), {})
+        self.assertEqual(self.service().store.links(first), {a: 4})
+
     def test_strong_mouse_is_auto_enrolled_and_names_persist(self) -> None:
         service = self.service()
         callbacks: list[bool] = []

@@ -31,16 +31,17 @@ command itself still uses the onboard number.
 2. **Adjust the mouse.** Edits on **DPI**, **Buttons** and **Performance**
    apply directly. Which settings are stored separately for each profile
    depends on the mouse. Switch back to your everyday profile when finished.
-3. **Pick the gaming profile.** In **Game Profiles**, choose “Competitive”
-   under **Use profile**. This selects the target for links and sessions.
-   Your everyday profile stays active until you start a session.
-4. **Link games.** Choose **Link games**, then select one or more games.
-   Use **Scan games** on native installs or **Add game manually** to enter a
-   title and optionally a path and icon. Games sharing a profile use the same
-   settings. Linking alone never starts a session.
-5. **Review settings.** **Mouse settings** shows the active profile live, and
-   the target's last verified snapshot with its age. **SCOPE UNVERIFIED** is
-   intentional: field-level storage has not been tested across two banks.
+3. **Find your game.** Open **Game Profiles** and select **Scan for games**
+   on a native install. Search by title or launcher. Use **Add game** for a
+   missing title. Choosing an executable or ROM fills in an empty name.
+   You can edit it and choose an image.
+4. **Assign a profile.** Pick “Competitive” beside each game that should
+   use it. Choose **Unassigned** to remove a link. Each change saves
+   immediately for this mouse. It leaves your current profile alone.
+5. **Review settings.** Expand **Manual session**, select a profile and
+   choose **View settings**. The active profile shows live values. Other
+   profiles show their last verified snapshot and its age. The manual
+   choice is independent of the assignments above.
 6. **Choose what happens at launch.** The first time you link a detectable
    game, ATK Control offers suggestions. You can change your choice under
    **When a game starts**. Existing Steam users can choose **Include game files**
@@ -54,7 +55,7 @@ command itself still uses the onboard number.
 
 ### Manual Start and End
 
-**Start gaming session** requests a guarded switch to the selected target. The
+Expand **Manual session** and select a profile. **Start gaming session** requests a guarded switch to the selected target. The
 page locks the target while the session is starting, active or restoring.
 **End and restore** returns to the profile that was active when the session
 started.
@@ -78,12 +79,20 @@ overwriting that choice.
 when Steam reports their processes. The fallback systemd scope observer can
 only suggest a profile. The Steam-only diagnostic is `atkctl detect-games`.
 
-**Other launchers** can export game shortcuts. A direct absolute executable
-path can be recognized during the scan. If the shortcut opens a launcher
-instead, edit the entry and choose the actual game file. You can also add a
-game manually. ATK Control never executes the shortcut. The
-[launcher research](research/launchers.md) covers inventory formats, icon
-locations and the limits of launch and exit detection.
+**Other launchers.** The native scan checks local records for Heroic,
+Legendary, Faugus, Lutris, Bottles, Prism Launcher, Minigalaxy and Epic Games
+Launcher. It also reads exported game shortcuts and RetroArch playlists.
+Epic manifests are checked under `WINEPREFIX` or the default `~/.wine`.
+Custom installations and unsupported metadata formats can be missed.
+
+A launcher can list a game without revealing when it runs. If a row says
+**Choose a file to detect**, use its pencil button to select the game's
+executable or ROM. A shared launcher such as Java cannot identify a specific
+game. Use a manual session if the launcher hides the path.
+
+Scans run on request. ATK Control never runs shortcut commands or downloads
+artwork. When no suitable local icon is available, the game shows initials.
+See the [launcher research](research/launchers.md) for file formats and limits.
 
 | Evidence | Suggest | Automatic |
 | --- | --- | --- |
@@ -125,7 +134,7 @@ its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 ### Automatic GameMode switching — opt in, default off
 
-Open **GameMode settings** and turn on **Switch with GameMode** if you want the selected target
+Open **Manual session → GameMode settings** and turn on **Switch with GameMode** if you want the selected target
 during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
 when this setting is on and a writable mouse is connected.
@@ -182,6 +191,7 @@ start while an unresolved record exists.
 | Local names, links, library, previews, recovery | Yes | Yes | An enrolled saved mouse; no profile write required |
 | Read-only profile data on a read-only mouse | Yes | Yes | The page warns and keeps previews available |
 | Steam library inventory | Yes, on-demand | No host scan | Native: reads local `appmanifest_*.acf` and library folders. No Steam credentials or login database is read. |
+| Other launcher records | Yes, on demand | No host scan | Local installation metadata can supply a title, icon and game path. |
 | Exported desktop shortcuts | Yes, on-demand | No host scan | Native: game shortcuts only; known launcher IDs are filtered; absolute icons must validate. |
 | RetroArch playlists | Yes, on-demand | No host scan | Native: local ROM files or existing ZIP and 7z containers. The scanner skips missing files. |
 | Manual game entries and file icons | Yes | Yes | File picker; icons are copied into the private store. |

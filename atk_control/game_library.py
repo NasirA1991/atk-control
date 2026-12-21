@@ -1,7 +1,6 @@
 """On-demand local game-library discovery.
 
-Only bounded, local metadata is read: Steam appmanifest/library files, exported
-desktop shortcuts and local RetroArch playlists.  No account databases, logs,
+Only bounded local launcher metadata, exported shortcuts and playlists are read.  No account databases, logs,
 process lists, network requests or launch commands are used.  Callers choose
 when to run this module; nothing here starts a background scan.
 """
@@ -576,7 +575,9 @@ def _scan_desktop_file(path: Path, directory: Path, desktop_id: str) -> GameCand
     if title is None or len(f"desktop:{desktop_id}".encode("utf-8")) > 200:
         return None
     from .game_files import shortcut_file
+    from .game_inventory import shortcut_key
     return GameCandidate(
+        context=shortcut_key(source, exec_value),
         context_path=shortcut_file(exec_value),
         id=f"desktop:{desktop_id}",
         title=title,
@@ -778,7 +779,11 @@ def scan_installed_games(
     desktop_games, desktop_warnings = scan_desktop_directories(
         _desktop_application_dirs(home_dir, environment)
     )
-    for candidate in desktop_games:
+    from .game_inventory import combine_shortcuts, scan_launchers
+
+    installed, launcher_warnings = scan_launchers(home_dir, environment)
+    warnings.extend(launcher_warnings)
+    for candidate in combine_shortcuts(desktop_games, installed):
         games.setdefault(candidate.id, candidate)
     warnings.extend(desktop_warnings)
     retroarch_games, retroarch_warnings = scan_retroarch_directories(

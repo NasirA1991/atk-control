@@ -34,7 +34,7 @@ observation view; it never writes the mouse.
 | --- | --- |
 | <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with local names, linked games, a simulated running Steam title and the launch preference"> | <img src="screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> |
 | **Game library** | **Profile settings preview** |
-| <img src="screenshots/game-library.png" width="430" alt="Game library dialog with Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and the unverified scope notice"> |
+| <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Desktop, RetroArch, Lutris and manual entries"> | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and the unverified scope notice"> |
 | **Manual game entry** | **Previous session review** |
 | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
 | **Recovery confirmation** | |

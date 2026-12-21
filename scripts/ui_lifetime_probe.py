@@ -23,7 +23,7 @@ import tempfile
 import time
 import weakref
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -147,25 +147,15 @@ class Probe:
     def start_cycle(self) -> bool:
         if self.cycles >= self.args.cycles:
             return self.start_scans()
-        self.page._open_games_dialog()
-        if self.page._games_dialog is None:
-            self.failures.append("library did not open")
-            return False
-        self.refs["library"] = weakref.ref(self.page._games_dialog)
-        self.refs["library_dialog"] = weakref.ref(self.page._games_dialog.dialog)
-        self.schedule(150, self.close_library)
-        return False
-
-    def close_library(self) -> bool:
-        dialog = self.page._games_dialog
-        if dialog is not None:
-            dialog.close()
+        library = self.page.library
+        self.refs["row"] = weakref.ref(next(iter(library._rows.values())))
+        library.search.set_text("no matches anywhere")
+        library._search_changed()
         self.schedule(150, self.after_library)
         return False
 
     def after_library(self) -> bool:
-        self.check_dead("library")
-        self.check_dead("library_dialog")
+        self.check_dead("row")
         loader = getattr(self.page, "_icon_loader", None)
         if loader is not None:
             cache = getattr(loader, "_cache", {})
@@ -174,17 +164,13 @@ class Probe:
             loader.invalidate()
             if not getattr(loader, "_cache", {}):
                 self.icon_invalidated = True
-        if self.page._games_dialog is not None:
-            self.failures.append("library reference not cleared")
-        self.page._open_games_dialog()
-        if self.page._games_dialog is None:
-            self.failures.append("editor library did not open")
-            return False
+        self.page.library.search.set_text("")
+        self.page.library._search_changed()
         self.schedule(150, self.open_editor)
         return False
 
     def open_editor(self) -> bool:
-        dialog = self.page._games_dialog
+        dialog = self.page.library
         if dialog is None:
             self.failures.append("editor parent disappeared")
             return False
@@ -192,25 +178,30 @@ class Probe:
         if dialog._editor is None:
             self.failures.append("editor did not open")
             return False
+        chooser = Mock()
+        chooser.open_finish.return_value = Gio.File.new_for_path(
+            str(Path(_probe_config) / "Game_Test.exe")
+        )
+        dialog._editor._context_chosen(chooser, None)
+        if dialog._editor.name_entry.get_text() != "Game Test":
+            self.failures.append("manual executable did not suggest a game name")
         self.refs["editor"] = weakref.ref(dialog._editor)
         self.refs["editor_dialog"] = weakref.ref(dialog._editor.dialog)
         self.schedule(150, self.close_editor)
         return False
 
     def close_editor(self) -> bool:
-        dialog = self.page._games_dialog
+        dialog = self.page.library
         if dialog is not None and dialog._editor is not None:
             dialog._editor.close()
-        if dialog is not None:
-            dialog.close()
         self.schedule(150, self.after_editor)
         return False
 
     def after_editor(self) -> bool:
         self.check_dead("editor")
         self.check_dead("editor_dialog")
-        if self.page._games_dialog is not None:
-            self.failures.append("editor parent reference not cleared")
+        if self.page.library._editor is not None:
+            self.failures.append("editor reference not cleared")
         self.page._open_preview()
         if self.page._preview_dialog is None:
             self.failures.append("preview did not open")
@@ -276,10 +267,6 @@ class Probe:
         return False
 
     def start_scans(self) -> bool:
-        self.page._open_games_dialog()
-        if self.page._games_dialog is None:
-            self.failures.append("scan library did not open")
-            return self.finish()
         self._scan_patch = patch.object(
             game_library,
             "scan_installed_games",
@@ -291,16 +278,15 @@ class Probe:
 
     def run_scan(self) -> bool:
         if self.scans >= 3:
-            self.page._games_dialog.close()
             self.schedule(150, self.finish)
             return False
         self.scans += 1
-        self.page._games_dialog._scan_games()
+        self.page.library._scan_games()
         self.schedule(100, self.after_scan)
         return False
 
     def after_scan(self) -> bool:
-        if self.page._games_dialog is not None and self.page._games_dialog._scanning:
+        if self.page.library is not None and self.page.library._scanning:
             self.schedule(50, self.after_scan)
             return False
         self.schedule(50, self.run_scan)
@@ -313,8 +299,8 @@ class Probe:
         loader = getattr(self.page, "_icon_loader", None)
         if loader is not None:
             loader.close()
-        if self.page._games_dialog is not None:
-            self.page._games_dialog.close()
+        if self.page.library is not None:
+            self.page.library.close()
         if self.manager is not None:
             self.manager.close()
         self.window.destroy()

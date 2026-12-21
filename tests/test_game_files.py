@@ -31,6 +31,8 @@ class FileDetectionTests(unittest.TestCase):
             proc = Path(directory)
             for pid, (exe, args) in enumerate([
                 ("/games/native", []),
+                ("/games/test.exe", []),
+                ("/games/a.gba", []),
                 ("/usr/bin/wine64-preloader", [r"Z:\games\test.exe"]),
                 ("/usr/bin/retroarch", ["/games/a.gba"]),
                 ("/usr/bin/other", ["/games/other"]),

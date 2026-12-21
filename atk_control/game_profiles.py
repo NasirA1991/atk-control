@@ -704,6 +704,7 @@ class GameProfileStore:
     ) -> None:
         self.path = Path(path)
         self._data = data
+        self.library_revision = 0
         self.writable = writable
         self.error = error
 
@@ -771,6 +772,8 @@ class GameProfileStore:
         except OSError:
             self.error = "Could not save local profile data."
             return False
+        if self._data["games"] != validated["games"]:
+            self.library_revision += 1
         self._data = validated
         self.error = None
         return True
@@ -972,6 +975,10 @@ class GameProfileStore:
                 existing["title"] = normalized["title"]
             if not existing["icon_custom"]:
                 existing["icon"] = normalized["icon"]
+            if not existing["context_path"] and not any(
+                game_id in entry["links"] for entry in candidate["enrollments"].values()
+            ):
+                existing["context_path"] = normalized["context_path"]
             existing["source"] = normalized["source"]
             existing["provider"] = normalized["provider"]
             existing["provider_id"] = normalized["provider_id"]
@@ -1577,6 +1584,22 @@ class GameProfileService:
         saved = self.store.remove_game(game_id)
         self._publish(notify=True)
         return saved
+
+    def assign_game(self, game_id: str, slot: int, enrollment: str) -> bool:
+        """Change one link in one atomic store update. Zero means unassigned."""
+        if not enrollment or enrollment != self._active or type(slot) is not int:
+            return False
+        links = self.links()
+        current = links.get(game_id, 0)
+        if not 0 <= slot <= PROFILE_COUNT or self.game(game_id) is None:
+            return False
+        if current == slot:
+            return True
+        target = slot or current
+        ids = [key for key, value in links.items() if value == target and key != game_id]
+        if slot:
+            ids.append(game_id)
+        return self.set_game_links(target, ids)
 
     def set_game_links(self, slot: int, game_ids: Sequence[str]) -> bool:
         if self._active is None:

@@ -36,17 +36,18 @@ These can be run without switching a physical profile.
 - [ ] Two identical weak-identity mice do not silently share names or links.
   Confirm each saved mouse for the current connection and verify the selection
   on reconnect.
-- [ ] Add a manual game with a title, shortcut path and PNG, JPEG and WebP
+- [ ] Add a manual game with a title, executable path and PNG, JPEG and WebP
   icons. Confirm the icon is copied into the private store and the source file
   is untouched. Clear the icon and confirm the fallback avatar.
-- [ ] Link games to the target. Close and reopen the page, then verify the
-  links persist. Change the target and verify the linked list follows it.
+- [ ] Assign two games to one profile, move one and choose **Unassigned**
+  for the other. Restart and verify both choices. Changing the manual
+  session target must leave those assignments unchanged.
 - [ ] Search/filter the library, remove a local game, and verify profile links
   to that game are removed without touching the game or launcher files.
 - [ ] Native install: scan on demand and compare discovered Steam entries,
-  desktop shortcuts and RetroArch playlists with the files you expect. Confirm
+  launcher records, exported shortcuts and RetroArch playlists with the files you expect. Confirm
   no credentials or login databases are read.
-- [ ] Flatpak: **Scan games** is unavailable; manual entries, file-picker icons
+- [ ] Flatpak: **Scan for games** is unavailable; manual entries, file-picker icons
   and linking work without extra filesystem permission.
 - [ ] Preview each profile: the active one is live; another profile shows its
   last snapshot with age and **SCOPE UNVERIFIED**. Nothing is written when you
@@ -231,8 +232,8 @@ The checked results are in
 - [ ] After repeated start/end cycles, confirm at most one source observer and
   no accumulating session timers or objects. The 0.10.0 tray style-chooser
   retention defect should remain fixed: closed choosers must be released.
-- [ ] Run `scripts/ui_lifetime_probe.py` and confirm the library, editor,
-  preview and recovery dialogs leave no retained instances; repeated scans
+- [ ] Run `scripts/ui_lifetime_probe.py` and confirm filtered rows and closed
+  editor, preview and recovery dialogs are released. Confirm that repeated scans
   finish and the icon cache can be invalidated.
 - [ ] The fake HID probe must still show the same read counts and zero writes.
 
