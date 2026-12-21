@@ -987,15 +987,22 @@ class V2Transport(CompxTransport):
                         f"status 0x{header[1]:02x}, target {header[3]} (expected {target}), "
                         f"declared length {header[5]}, available {len(header) - 6}"
                     )
-                # The 1216 NearLink frame documented in #10 has fixed
-                # 3b 00 and trailing 3c, even when requesting target 1.
-                # Require that exact envelope. Keep discovery target-strict.
+                # The 1216 NearLink family can answer mouse-targeted
+                # commands with target 0. The 0.10.1 attempt required the
+                # exact 3b 00 / trailing 3c layout from one capture; the
+                # #31 report shows that this was too narrow (status 0,
+                # target 0, declared length 6, available 57). Do not require
+                # framing bytes the report does not disclose. Keep the fixed
+                # report length, target distinction, command echo, status,
+                # payload bounds and feature-probe restriction.
                 fixed = header[3] != target
                 if fixed and not (
                     self.nearlink_nano and target == V2_TARGET_MOUSE
+                    and header[3] == V2_TARGET_DONGLE
+                    and header[1] == 0
                     and command != V2_CMD_READ_FEATURES
-                    and len(header) == 63 and header[2:4] == b"\x3b\x00"
-                    and header[62] == 0x3C and header[5] <= 56
+                    and len(header) == 63
+                    and header[5] <= len(header) - 6
                 ):
                     continue
                 payload = decode_v2_reply(raw, command)
