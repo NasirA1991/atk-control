@@ -1,0 +1,6 @@
+game:
+  exe: SyntheticGame.exe
+  prefix: /home/synthetic/Games/Lutris/Prefixes/SyntheticLutrisGame
+  args: ''
+wine:
+  version: synthetic-wine

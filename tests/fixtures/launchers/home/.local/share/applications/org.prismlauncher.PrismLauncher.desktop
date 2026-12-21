@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=Prism Launcher
+Type=Application
+Terminal=false
+Exec=prismlauncher %U
+StartupNotify=true
+Icon=org.prismlauncher.PrismLauncher
+Categories=Game;ActionGame;AdventureGame;Simulation;
+StartupWMClass=PrismLauncher

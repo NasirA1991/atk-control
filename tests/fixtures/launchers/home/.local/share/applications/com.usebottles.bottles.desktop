@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Bottles
+Icon=com.usebottles.bottles
+Exec=bottles %u
+TryExec=bottles
+Terminal=false
+Type=Application
+Categories=Utility;Game;Graphics;3DGraphics;Emulator;GNOME;GTK;

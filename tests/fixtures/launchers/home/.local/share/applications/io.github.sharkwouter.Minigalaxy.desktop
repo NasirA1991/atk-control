@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Minigalaxy
+GenericName=GOG client
+Exec=minigalaxy
+Icon=io.github.sharkwouter.Minigalaxy
+Type=Application
+Categories=Game;
+StartupWMClass=minigalaxy
