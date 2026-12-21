@@ -76,6 +76,9 @@ Assignments are saved locally and leave the current mouse profile alone.
 
 Missing a game? Choose **Add game** and select its executable, Windows
 `.exe` or ROM. You can also give it a name and icon yourself.
+AppImage bundles and shebang scripts can be named and used in manual sessions,
+but they are labelled **Manual switching only** because the running process is
+not the selected file.
 
 <img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and a launch preference">
 

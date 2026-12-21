@@ -77,11 +77,15 @@ overwriting that choice.
 
 **Steam** works with native Steam activity logs, including Proton titles
 when Steam reports their processes. The fallback systemd scope observer can
-only suggest a profile. The Steam-only diagnostic is `atkctl detect-games`.
+only suggest a profile. A bounded tail of the activity log establishes
+already-running Steam titles as an ignored baseline when the log is attached,
+so a later launch cannot hide a pre-existing linked title. The Steam-only
+diagnostic is `atkctl detect-games`.
 
 **Other launchers.** The native scan checks local records for Heroic,
 Legendary, Faugus, Lutris, Bottles, Prism Launcher, Minigalaxy and Epic Games
-Launcher. It also reads exported game shortcuts and RetroArch playlists.
+Launcher. It also reads exported game shortcuts, RetroArch playlists and
+RPCS3 `games.yml` mappings.
 Epic manifests are checked under `WINEPREFIX` or the default `~/.wine`.
 Custom installations and unsupported metadata formats can be missed.
 
@@ -90,8 +94,17 @@ A launcher can list a game without revealing when it runs. If a row says
 executable or ROM. A shared launcher such as Java cannot identify a specific
 game. Use a manual session if the launcher hides the path.
 
+Some selected files cannot be tied back to a process: AppImage bundles
+re-execute their mounted payload and shebang scripts run through an
+interpreter. ATK Control keeps them for naming, icons and manual sessions, but
+labels them **Manual switching only** instead of promising automatic detection.
+
 Scans run on request. ATK Control never runs shortcut commands or downloads
 artwork. When no suitable local icon is available, the game shows initials.
+If a scanned entry disappears, it is marked **Not found in last scan** without
+removing it or its profile assignments. A launcher-derived file path is
+refreshed on a later scan only while the entry is unlinked and you have not
+chosen or cleared a file yourself.
 See the [launcher research](research/launchers.md) for file formats and limits.
 
 | Evidence | Suggest | Automatic |
@@ -101,13 +114,14 @@ See the [launcher research](research/launchers.md) for file formats and limits.
 | Exact Wine file argument, including a Z-drive path | Yes | No |
 | Exact ROM argument in a recognized emulator | Yes | No |
 | Steam systemd scope | Yes | No |
-| Launcher ID alone, hidden process, unresolvable Wine drive, or missing path | Manual | No |
+| AppImage, shebang script, wrapper, launcher ID alone, hidden process, unresolvable Wine drive, or missing path | Manual | No |
 
 Only native installs monitor linked games. With Steam links alone the observer
 is event-driven. Linking game files with permission adds a background check
 every four seconds for your own processes. It compares executable paths and
 checks arguments for known Wine and emulator runners. No additional launch
-options are needed. Short launches and games that hide their file can be missed.
+options are needed. Matching resolves symlinked executable paths. Short
+launches and games that hide their file can be missed.
 
 Automatic switching requires a uniquely identified, writable mouse. The
 observer waits for three seconds of inactivity before arming and one second
@@ -191,13 +205,14 @@ start while an unresolved record exists.
 | Local names, links, library, previews, recovery | Yes | Yes | An enrolled saved mouse; no profile write required |
 | Read-only profile data on a read-only mouse | Yes | Yes | The page warns and keeps previews available |
 | Steam library inventory | Yes, on-demand | No host scan | Native: reads local `appmanifest_*.acf` and library folders. No Steam credentials or login database is read. |
-| Other launcher records | Yes, on demand | No host scan | Local installation metadata can supply a title, icon and game path. |
+| Other launcher records | Yes, on demand | No host scan | Local installation metadata can supply a title, icon and game path. Readers cover Heroic, Legendary, Lutris, Faugus, Bottles, Prism Launcher, Minigalaxy and Epic. |
 | Exported desktop shortcuts | Yes, on-demand | No host scan | Native: game shortcuts only; known launcher IDs are filtered; absolute icons must validate. |
 | RetroArch playlists | Yes, on-demand | No host scan | Native: local ROM files or existing ZIP and 7z containers. The scanner skips missing files. |
+| RPCS3 mappings | Yes, on-demand | No host scan | Native: `games.yml` title IDs to existing game directories. Titles come from `PARAM.SFO` or the directory name. |
 | Manual game entries and file icons | Yes | Yes | File picker; icons are copied into the private store. |
 | Manual profile switching | Yes | Yes | The model must expose a writable profile control. Read-only and telemetry-only devices cannot switch. |
 | GameMode automatic switching | Yes, opt-in | Yes, opt-in | Requires a strong mouse identity and GameMode portal version 4 with a valid `Active` boolean. Default off. |
-| Steam launch observation | Yes, opt-in | Unavailable | Native source is Steam's local activity log, with Steam user scopes as fallback. Only linked Steam titles are shown. |
+| Steam launch observation | Yes, opt-in | Unavailable | Native source is Steam's local activity log, with a bounded startup-tail baseline and Steam user scopes as fallback. Only linked Steam titles are shown. |
 | Linked game switching | Yes, opt-in | Unavailable | Steam process activity or an exact native executable path. |
 
 Automatic sessions need a stable identity. For a wireless mouse, ATK

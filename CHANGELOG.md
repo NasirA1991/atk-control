@@ -36,6 +36,19 @@
 - Improved Game Profiles stability. Filtered rows and closed dialogs release
   their signal handlers and objects. Repeated scans and icon-cache
   invalidation were measured.
+- Steam detection now seeds an ignored baseline from a bounded tail of the
+  activity log, checks pidfd support before claiming observation, and treats a
+  failed or invalidated Steam scope as lost evidence rather than a clean exit.
+- Library discovery covers modern Lutris data roots and `pga_path`, configured
+  Prism instance roots, Bottles custom and Steam-managed paths, extra local
+  artwork fallbacks, Faugus category lists, legacy Steam library folders and
+  RPCS3 `games.yml` entries with local `PARAM.SFO` titles.
+- Rescans mark disappeared scanned games as **Not found in last scan** instead
+  of deleting them. Profile links and manual entries stay intact; a
+  launcher-derived file path refreshes until the user chooses or clears one.
+- File matching resolves symlinked executables and covers more emulator
+  formats. AppImage and shebang-script selections are labelled **Manual
+  switching only** rather than being advertised as detectable.
 - Hardened enrolled-mouse identity: a receiver's USB serial or HID identifier
   cannot stand in for the paired mouse, RF identifiers are normalized, and
   placeholder or incomplete identifiers remain weak. GameMode source

@@ -99,7 +99,9 @@ approved manual session from section B, so treat that action as a write.
   click the button for this check.
 - [ ] With a linked Steam title already running before detection is enabled
   (or before the app starts), enable detection and confirm that title is not
-  suggested until it exits and launches again.
+  suggested until it exits and launches again. With automatic switching on,
+  start a second linked title while the first is still running and confirm no
+  switch occurs while both are present.
 - [ ] Click **Use <profile>** only under section B approval. Confirm a manual
   session starts for that profile, the starting profile is recorded, and
   **End and restore** returns to it. Detection must not switch again by itself.
@@ -109,6 +111,11 @@ approved manual session from section B, so treat that action as a write.
 - [ ] Rotate or truncate the Steam log while a suggestion is visible. Confirm
   the suggestion clears and no profile write occurs. Disconnect the mouse and
   confirm detection stops and resumes only after reconnect.
+- [ ] Add an AppImage or a shebang script as a game file and confirm the row
+  says **Manual switching only**; the scan must not promise automatic matching.
+- [ ] Remove a scanned game directory, rescan and confirm the row says
+  **Not found in last scan** while its profile assignment remains. Restore the
+  directory, rescan and confirm the label clears.
 - [ ] Run a real-launch matrix (native Steam Linux, Proton, non-Steam shortcut,
   Flatpak Steam, and a host without systemd) and record starts, missed starts,
   lingering helpers, crashes and exit timing. Do not claim title compatibility
