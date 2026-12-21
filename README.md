@@ -63,10 +63,9 @@ cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES.m
 1. **Connect** the USB cable or receiver, wake the mouse and open **ATK Control**. If prompted, [fix device permissions](docs/INSTALLATION.md#hid-permissions) and reconnect once.
 2. **Check the active mouse and profile** on **Device**. With several receivers connected, the app can switch mice if one disconnects.
 3. **Choose a control** on **DPI**, **Buttons** or **Performance**. Edits apply directly to the mouse. Wait for the app to finish before unplugging it.
-4. **Optional: organize profiles.** Open **Game Profiles** to give the four
-   profiles local names, add a local game library, link games and preview the
-   last observed settings. Use **Start gaming session** for a manual switch, or
-   opt in to automatic switching on a shared GameMode signal.
+4. **Optional: link games.** Name a profile on **Device**. In **Game Profiles**,
+   select it under **Use profile**, then choose **Link games**. Several games
+   can share one profile. Linking a game does not switch the mouse.
 
 Want to explore without touching your mouse? Run `atk-control --demo` from a native installation.
 

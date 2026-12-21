@@ -156,7 +156,9 @@ class GameProfilesPage:
         )
         self.target_dropdown.set_hexpand(True)
         self.target_dropdown.connect("notify::selected", self._target_changed)
-        self.window._setting_row("Use profile", "", self.target_dropdown, body)
+        self.window._setting_row(
+            "Use profile", "Choose an onboard profile set up in Device.", self.target_dropdown, body
+        )
         body.append(Gtk.Separator())
 
         linked = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)

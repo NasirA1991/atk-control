@@ -29,20 +29,19 @@ command itself still uses the onboard number.
 
 ## Set up
 
-1. **Name the four profiles.** Open **Device**. The name fields under
-   **Onboard profiles** are local labels. Clear a field and save to reset it to
-   `Profile 1`–`Profile 4`. No mouse setting changes when you rename a profile.
-2. **Build a local game library.** On **Game Profiles**, choose **Link games**
-   for the selected target. **Add game manually** accepts a title, an optional
-   shortcut/executable/ROM path and an optional PNG, JPEG or WebP icon.
-   **Scan games** is available in a native install.
-3. **Link games.** Check the games that belong to the selected profile. The
-   page shows the links for the current target; links are local metadata and
-   do not launch or modify a game.
-4. **Choose the target.** The **Use profile** selector controls which profile
-   the next manual or automatic session uses. A saved target is remembered per
-   enrolled mouse. If no target has been saved, the page avoids the current
-   profile: profile 2 when the current profile is 1, otherwise profile 1.
+1. **Choose an onboard profile.** On **Device**, select the number you want
+   to edit. This switches the mouse. You can give it a local name such as
+   “Competitive”. Saving the name only changes the label on this computer.
+2. **Adjust the mouse.** Edits on **DPI**, **Buttons** and **Performance**
+   apply directly. Which settings are stored separately for each profile
+   depends on the mouse. Switch back to your everyday profile when finished.
+3. **Pick the gaming profile.** In **Game Profiles**, choose “Competitive”
+   under **Use profile**. This selects the target for links and sessions.
+   Your everyday profile stays active until you start a session.
+4. **Link games.** Choose **Link games**, then select one or more games.
+   Use **Scan games** on native installs or **Add game manually** to enter a
+   title and optionally a path and icon. Games sharing a profile use the same
+   settings. Linking alone never starts a session.
 5. **Review settings.** **Mouse settings** shows the active profile live, and
    the target's last verified snapshot with its age. **SCOPE UNVERIFIED** is
    intentional: field-level storage has not been tested across two banks.

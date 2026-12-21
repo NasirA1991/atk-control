@@ -264,6 +264,60 @@ class WorkerSafetyTests(unittest.TestCase):
         worker._disconnect.assert_called_once()
         self.assertIn("offline", worker._disconnect.call_args.args[0].lower())
 
+    def test_receiver_waits_for_full_settings_before_resuming(self) -> None:
+        for online in (False, None):
+            with self.subTest(online=online):
+                publish, link = Mock(), Mock()
+                worker = DeviceWorker(publish, link)
+                controller = Mock(path="/dev/test")
+                controller.info.is_receiver = True
+                worker._controller = controller
+                worker._state = MouseState(profile=2, feature_access={"dpi": "writable"})
+                worker._last_full = time.monotonic()
+                controller.read_live.return_value = MouseState(receiver_online=online)
+                awake = MouseState(profile=3, receiver_online=True)
+                controller.read_full.return_value = awake
+                with patch("atk_control.worker.os.path.exists", return_value=True):
+                    worker.submit("set_profile", 4)
+                    self.assertFalse(worker._poll())
+                    publish.assert_not_called()
+                    self.assertTrue(worker.waiting_for_mouse)
+                    self.assertFalse(worker.state.can_write("dpi"))
+                    worker.submit("set_profile", 1)
+                    self.assertFalse(worker._pending)
+                    self.assertTrue(worker._poll())
+                controller.read_full.assert_called_once()
+                self.assertFalse(worker.waiting_for_mouse)
+                link.assert_called_with(True, None)
+                publish.assert_called_once_with(awake, set())
+
+    def test_sleep_reconnect_rejects_partial_snapshot_until_receiver_removed(self) -> None:
+        publish = Mock()
+        worker = DeviceWorker(publish, Mock())
+        controller = Mock(path="/dev/test")
+        info = controller.info
+        info.path = controller.path
+        info.is_receiver = True
+        info.product_id = 0
+        info.product_name = "Test receiver"
+        worker._controller = controller
+        worker._state = MouseState(profile=1, via_receiver=True)
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            worker._disconnect("Mouse asleep")
+        self.assertTrue(worker.waiting_for_mouse)
+        controller.open.side_effect = [
+            MouseState(receiver_online=False), MouseState(receiver_online=None)
+        ]
+        with patch("atk_control.worker.discover", side_effect=[[info], [info], []]), (
+            patch("atk_control.worker.controller_for", return_value=controller)
+        ):
+            self.assertFalse(worker._connect())
+            self.assertFalse(worker._connect())
+            self.assertTrue(worker.waiting_for_mouse)
+            self.assertFalse(worker._connect())
+            self.assertFalse(worker.waiting_for_mouse)
+        publish.assert_not_called()
+
     def test_offline_paired_mouse_disconnects_after_two_polls(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()
@@ -272,6 +326,7 @@ class WorkerSafetyTests(unittest.TestCase):
         controller.read_live.return_value = MouseState(
             model_name="VXE R1 Pro", receiver_online=False, battery=90
         )
+        controller.read_full.return_value = controller.read_live.return_value
         worker._controller = controller
         worker._last_full = time.monotonic()
         worker._disconnect = Mock()

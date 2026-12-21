@@ -170,7 +170,9 @@ class DeviceWorker:
         self._controller: Controller | V2Controller | None = None
         self._connected = False
         self._last_link_error: str | None = None
-        self._last_link_key: tuple[bool, str | None] | None = None
+        self._waiting_path: str | None = None
+        self._waiting_model: tuple[int | None, int | None] | None = None
+        self._last_link_key: tuple[bool, str | None, bool] | None = None
         self._last_emit = 0.0
         self._last_full = 0.0
         self._query_misses = 0
@@ -197,6 +199,10 @@ class DeviceWorker:
         thread = self._thread
         if thread and thread.is_alive():
             thread.join(timeout)
+
+    @property
+    def waiting_for_mouse(self) -> bool:
+        return self._waiting_path is not None
 
     @property
     def connected(self) -> bool:
@@ -292,6 +298,8 @@ class DeviceWorker:
         operation = _PendingOperation(method, args, key or method, guard)
         cancelled: _AutomationRequest | None = None
         with self._lock:
+            if self.waiting_for_mouse:
+                return
             if method not in _READ_ONLY_METHODS:
                 self._manual_revision += 1
                 cancelled = self._automation_request
@@ -367,7 +375,7 @@ class DeviceWorker:
             ):
                 return False
         with self._lock:
-            if self._controller is None:
+            if self._controller is None or self.waiting_for_mouse:
                 return False
             if self._automation_request is not None or self._automation_active is not None:
                 return False
@@ -583,7 +591,7 @@ class DeviceWorker:
             logger.exception("state callback failed")
 
     def _emit_link(self, connected: bool, error: str | None = None) -> None:
-        key = (connected, error)
+        key = (connected, error, self.waiting_for_mouse)
         self._connected = connected
         self._last_link_error = error
         if key == self._last_link_key:
@@ -606,6 +614,8 @@ class DeviceWorker:
     def _connect(self) -> bool:
         candidates = discover()
         with self._lock:
+            if not any(i.path == self._waiting_path and i.is_receiver for i in candidates):
+                self._waiting_path = None
             self._available = candidates
             self._permission_denied = False
             self._permission_path = None
@@ -626,6 +636,13 @@ class DeviceWorker:
             controller = controller_for(info)
             try:
                 state = controller.open()
+                still_missing = (
+                    info.path == self._waiting_path and state.profile is None
+                    and self._waiting_model == (state.cid, state.mid)
+                )
+                if info.is_receiver and (state.receiver_online is False or still_missing):
+                    controller.close()
+                    raise ProtocolError("The paired mouse is offline.")
             except PermissionDenied:
                 if denied_path is None:
                     denied_path = info.path
@@ -651,6 +668,7 @@ class DeviceWorker:
                 continue
             self._controller = controller
             with self._lock:
+                self._waiting_path = None
                 self._generation += 1
             self._query_misses = 0
             self._online_misses = 0
@@ -680,6 +698,8 @@ class DeviceWorker:
             with self._lock:
                 self._permission_denied = True
                 self._permission_path = denied_path
+                if self._waiting_path == denied_path:
+                    self._waiting_path = None
         self._emit_link(False, errors[0] if errors else "The mouse did not answer.")
         return False
 
@@ -697,6 +717,14 @@ class DeviceWorker:
         if controller is not None:
             controller.close()
         with self._lock:
+            self._waiting_path = (
+                controller.path if reason and controller is not None
+                and controller.info.is_receiver and not self._permission_denied
+                and os.path.exists(controller.path) else None
+            )
+            self._waiting_model = (
+                (self._state.cid, self._state.mid) if self._state.profile is not None else None
+            )
             self._state = MouseState()
             self._pending.clear()
             self._generation += 1
@@ -1557,26 +1585,40 @@ class DeviceWorker:
         now = time.monotonic()
         _live_interval, full_interval = self._intervals()
         try:
-            if force_full or now - self._last_full >= full_interval:
+            if force_full or self.waiting_for_mouse or now - self._last_full >= full_interval:
                 state = controller.read_full()
                 self._last_full = now
             else:
                 state = controller.read_live()
-            if (self._state.profile, self._state.cid, self._state.mid) != (
-                state.profile, state.cid, state.mid
-            ):
-                self._invalidate_edits()
-            if controller.info.is_receiver and state.receiver_online is False:
+            # A receiver can answer while the mouse is asleep. Never publish
+            # a partial profile or allow edits to survive that gap.
+            lost_profile = (
+                self._state.profile is not None and state.profile is None
+                and (state.cid, state.mid) == (self._state.cid, self._state.mid)
+            )
+            if controller.info.is_receiver and (state.receiver_online is False or lost_profile):
                 self._query_misses += 1
                 self._last_emit = now
                 if self._query_misses >= 2:
                     self._disconnect(
                         "The paired mouse is offline; looking for another connected mouse."
                     )
-                    return False
-            else:
-                self._query_misses = 0
+                else:
+                    with self._lock:
+                        self._waiting_path = controller.path
+                        self._state = self._state.without_feature_access()
+                    self._invalidate_edits()
+                    self._emit_link(False, "Waiting for the paired mouse.")
+                return False
+            if (self._state.profile, self._state.cid, self._state.mid) != (
+                state.profile, state.cid, state.mid
+            ):
+                self._invalidate_edits()
+            self._query_misses = 0
             self._store_state(state)
+            if self.waiting_for_mouse:
+                self._waiting_path = None
+                self._emit_link(True, None)
             self._emit_state(state, set())
             self._last_emit = now
             return True

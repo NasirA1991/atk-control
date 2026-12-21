@@ -770,6 +770,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._state: MouseState | None = None
         self._caps_snapshot: devices.Capabilities | None = None
         self._connected = False
+        self._showing_last = False
         self._link_known = False
         self._loading = False
         self._range_probe_key: tuple[object, ...] | None = None
@@ -1301,7 +1302,7 @@ class MainWindow(Adw.ApplicationWindow):
         previous = self.stack.get_visible_child_name()
         if remember:
             self._last_page = page
-        if page == "overview" and not self._connected and self._link_known:
+        if page == "overview" and not self._connected and self._link_known and not self._showing_last:
             self.stack.set_visible_child_name("empty")
         else:
             self.stack.set_visible_child_name(page)
@@ -1992,7 +1993,7 @@ class MainWindow(Adw.ApplicationWindow):
         firmware_body.append(firmware_button)
         root.append(firmware_card)
 
-        self.profile_card, profile_body = self._card("Onboard profiles", "The mouse stores four complete configuration banks.")
+        self.profile_card, profile_body = self._card("Onboard profiles", "Select a profile before editing its settings. Link it to games in Game Profiles.")
         self.profile_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.profile_buttons: list[Gtk.Button] = []
         for number in range(1, 5):
@@ -2674,7 +2675,7 @@ class MainWindow(Adw.ApplicationWindow):
         if self._state is not None:
             self._update_overview(self._state, self._caps())
             self._update_device(self._state)
-        else:
+        elif not self._showing_last:
             self._refresh_profile_controls()
         if self.game_profiles_page is not None:
             self.game_profiles_page.refresh()
@@ -2893,6 +2894,14 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_device_signature = signature
         self._update_device_choices(state)
 
+    def _show_last_settings(self, waiting: bool) -> None:
+        if self._showing_last == waiting:
+            return
+        self._showing_last = waiting
+        for key in self.nav_buttons:
+            if key not in ("preferences", "game_profiles"):
+                self.stack.get_child_by_name(key).set_sensitive(not waiting)
+
     def on_link(self, connected: bool, error: str | None) -> None:
         self._cancel_deferred_edits()
         self._connected = connected
@@ -2903,6 +2912,9 @@ class MainWindow(Adw.ApplicationWindow):
             if self.game_profiles_page is not None:
                 self.game_profiles_page.refresh()
             return
+        waiting = getattr(self.worker, "waiting_for_mouse", False) is True and (
+            self._showing_last or (self._state is not None and self._state.via_receiver)
+        )
         self._state = None
         self._state_generation = None
         self._last_state_signature = None
@@ -2910,6 +2922,16 @@ class MainWindow(Adw.ApplicationWindow):
         self._profile_names_key = None
         self._profile_candidates_key = None
         self._profile_candidate_ids = []
+        self._show_last_settings(waiting)
+        if waiting:
+            self.header_status.set_text("WAITING")
+            self.header_status.remove_css_class("charging")
+            self.header_status.add_css_class("offline")
+            self.notice_label.set_text("Showing last known settings. Move the mouse to reconnect.")
+            self.notice.set_reveal_child(True)
+            if self.game_profiles_page is not None:
+                self.game_profiles_page.refresh()
+            return
         self._refresh_profile_controls()
         self.stack.set_sensitive(True)
         current = self.stack.get_visible_child_name()
@@ -2963,6 +2985,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._cancel_deferred_edits()
         self._state_generation = generation
         self._state = state
+        self._show_last_settings(False)
         # The worker publishes the controller's capabilities with the state;
         # rebuilding them here would drop its per-model adjustments.
         self._caps_snapshot = caps

@@ -320,6 +320,22 @@ def check_game_profiles(application: Adw.Application) -> None:
     window.on_link(True, None)
     window.on_state(worker.state, set(), caps=worker.capabilities)
     window.on_profiles_changed()
+    window._select_page("device")
+    names = [entry.get_text() for entry in window.profile_name_entries]
+    with patch.object(worker, "waiting_for_mouse", True, create=True):
+        service.disconnect()
+        window.on_link(False, "Mouse asleep")
+        window.on_profiles_changed()
+        assert window.stack.get_visible_child_name() == "device"
+        assert window.profile_card.get_visible() and not window.profile_card.is_sensitive()
+        assert names == [entry.get_text() for entry in window.profile_name_entries]
+        assert window._state is None and window.notice.get_reveal_child()
+    window.on_link(True, None)
+    assert not window.profile_card.is_sensitive()
+    service.observe(worker.state, worker.device_info, generation=worker.generation)
+    window.on_state(worker.state, set(), caps=worker.capabilities)
+    assert window.profile_card.is_sensitive() and window.profile_card.get_visible()
+    window._select_page("game_profiles")
     manager = GameSessionManager(
         worker=worker,
         rule_provider=lambda: AutoRule(
