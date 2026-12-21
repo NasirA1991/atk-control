@@ -4,7 +4,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 
 ## Compx
 
-167 identities, 49 in ATK Control, 118 unlisted.
+167 identities, 50 in ATK Control, 117 unlisted.
 
 | CID,MID | HUB model | USB | Sensor | Explicit on | Explicit off | ATK Control |
 |---|---|---|---|---|---|---|
@@ -127,7 +127,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,72 | VXE V3 NK | 373b:10e7 | PAW3311 | middleDpiButton | FarDistance | VXE V3 (recognised) |
 | 2,73 | VXE V3 PRO NK | 373b:10e8 | PAW3395SE | middleDpiButton | FarDistance | VXE V3 Pro (recognised) |
 | 2,76 | ATK X1 S NK | 373b:1106 | PAW3395 | — | FarDistance | Unlisted |
-| 2,77 | ATK X1 SE NK | 373b:1107 | PAW3395SE | — | FarDistance | Unlisted |
+| 2,77 | ATK X1 SE NK | 373b:1107 | PAW3395SE | — | FarDistance | ATK X1 SE NK (recognised) |
 | 2,78 | ATK U2 Plus NK | 373b:110d | PAW3395 | — | FarDistance | Unlisted |
 | 2,79 | ATK U2 NK | 373b:110e | PAW3395SE | — | FarDistance | Unlisted |
 | 2,83 | ATK A9 Plus NK | 373b:1115 | PAW3395 | — | FarDistance, DpiRgb | ATK A9 Plus NearLink (experimental) |

@@ -57,7 +57,7 @@ the owner's 2,54 mouse on firmware 3.00 via receiver `373b:1040`. HUB lists
 - The remaining 141 candidates comprise 23 recognised V1 profiles and 118
   label-only identities. Preserve their current restrictions. All 25 named
   V2 candidates are label-only, including ATK ZERO and A9 Ultimate 3.0.
-- Exclude four local V1 variants (2,67 / 2,72 / 2,73 / 2,83) and **all seven**
+- Exclude five local V1 variants (2,67 / 2,72 / 2,73 / 2,77 / 2,83) and **all seven**
   local V2 variants (2,1 / 2,8 / 2,14 / 2,19 / 2,22 / 2,27 / 2,34).
   For example V1 2,8 is R1 Pro while V2 2,8 is R1 NK. V2 R1 SE+ (2,22)
   is also excluded. A family name, sensor or NearLink suffix cannot replace

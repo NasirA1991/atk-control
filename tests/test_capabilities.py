@@ -47,7 +47,7 @@ class IdentityTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError):
                         getattr(ctl, method)()
                 self.assertFalse(ctl.transport.mock_calls)
-        self.assertEqual(extra, 175)
+        self.assertEqual(extra, 174)
 
     def test_duplicate_ids_are_family_specific(self):
         self.assertNotEqual(session("v1", (2, 8)).read_full().model_name,
@@ -320,7 +320,7 @@ class UltraLongRangeTests(unittest.TestCase):
                 self.assertEqual(available, expected)
                 (allowed if available else excluded).append((model.cid, model.mid))
         self.assertEqual(len(allowed), 45)
-        self.assertEqual(set(excluded), {(2, 67), (2, 72), (2, 73), (2, 83)})
+        self.assertEqual(set(excluded), {(2, 67), (2, 72), (2, 73), (2, 77), (2, 83)})
         self.assertIn((2, 54), allowed)
         self.assertIn((1, 3), allowed)
         self.assertIn((2, 8), allowed)

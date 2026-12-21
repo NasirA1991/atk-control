@@ -1,6 +1,5 @@
 # Changelog
 
-<!-- The 0.10.0 publication date is provisional until the release is authorized. -->
 ## Unreleased
 
 ### Game Profiles (Beta)
@@ -16,17 +15,14 @@
   replayed automatically.
 - Kept Flatpak permissions unchanged. Host library discovery is disabled in
   the sandbox; manual game entries remain available.
-- Added opt-in Steam launch observation for linked titles on native installs.
-  It reads only new Steam AppID/process identifiers, validates the named
-  process, never stores command lines or game history, and only suggests a
-  profile. Steam user scopes are an observation fallback; title switching
-  stays explicitly unarmed until real launches validate the source.
-- Added `atkctl detect-games` for mouse-free observation of real launches, and
-  a local notice for the first per-mouse opt-in. The Game Profiles library now
-  distinguishes Steam titles that can be observed from manual-only sources.
-- Improved Game Profiles stability: closed library, editor and preview dialogs
-  release their signal handlers and objects, the tray chooser retention fix
-  was confirmed over a 30-minute run, and repeated scans and icon-cache
+- Search for installed games, add an executable or ROM manually and choose
+  an onboard profile beside each game. Scans run on demand.
+- On native installs, choose manual sessions, suggestions or automatic
+  switching. Automatic switching requires a validated Steam process or
+  an exact native executable path. Wine, ROM and Steam scope matches can
+  suggest a profile. Use `atkctl detect-games` for Steam diagnostics.
+- Improved Game Profiles stability. Filtered rows and closed dialogs release
+  their signal handlers and objects. Repeated scans and icon-cache
   invalidation were measured.
 - Hardened enrolled-mouse identity: a receiver's USB serial or HID identifier
   cannot stand in for the paired mouse, RF identifiers are normalized, and
@@ -38,6 +34,14 @@
 - The Flatpak build now clears an inherited `VIPSHOME` so AppStream's host
   libvips modules are found. The full AppStream build, bundle and packaged UI
   smoke have been verified.
+
+## 0.10.1 — 2026-12-21
+
+- **VXE R1 N / NK and ATK A9 Plus 3.0** — ATK Control now accepts the documented reply format of the shared `373b:1216` NearLink receiver. This addresses a likely cause of battery-only mode in 0.10.0. Confirmation on the affected devices is pending ([#31](https://github.com/NasirA1991/atk-control/issues/31), [#32](https://github.com/NasirA1991/atk-control/issues/32)).
+- **ATK X1 SE NK** — The `0xFF02` variant with ID 2,77 now shows settings when the mouse returns valid data. Controls remain read-only while we verify the readings ([#33](https://github.com/NasirA1991/atk-control/issues/33)).
+- **Connection recovery** — Retry identification when a mouse wakes during connection. If identification still fails, the app explains what to try and includes more detail in the support report.
+
+If your mouse still shows battery-only support, please [save a standard report](docs/DEVICE_REPORTS.md) and share it on the relevant issue. No settings changes are needed.
 
 ## 0.10.0 — 2026-12-20
 

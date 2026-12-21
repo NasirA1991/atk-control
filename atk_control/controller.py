@@ -525,11 +525,20 @@ class Controller:
         # Bracket the settings reads so a bank switch cannot publish a
         # mixture of rows from two profiles.
         before = self._read_profile() if self.model else None
-        # A catalog label is still useful when the firmware omits the system row.
-        system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model is not None
+        # A read-only inspection profile must preserve working telemetry
+        # even when a new firmware does not implement these settings rows.
+        inspect_only = bool(self.model and self.model.read_only and (cid, mid) == (2, 77))
+        system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model and not inspect_only
                   else self._read_optional(ADDR_SYSTEM, 10) or b"")
         polling, count, active = self._decode_system(system)
-        stages = self._read_stages(count) if self.model else []
+        try:
+            stages = self._read_stages(count) if self.model and system else []
+        except DeviceNotFound:
+            raise
+        except ProtocolError:
+            if not inspect_only:
+                raise
+            stages = []
         if self.model is not None:
             model_name = self.model.name
         elif self.info.is_receiver:
@@ -583,7 +592,10 @@ class Controller:
         if not self.info.supported or self.info.protocol != state.protocol:
             state.read_only = True
         self._observe_system(state, system)
-        if self.model is None:
+        if self.model is None or (inspect_only and not (state.polling_observed and state.stages_observed)):
+            state.telemetry_only = True
+            state.stages = []
+            state.stages_observed = False
             _check_receiver(self, state)
             self.state = state
             self.read_only = True
@@ -1418,6 +1430,7 @@ class V2Controller:
         self.transport = V2Transport(
             info.path,
             wireless=info.is_receiver,
+            nearlink_nano=(info.vendor_id, info.product_id) == (0x373B, 0x1216),
             debug=debug,
             lock_scope=f"vendor-{info.vendor_id:x}",
         )
@@ -1486,12 +1499,24 @@ class V2Controller:
             firmware = self.transport.read_version()
         except ProtocolError:
             logger.debug("v2 firmware command failed", exc_info=True)
+        if cid is None and firmware:
+            # The mouse woke up during the handshake. The receiver's
+            # own firmware is never sufficient proof of a paired mouse.
+            try:
+                cid, mid = self.transport.read_identity()
+            except ProtocolError:
+                logger.debug("v2 identity retry failed", exc_info=True)
         return cid, mid, firmware
 
     def _set_model(self, cid: int | None, mid: int | None) -> None:
         self.model = devices.v2_model_for(
             cid, mid, self.info.vendor_id, self.info.product_id, self.info.product_name
         )
+        # A fixed envelope does not echo the target. Only use a settings
+        # codec explicitly reviewed for this receiver and the live CID/MID.
+        if (self.model and getattr(self.transport, "fixed_reply_seen", False) is True
+                and (self.info.vendor_id, self.info.product_id) not in self.model.usb_ids):
+            self.model = None
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
 
     def _apply_battery(self, state: MouseState) -> None:
@@ -1686,6 +1711,7 @@ class V2Controller:
             sensor=self.model.sensor if self.model else "Unknown sensor",
             firmware=firmware,
             dongle_firmware=self._dongle_firmware(),
+            fixed_reply_seen=getattr(self.transport, "fixed_reply_seen", False) is True,
             usb_bcd=protocol.format_bcd(self.info.bcd_device),
             via_receiver=self.info.is_receiver,
             receiver_name=self.receiver.name if self.receiver else "",
@@ -1698,6 +1724,13 @@ class V2Controller:
             state.read_only = True
         if self.model is None:
             self._apply_battery(state)
+            if cid is None or mid is None:
+                state.identity_issue = getattr(self.transport, "identity_issue", "") or "No valid identity reply"
+                if self.info.is_receiver:
+                    try:
+                        state.receiver_online = self.transport.read_online()
+                    except ProtocolError:
+                        pass
             _check_receiver(self, state)
             self.state = state
             self.read_only = True
@@ -1767,6 +1800,9 @@ class V2Controller:
             return self.read_full()
         state = replace(self.state)
         self._apply_battery(state)
+        if state.identity_issue and self.state.battery is None and state.battery is not None:
+            # Re-identify once on wake, without turning every poll into a full scan.
+            return self.read_full()
         if self.model is None:
             _check_receiver(self, state)
             self.state = state

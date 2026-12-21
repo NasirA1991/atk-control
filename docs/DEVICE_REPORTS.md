@@ -21,6 +21,10 @@ For comparisons, choose a **new filename for each connection**. Automatic names 
 | Cable | `atkctl support -o ~/atk-cable.md` |
 | Receiver | `atkctl support -o ~/atk-receiver.md` |
 
+For [R1 N / NK](https://github.com/NasirA1991/atk-control/issues/31) and [A9 Plus 3.0](https://github.com/NasirA1991/atk-control/issues/32) retests, move the mouse before each report. Unplug the cable for the receiver test and remove the receiver for the cable test. The report records whether the fixed NearLink format was seen. If identification fails, an **Identity check** line records the failure or header details without the payload.
+
+For [X1 SE NK](https://github.com/NasirA1991/atk-control/issues/33), compare the reported DPI, polling rate and profile with your existing settings. Leave raw registers off. No retest requires changing a mouse setting.
+
 For a Flatpak install, the graphical file chooser is easiest. For terminal access, see [the Flatpak example](TESTING.md#1-read-only-verification).
 
 ## 2. What is in it?

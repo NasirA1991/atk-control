@@ -580,8 +580,9 @@ python3 scripts/benchmarks/atk_bench.py quick
 For the full baseline:
 
 ```bash
+version=0.10.0
 python3 scripts/benchmarks/atk_bench.py comprehensive \
-  --appimage /path/to/atk-control-0.10.0-x86_64.AppImage \
+  --appimage /path/to/atk-control-${version}-x86_64.AppImage \
   --flatpak \
   --physical \
   --output-dir docs/audit/performance-baseline-0.10.0

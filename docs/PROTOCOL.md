@@ -132,6 +132,7 @@ Reply    08 72 <status> <sn> <target> <command> <len> <data...>
 
 - The request checksum is `sum(frame[2:]) & 0xff`.
 - Target 1 addresses the paired mouse through a receiver. Target 0 addresses the receiver itself or a wired mouse.
+- The [R1 NK owner’s frame notes](https://github.com/user-attachments/files/34747985/vxe-r1-nk-protocol-notes.md) document a fixed reply layout. For `373b:1216` only, a mouse request can accept a 63-byte body with bytes 2–3 equal to `3b 00`, byte 62 equal to `3c`, and up to 56 payload bytes. The request still targets 1. Command, status, full identity and memory checks still apply. Feature discovery requires an exact target echo. This is a candidate fix for [#31](https://github.com/NasirA1991/atk-control/issues/31) and [#32](https://github.com/NasirA1991/atk-control/issues/32). Neither report contains an actual failing frame.
 - Status `0xff` indicates rejection. Status `0x73` denotes an unsolicited event such as a DPI or profile change. Ignore it while waiting for a command reply.
 - Memory reads return up to 10 bytes per request. The battery reply holds a percentage followed by a little-endian voltage in millivolts. For example, `52 c6 0f` means 82% and 4038 mV.
 - Writes go directly to the active profile. ATK Control does not offer V2 sensor rotation or stage count changes.

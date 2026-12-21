@@ -365,8 +365,7 @@ optional heif, ImageMagick and OpenSlide modules that are not installed.
 invoking flatpak-builder, and [RELEASING.md](../RELEASING.md) documents the
 requirement. Running the script with `VIPSHOME=/target` deliberately set
 completed the full build, including AppStream composition (`Success!`), debug
-export and a bundle at
-`atk-control-0.10.0-x86_64.flatpak`. The generated catalog is present as
+export and the [0.10.0 x86_64 Flatpak bundle](refinement-0.11/flatpak-verification.txt). The generated catalog is present as
 `share/app-info/xmls/io.github.atkcontrol.AtkControl.xml.gz`; the source
 metadata also passes `appstreamcli validate --no-net`.
 
