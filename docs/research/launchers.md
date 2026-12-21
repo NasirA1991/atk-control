@@ -35,11 +35,10 @@ not stable public APIs.
    immediately. Legendary's `launch` uses `Popen` without waiting. Runner
    process lifetime is an implementation detail and can end before or after
    the actual game.
-5. **The desktop-entry reader needs ID-aware game/launcher separation.** The
-   current tree filters most launcher application IDs and the emulator
-   categories. One real ID is missing from its guard:
-   Minigalaxy's application entry is currently returned as a game. This is
-   recorded here and in the fixtures; it is not changed in this research branch.
+5. **The scanner now distinguishes the tested launchers from their games.**
+   The review branch filters the Minigalaxy application ID and skips missing
+   ROMs in RetroArch playlists. The regression test exercises all 18 desktop
+   files and four playlist entries in an isolated fixture home.
 6. **Flatpak changes data roots and file visibility.** Launcher XDG roots move
    below `~/.var/app/<app-id>/`; host games may still be reachable because of
    explicit filesystem grants. Bottles and Prism have no general host-home
@@ -560,18 +559,12 @@ entries:
 | `com.libretro.RetroArch.desktop` (native upstream entry) | `Game;Emulator;` |
 | `org.libretro.RetroArch.desktop` | `Game;Emulator;` |
 
-The current scanner excludes most of these entries through its
-`_LAUNCHER_DESKTOP_IDS` set or the `Emulator` category. The set lists
-`io.github.minigalaxy`, not the actual
-`io.github.sharkwouter.Minigalaxy`, so the Minigalaxy application entry passes
-through
-([current code](../../atk_control/game_library.py)). A read-only run of
-`scan_desktop_directories()` over the fixture application-entry subset returned
-only that Minigalaxy entry; the emulator entries were excluded by their
-`Emulator` category. Over all fixture desktop entries, the four game shortcuts
-were returned too, as expected. Adding the real Minigalaxy ID (and fixture
-coverage for launcher IDs) is a follow-up code/test change, not part of this
-research branch.
+The research baseline at `0ab2339` imported Minigalaxy as a game.
+The [scanner](../../atk_control/game_library.py) now filters both its old ID
+and `io.github.sharkwouter.Minigalaxy`. The [fixture test](../../tests/test_game_library.py)
+returns all four exported game shortcuts and excludes all 14 launcher and
+emulator application entries. Scanning the playlist returns the two available
+ROMs. The missing file and remote stream are excluded.
 
 Game-exported shortcuts are a better cross-launcher surface, but they are
 handles, not a complete inventory: a Heroic shortcut embeds
@@ -613,8 +606,8 @@ portal-created shortcut (Bottles) differently from a plain file.
 
 ## Open questions and recommended next steps
 
-1. Fix and test the Minigalaxy desktop-ID guard in a code-change branch. Add a
-   fixture case with the real application ID and the emulator-category cases.
+1. Extend the fixture tests when upstream applications change desktop IDs or
+   introduce new shortcut formats.
 2. Decide whether any launcher metadata will be imported in this release. Keep
    the current manual linking path available; if a reader is added, bound it to
    the known files above, the current user's own XDG roots, a read-only open,
@@ -650,6 +643,7 @@ complete launcher configurations.
 ```sh
 # Validate the fixture manifest and its references (no launcher is run)
 python3 tests/fixtures/launchers/check.py
+python3 -m unittest discover -s tests -p test_game_library.py
 ```
 
 The current-tree desktop-entry observation can be repeated without touching

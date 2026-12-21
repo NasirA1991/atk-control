@@ -17,6 +17,7 @@ import json
 import re
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -74,7 +75,7 @@ def main() -> int:
         "virtual_home must be an absolute /home path",
     )
     require(
-        isinstance(fixture_home, str) and (ROOT / fixture_home).is_dir(),
+        fixture_home == "home" and (ROOT / "home").is_dir() and not (ROOT / "home").is_symlink(),
         "fixture_home must exist below this directory",
     )
     if errors:
@@ -86,22 +87,19 @@ def main() -> int:
     assert isinstance(fixture_home, str)
     home = ROOT / fixture_home
 
-    def home_relative(value: str) -> Path:
-        prefix = virtual_home.rstrip("/") + "/"
-        return home / value[len(prefix) :]
+    def fixture_path(value: object) -> Path | None:
+        if not isinstance(value, str) or not value or "\x00" in value:
+            return None
+        relative = Path(value)
+        if relative.is_absolute() or ".." in relative.parts:
+            return None
+        return home / relative
 
     def virtual_path(value: object) -> Path | None:
-        if not isinstance(value, str):
-            return None
         prefix = virtual_home.rstrip("/") + "/"
-        if not value.startswith(prefix):
+        if not isinstance(value, str) or not value.startswith(prefix):
             return None
-        candidate = home / value[len(prefix) :]
-        try:
-            candidate.relative_to(home)
-        except ValueError:
-            return None
-        return candidate
+        return fixture_path(value[len(prefix):])
 
     # No fixture path may escape the synthetic fixture home. The ATK Control
     # repository itself lives under a real /home path; file *contents* must not.
@@ -129,6 +127,11 @@ def main() -> int:
                 except ValueError as error:
                     errors.append(f"invalid JSON fixture {path.relative_to(ROOT)}: {error}")
 
+    if errors:
+        for error in errors:
+            print(f"error: {error}")
+        return 1
+
     cases = manifest.get("cases")
     require(isinstance(cases, list) and bool(cases), "cases must be a non-empty list")
     if not isinstance(cases, list):
@@ -153,7 +156,7 @@ def main() -> int:
         require(files, f"{case_id}: no input files recorded")
         for file in files:
             require(
-                isinstance(file, str) and (home / file).is_file(),
+                (path := fixture_path(file)) is not None and path.is_file(),
                 f"{case_id}: missing input fixture file {file}",
             )
 
@@ -222,7 +225,7 @@ def main() -> int:
                 )
                 for item in evidence if isinstance(evidence, list) else []:
                     require(
-                        isinstance(item, str) and (home / item).exists(),
+                        (path := fixture_path(item)) is not None and path.exists(),
                         f"{case_id}: missing evidence {item}",
                     )
 
@@ -256,7 +259,7 @@ def main() -> int:
                         virtual_home.rstrip("/") + "/"
                     ):
                         path = virtual_path(executable)
-                        if path is not None and not path.is_file():
+                        if path is None or not path.is_file():
                             errors.append(
                                 f"{case_id}: missing executable fixture path {executable}"
                             )
@@ -270,7 +273,7 @@ def main() -> int:
                     desktop_file = record.get("desktop_file")
                     if isinstance(desktop_file, str):
                         require(
-                            (home / desktop_file).is_file(),
+                            (path := fixture_path(desktop_file)) is not None and path.is_file(),
                             f"{case_id}: missing desktop_file {desktop_file}",
                         )
                     icon = record.get("icon")
@@ -316,14 +319,14 @@ def main() -> int:
 
         if case_id == "lutris-installed-rows":
             try:
-                connection = sqlite3.connect(home / ".local/share/lutris/pga.db")
-                rows = {
-                    row[0]: row[1:]
-                    for row in connection.execute(
-                        "SELECT id, name, installed, configpath FROM games"
-                    )
-                }
-                connection.close()
+                database = home / ".local/share/lutris/pga.db"
+                with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as connection:
+                    rows = {
+                        row[0]: row[1:]
+                        for row in connection.execute(
+                            "SELECT id, name, installed, configpath FROM games"
+                        )
+                    }
             except sqlite3.Error as error:
                 errors.append(f"{case_id}: cannot read pga.db: {error}")
             else:
@@ -358,8 +361,7 @@ def main() -> int:
             errors.append("runtime hint is not an object")
             continue
         require(
-            isinstance(hint.get("fixture"), str)
-            and (home / hint["fixture"]).is_file(),
+            (path := fixture_path(hint.get("fixture"))) is not None and path.is_file(),
             f"{hint.get('id', 'runtime hint')}: missing fixture file",
         )
         require(

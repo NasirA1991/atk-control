@@ -69,6 +69,7 @@ _LAUNCHER_DESKTOP_IDS = {
     "io.github.faugus.faugus-launcher",
     "com.usebottles.bottles",
     "io.github.minigalaxy",
+    "io.github.sharkwouter.minigalaxy",
     "epic-games-launcher",
     "org.libretro.retroarch",
     "org.prismlauncher.prismlauncher",
@@ -136,10 +137,10 @@ def _read_bytes(path: Path, limit: int) -> bytes | None:
     except OSError:
         return None
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-            return None
         with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+                return None
             data = handle.read(limit + 1)
     except OSError:
         return None
@@ -658,6 +659,26 @@ def _retroarch_directories(home: Path, env: Mapping[str, str]) -> list[Path]:
     return result
 
 
+def _local_rom(value: str, directory: Path) -> Path | None:
+    """Check the file behind the playlist entry without opening ROMs or archives."""
+    if (not value.strip() or len(value) > 4096
+            or not value.isprintable() or "://" in value):
+        return None
+    path = directory / value
+    try:
+        if path.is_file():
+            return path
+        # RetroArch can identify an archive member as archive.zip#game.gba.
+        archive, _, member = value.partition("#")
+        if member and Path(archive).suffix.lower() in {".zip", ".7z"}:
+            container = directory / archive
+            if container.is_file():
+                return path
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def scan_retroarch_directories(
     directories: Sequence[Path],
 ) -> tuple[list[GameCandidate], list[str]]:
@@ -698,17 +719,14 @@ def scan_retroarch_directories(
                     return games, warnings
                 title = entry.get("label")
                 rom_path = entry.get("path")
-                if not isinstance(title, str) or not title.strip():
-                    if isinstance(rom_path, str):
-                        title = Path(rom_path).stem
-                    else:
-                        continue
-                if not isinstance(title, str) or not title.strip():
+                if not isinstance(rom_path, str):
                     continue
-                if isinstance(rom_path, str) and rom_path.startswith(("http://", "https://")):
+                local = _local_rom(rom_path, playlist.parent)
+                if local is None:
                     continue
-                key_source = rom_path if isinstance(rom_path, str) and rom_path else title
-                provider_id = _digest(key_source)[:24]
+                if not isinstance(title, str) or not title.strip():
+                    title = local.stem
+                provider_id = _digest(rom_path)[:24]
                 title = _clean_title(title)
                 if title is None:
                     continue
@@ -717,7 +735,7 @@ def scan_retroarch_directories(
                         id=f"retroarch:{context}:{provider_id}",
                         title=title,
                         source="RetroArch",
-                        context_path=rom_path if isinstance(rom_path, str) and rom_path.startswith("/") else "",
+                        context_path=str(local),
                         provider="retroarch",
                         provider_id=provider_id,
                         context=context,

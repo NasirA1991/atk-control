@@ -23,6 +23,8 @@ jobs:
         run: python3 scripts/device_list.py --check
       - name: Check documentation links and versions
         run: python3 scripts/check_docs.py
+      - name: Validate synthetic launcher fixtures
+        run: python3 tests/fixtures/launchers/check.py
       - name: Unit tests with coverage
         run: |
           python3 -m coverage run --source=atk_control -m unittest discover -s tests -v

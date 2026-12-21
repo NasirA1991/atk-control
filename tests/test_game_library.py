@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -258,9 +259,10 @@ class RetroArchTests(unittest.TestCase):
     def test_playlists_yield_stable_local_games(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            root.joinpath("amber.gba").touch()
             root.joinpath("Amber.lpl").write_text(
                 json.dumps([
-                    {"path": "/roms/amber.gba", "label": "Amber Quest"},
+                    {"path": "amber.gba", "label": "Amber Quest"},
                     {"path": "https://example.invalid/stream", "label": "Streamed"},
                 ]),
                 encoding="utf-8",
@@ -272,6 +274,57 @@ class RetroArchTests(unittest.TestCase):
         self.assertEqual(games[0].source, "RetroArch")
         self.assertTrue(games[0].id.startswith("retroarch:"))
         self.assertTrue(warnings)
+
+
+    def test_archive_and_invalid_local_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "bundle.zip").touch()
+            paths = ["bundle.zip#game.gba", "lost.zip#game.gba", ".", None, "", "bad\x00path",
+                     "ftp://invalid/game", "absent.gba"]
+            (root / "archive.lpl").write_text(json.dumps([
+                {"label": "Game", "path": path} for path in paths
+            ]))
+            games, warnings = scan_retroarch_directories([root])
+            self.assertFalse(warnings)
+            self.assertEqual([g.context_path for g in games], [str(root / paths[0])])
+
+
+class LauncherFixtureTests(unittest.TestCase):
+    def test_exported_games_and_playlists_against_manifest(self):
+        fixtures = Path(__file__).parent / "fixtures" / "launchers"
+        manifest = json.loads((fixtures / "cases.json").read_text())
+        cases = {case["id"]: case for case in manifest["cases"]}
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder) / "home"
+            shutil.copytree(fixtures / "home", home)
+            # Rebase descriptive paths only. Never execute the game shortcuts.
+            for pattern in ("*.desktop", "*.lpl"):
+                for path in home.rglob(pattern):
+                    path.write_text(path.read_text().replace(manifest["virtual_home"], str(home)))
+            roots = [home / ".local/share/applications",
+                     home / ".local/share/flatpak/exports/share/applications"]
+            games, warnings = scan_desktop_directories(roots)
+            self.assertFalse(warnings)
+            expected = cases["desktop-exported-game-shortcuts"]["expected_matches"]
+            self.assertCountEqual([g.title for g in games], [g["title"] for g in expected])
+            self.assertTrue(all(not g.context_path for g in games))
+            self.assertTrue(all(g.icon for g in games))
+            roms, warnings = scan_retroarch_directories([home / ".config/retroarch/playlists"])
+            self.assertFalse(warnings)
+            expected = cases["retroarch-playlists"]["expected_matches"]
+            self.assertCountEqual([g.title for g in roms], [g["title"] for g in expected])
+            self.assertTrue(all(Path(g.context_path).is_file() for g in roms))
+
+    def test_invalid_scan_inputs_do_not_leak_descriptors(self):
+        from atk_control.game_library import _read_bytes
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "empty"
+            path.touch()
+            with patch("atk_control.game_library.os.fdopen", wraps=os.fdopen) as opened:
+                self.assertIsNone(_read_bytes(path, 512))
+                with self.assertRaises(OSError):
+                    os.fstat(opened.call_args.args[0])
 
 
 class CombinedScanTests(unittest.TestCase):

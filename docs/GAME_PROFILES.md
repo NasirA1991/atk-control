@@ -81,7 +81,9 @@ only suggest a profile. The Steam-only diagnostic is `atkctl detect-games`.
 **Other launchers** can export game shortcuts. A direct absolute executable
 path can be recognized during the scan. If the shortcut opens a launcher
 instead, edit the entry and choose the actual game file. You can also add a
-game manually. ATK Control never executes the shortcut.
+game manually. ATK Control never executes the shortcut. The
+[launcher research](research/launchers.md) covers inventory formats, icon
+locations and the limits of launch and exit detection.
 
 | Evidence | Suggest | Automatic |
 | --- | --- | --- |
@@ -181,7 +183,7 @@ start while an unresolved record exists.
 | Read-only profile data on a read-only mouse | Yes | Yes | The page warns and keeps previews available |
 | Steam library inventory | Yes, on-demand | No host scan | Native: reads local `appmanifest_*.acf` and library folders. No Steam credentials or login database is read. |
 | Exported desktop shortcuts | Yes, on-demand | No host scan | Native: game shortcuts only; known launcher IDs are filtered; absolute icons must validate. |
-| RetroArch playlists | Yes, on-demand | No host scan | Native: local playlist entries only. |
+| RetroArch playlists | Yes, on-demand | No host scan | Native: local ROM files or existing ZIP and 7z containers. The scanner skips missing files. |
 | Manual game entries and file icons | Yes | Yes | File picker; icons are copied into the private store. |
 | Manual profile switching | Yes | Yes | The model must expose a writable profile control. Read-only and telemetry-only devices cannot switch. |
 | GameMode automatic switching | Yes, opt-in | Yes, opt-in | Requires a strong mouse identity and GameMode portal version 4 with a valid `Active` boolean. Default off. |

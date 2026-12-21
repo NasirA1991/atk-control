@@ -84,8 +84,8 @@ Validate the fixture contract:
 python3 tests/fixtures/launchers/check.py
 ```
 
-The current tree's desktop reader has a known launcher-ID gap. To reproduce it
-without reading the real XDG directories, copy only the launcher application
+Run the application scanner tests with `python3 -m unittest discover -s tests -p test_game_library.py`.
+To check the launcher filter separately, copy only the launcher application
 entries from the fixture home into a temporary directory and call the checked-in
 reader directly:
 
@@ -111,15 +111,10 @@ with tempfile.TemporaryDirectory() as temporary:
     print(warnings)
 ```
 
-At the time of this research the application-entry run prints only the
-Minigalaxy application entry, with no warnings. That is the expected current
-failure: Heroic, Lutris, Faugus, Bottles, Prism, native RetroArch and the
-Flatpak emulator application IDs are filtered, but the launcher-ID guard
-contains `io.github.minigalaxy` instead of
-`io.github.sharkwouter.Minigalaxy`. Running the same reader over all fixture
-desktop entries additionally returns the four game shortcuts; the current
-generic reader labels them with provider `desktop` and does not extract their
-Heroic, Lutris, Faugus or Prism identifiers.
+The application-entry run should print two empty lists. The scanner also
+recognizes four game shortcuts in the complete fixture set. These use the
+desktop filename as their local ID. The additional provider IDs in the
+manifest describe possible future launcher integrations.
 
 The fixture `check.py` does not execute any `Exec` value, launch a game or
 inspect outside this directory.

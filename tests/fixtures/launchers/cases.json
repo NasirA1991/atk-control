@@ -644,7 +644,7 @@
       ],
       "notes": [
         "A label is user-facing text; the current tree's provider_id hashes the ROM path and the playlist path supplies context.",
-        "The current scanner ignores remote URLs but does not verify local ROM existence.",
+        "Skip both remote URLs and missing ROM files.",
         "Hash-based identifiers use the virtual /home/synthetic paths in this file. If a harness stages the home elsewhere, recompute hashes from the staged paths."
       ]
     },
@@ -780,7 +780,7 @@
           "scope": "desktop",
           "kind": "launcher-application",
           "title": "Minigalaxy",
-          "reason": "The real launcher application ID is currently missing from the scanner's launcher-ID guard.",
+          "reason": "This is the Minigalaxy launcher application ID.",
           "evidence": [
             ".local/share/applications/io.github.sharkwouter.Minigalaxy.desktop"
           ]
@@ -887,7 +887,7 @@
       ],
       "notes": [
         "Launcher application entries are not games.",
-        "The current scanner filters most launcher IDs and emulator categories, but its guard contains io.github.minigalaxy instead of io.github.sharkwouter.Minigalaxy.",
+        "The launcher guard should recognize io.github.sharkwouter.Minigalaxy as well as io.github.minigalaxy.",
         "These files are input to a desktop reader only; no Exec field is executed."
       ]
     },
