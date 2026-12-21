@@ -204,6 +204,27 @@ class ScopeSnapshotMergeTests(unittest.TestCase):
         self.assertEqual(events, [])
         schedule.assert_called_once()
 
+    def test_persistent_scope_errors_back_off_until_a_healthy_snapshot(self) -> None:
+        observer = self._observer([])
+        with patch("atk_control.game_detection.GLib.timeout_add_seconds", return_value=79) as schedule, \
+                patch.object(observer, "_initialize"):
+            for delay in (2, 4, 8, 16, 32, 60, 60):
+                observer._schedule_resnapshot()
+                observer._schedule_resnapshot()
+                schedule.assert_called_once_with(delay, observer._resnapshot, 1)
+                schedule.reset_mock()
+                self.assertFalse(observer._resnapshot(1))
+            observer._unit_pending["/unit"] = object()
+            observer._units_ready(observer._manager, None, (1, 1))
+            observer._schedule_resnapshot()
+            schedule.assert_called_once_with(60, observer._resnapshot, 1)
+            schedule.reset_mock()
+            observer._resnapshot(1)
+            observer._unit_pending.clear()
+            observer._units_ready(observer._manager, None, (1, 1))
+            observer._schedule_resnapshot()
+            schedule.assert_called_once_with(2, observer._resnapshot, 1)
+
     def test_scope_list_failure_is_unavailable_and_schedules_resnapshot(self) -> None:
         class FailingManager:
             @staticmethod

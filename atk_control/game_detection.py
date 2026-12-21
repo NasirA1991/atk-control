@@ -25,6 +25,7 @@ STEAM_SCOPE_RE = re.compile(
 STEAM_APP_ID_RE = re.compile(r"^[1-9][0-9]{0,19}$")
 STEAM_SCOPE_PATTERN = "app-steam-app*.scope"
 RESNAPSHOT_RETRY_SECONDS = 2
+RESNAPSHOT_MAX_SECONDS = 60
 
 STEAM_PROVIDER = "steam"
 TITLE_CONNECTING = "connecting"
@@ -175,6 +176,7 @@ class SteamScopeObserver:
         self._snapshot_ready = False
         self._snapshot_removed: set[str] = set()
         self._resnapshot_timer = 0
+        self._retry_delay = RESNAPSHOT_RETRY_SECONDS
         self._last: TitleObservation | None = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -206,6 +208,7 @@ class SteamScopeObserver:
         self._running = False
         self._epoch += 1
         self._cancel_resnapshot()
+        self._retry_delay = RESNAPSHOT_RETRY_SECONDS
         if self._cancellable is not None:
             self._cancellable.cancel()
         if self._connection is not None and self._connection_signal is not None:
@@ -288,6 +291,7 @@ class SteamScopeObserver:
             return
         had_owner = self._owner is not None
         self._owner = owner
+        self._retry_delay = RESNAPSHOT_RETRY_SECONDS
         self._epoch += 1
         self._cancel_resnapshot()
         self._snapshot_serial += 1
@@ -538,8 +542,9 @@ class SteamScopeObserver:
             return
         epoch = self._epoch
         self._resnapshot_timer = GLib.timeout_add_seconds(
-            RESNAPSHOT_RETRY_SECONDS, self._resnapshot, epoch
+            self._retry_delay, self._resnapshot, epoch
         )
+        self._retry_delay = min(RESNAPSHOT_MAX_SECONDS, self._retry_delay * 2)
 
     def _resnapshot(self, epoch: int) -> bool:
         self._resnapshot_timer = 0
@@ -595,6 +600,9 @@ class SteamScopeObserver:
         return frozenset(active)
 
     def _publish(self) -> None:
+        # A successful list can still be followed by a failing unit lookup.
+        if self._snapshot_ready and not self._unit_pending and not self._resnapshot_timer:
+            self._retry_delay = RESNAPSHOT_RETRY_SECONDS
         self._emit(TitleObservation(TITLE_WATCHING, self._running_apps()))
 
     def _connection_closed(self, *_args) -> None:
