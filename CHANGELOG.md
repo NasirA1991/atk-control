@@ -92,7 +92,7 @@
 
 - The Flatpak build now clears an inherited `VIPSHOME` so AppStream's host
   libvips modules are found. The full AppStream build, bundle and packaged UI
-  smoke have been verified.
+  smoke have been re-verified for this candidate.
 
 ### Interface and settings
 
@@ -106,9 +106,10 @@
 
 ### Known limitations
 
-- The shared `373b:1216` receiver fixes still need an owner retest. Issues
-  #31, #32 and #33 remain open, the #31 report did not capture a battery
-  reply, and other V2 receivers were not broadened.
+- The shared `373b:1216` receiver fixes still need an owner retest. The #31
+  report did not capture a battery reply, other V2 receivers were not
+  broadened, and the separate test build remains the right place for that
+  confirmation.
 - Real Steam Linux, Proton, non-Steam shortcut, Flatpak Steam and non-systemd
   launch matrices have not been exercised in this candidate. Steam scope
   fallback is suggestions-only, and Steam launches need a restart after the

@@ -5,9 +5,15 @@ Control. Older reports describe the branch and commit they reviewed; they are
 historical evidence, not current release instructions. The latest pre-release
 gate is listed first.
 
+## Release readiness
+
+- [0.11.0 release-readiness report](0.11.0-release-readiness.md) — current
+  follow-up validation, resolved audit findings, performance and packaging
+  evidence, remaining owner gates and the manual test checklist.
+
 ## Integration review
 
-- [0.11.0 reliability review](0.11.0-reliability-review.md) — independent
+- [0.11.0 reliability review](0.11.0-reliability-review.md) — interim independent
   hardware and detection review, launcher coverage, stale-library safety,
   synthetic scale measurements and the isolated `fix/0.10.2-hardware` branch.
 - [Independent refinement checks and next game tests](refinement-checks-0.11.md)

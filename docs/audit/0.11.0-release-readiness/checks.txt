@@ -1,0 +1,56 @@
+0.11.0 release-readiness checks
+
+Date: 2026-12-21
+Branch: feature/0.11.0-reliability
+Code candidate: f5adfbf
+
+Application and test validation
+------------------------------
+python3 -m unittest discover -s tests -q
+  Ran 812 tests in 18.160s — OK
+ruff check .
+  All checks passed
+mypy atk_control
+  Success: no issues found in 34 source files
+scripts/check_docs.py
+  documentation checks passed: 50 files, 538 local links and images,
+  0 pinned versions, 9 version placeholders
+scripts/check_versions.py
+  version sources agree: 0.10.1
+scripts/device_list.py --check
+  passed
+appstreamcli validate --no-net data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml
+  Validation was successful: pedantic: 1
+desktop-file-validate data/applications/io.github.atkcontrol.AtkControl.desktop
+  passed
+git diff --check
+  no whitespace errors
+
+GTK and UI validation
+---------------------
+python3 scripts/ui_smoke.py
+  exit 0 (host checkout)
+Packaged Flatpak UI smoke
+  exit 0 (isolated branch reliability-rc, demo data, --nodevice=all)
+Extracted AppImage UI smoke
+  exit 0 (scripts/ui_smoke.py against packaged code)
+python3 scripts/ui_lifetime_probe.py --cycles 5
+  5 cycles, 3 scans, icon load and invalidation passed,
+  widgets 308/308/308/308/308, failures []
+python3 scripts/generate_screenshots.py
+  exit 0; documentation screenshots refreshed
+python3 scripts/generate_game_profile_dialogs.py
+  exit 0; Game Profiles dialogs refreshed
+Light theme
+  overview, Preferences and Game Profiles rendered and inspected
+
+Performance and hardware-safe probes
+------------------------------------
+Fake HID probe, 15 s visible / 15 s hidden / 10 s no-device
+  0 writes; expected read schedule (see hid-probe.json)
+Quick startup/idle comparison versus 0.10.1
+  see performance-base.json and performance-candidate.json
+  and the release-readiness report
+
+No physical mouse, real game, real launcher or production installation was
+used by these checks.

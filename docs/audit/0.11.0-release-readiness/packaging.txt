@@ -1,0 +1,61 @@
+0.11.0 release-readiness packaging validation
+
+Date: 2026-12-21
+Code candidate: f5adfbf (version sources remain 0.10.1)
+Environment: isolated user paths under /tmp; no production installation,
+physical mouse, real game or launcher was touched.
+
+AppImage
+--------
+Command:
+  APPIMAGETOOL=/tmp/appimagetool-1.9.1-x86_64.AppImage \
+    APPIMAGE_RUNTIME_FILE=/tmp/appimage-runtime-20251108-x86_64 \
+    ./packaging/appimage/build.sh 0.10.1 /tmp/atk-rc-appimage
+Result: exit 0
+Artifact: atk-control-0.10.1-x86_64.AppImage (1.2 MiB)
+SHA256: bde0548e7bb28e36724e697bed0718d99fc50f5221f9df3dbeeb940cb43f9e6a
+CLI checks:
+  --appimage-extract-and-run atkctl version -> atkctl 0.10.1
+  --appimage-extract-and-run --version -> atk-control 0.10.1
+UI validation:
+  scripts/ui_smoke.py against the extracted packaged code -> exit 0
+  direct demo launch: process stayed alive until timeout; no application
+  traceback (portal/accessibility warnings came from the isolated host bus).
+
+Flatpak
+-------
+Source: clean `git archive HEAD` at f5adfbf.
+Command:
+  env -u VIPSHOME HOME=/tmp/atk-fp/home \
+    XDG_DATA_HOME=/tmp/atk-fp/home/.local/share \
+    XDG_RUNTIME_DIR=/tmp/atk-fp/run \
+    /tmp/atk-fb/usr/bin/flatpak-builder --force-clean \
+    --disable-rofiles-fuse --default-branch=reliability-rc \
+    --repo=/tmp/atk-rc-fp/repo /tmp/atk-rc-fp/build \
+    packaging/flatpak/io.github.atkcontrol.AtkControl.yml
+Result: exit 0; appstreamcli compose printed "Success!"
+Bundle:
+  flatpak build-bundle ... branch reliability-rc
+  atk-control-0.10.1-reliability-rc-x86_64.flatpak (419 KiB)
+SHA256: 353fc545dc821499987c41161b848b1e7412afb8f2aadec60637f8ac012690c1
+Installed into the isolated user installation as branch reliability-rc.
+Version checks:
+  atkctl version -> atkctl 0.10.1
+  atk-control --version -> atk-control 0.10.1
+Packaged UI smoke:
+  `flatpak --user run --branch=reliability-rc --nodevice=all --socket=x11
+  ... --command=python3 io.github.atkcontrol.AtkControl - < scripts/ui_smoke.py`
+  -> exit 0
+Permissions (unchanged):
+  shared=ipc; sockets=fallback-x11;wayland; devices=all
+  StatusNotifierWatcher=talk
+  StatusNotifierItem own names
+  org.freedesktop.Notifications=talk
+
+Metadata validation
+-------------------
+appstreamcli validate --no-net data/metainfo/... -> successful (pedantic 1)
+desktop-file-validate data/applications/...desktop -> exit 0
+
+The package version was intentionally not bumped; these artifacts are
+candidate builds from the 0.11.0 branch, not a release.
