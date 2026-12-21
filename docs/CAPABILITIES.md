@@ -1,6 +1,6 @@
 # How ATK Control decides what a mouse can do
 
-For the 0.10.0 feature branch. Start with [Find my mouse](devices.csv) or run `atkctl caps`. **Writable** means the app has a supported command and the required current data. **Read-only** means a value can be inspected but the app blocks a change. **Unavailable** means there is no usable value or exposed control. A hardware test of one feature does not verify every setting on the same mouse.
+Start with [Find my mouse](devices.csv) or run `atkctl caps`. **Writable** means the app has a supported command and the required current data. **Read-only** means a value can be inspected but the app blocks a change. **Unavailable** means there is no usable value or exposed control. A hardware test of one feature does not verify every setting on the same mouse.
 
 ## Identity coverage
 
@@ -10,7 +10,7 @@ For the 0.10.0 feature branch. Start with [Find my mouse](devices.csv) or run `a
 | Bitmouse | 70 | 7 | 63 | 17 |
 | Total | 231 | 57 | 174 | 23 |
 
-The 57 local profiles include seven verified, 23 experimental and 27 read-only variants. No profile was promoted. The 174 additional matches show the HUB label and sensor metadata. They do not have a reviewed codec. These are HUB filter names, not an owner-verification level: the Compx HUB inventory uses FF04 filters, while this app's V1 transport is the FF02 report-8 collection. A Compx name is therefore a label when a V1 identity matches, not evidence of FF02 reachability. The USB descriptor still has to expose a supported interface. A search result does not guarantee the mouse will connect. Two devices with the same product name can use different protocols.
+The 57 local profiles include seven verified, 24 experimental and 26 read-only variants. The X1 SE NK allows linked DPI, polling and profiles only on the reported FF02 receiver and firmware with valid settings rows. The 174 additional matches show the HUB label and sensor metadata. They do not have a reviewed codec. These are HUB filter names, not an owner-verification level: the Compx HUB inventory uses FF04 filters, while this app's V1 transport is the FF02 report-8 collection. A Compx name is therefore a label when a V1 identity matches, not evidence of FF02 reachability. The USB descriptor still has to expose a supported interface. A search result does not guarantee the mouse will connect. Two devices with the same product name can use different protocols.
 
 ## Access rules
 

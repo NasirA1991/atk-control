@@ -160,6 +160,12 @@ MODELS: tuple[Model, ...] = (
     # intermittent sensor-mode save error and did not include per-control
     # readback/persistence evidence; keep it experimental until that retest.
     Model(2, 32, "VXE R1 SE+", "VXE", "PAW3395SE", 1000, button_remap=True),
+    # #33: FF02 firmware 1.26, standard checksummed PAW3395SE rows and
+    # six default button records. Never match solely by shared receiver ID.
+    Model(2, 77, "ATK X1 SE NK", "ATK", "PAW3395SE", 1000,
+          angle_supported=False, stage_colors=False, support=SUPPORT_EXPERIMENTAL,
+          evidence="Issue #33, 373b:10c9 firmware 1.26, 850 DPI, 1000 Hz, profile 1. "
+                   "Settings reads confirmed. Changes await owner testing."),
     # VXE R1 NK (NearLink, CID/MID 2,67) reported in issue #26: a separate
     # 0xFF02 revision behind the ATK NearLink Dongle (373b:10c9) and cable
     # (373b:10c7), not the 0xFF05 2,8 unit from issue #10.  The report reads
@@ -258,12 +264,6 @@ EXPERIMENTAL_MODELS: tuple[Model, ...] = (
           stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 87, "ATK A9 Ultra", "ATK", "PAW3950Ultra", 8000,
           stage_colors=False, support=SUPPORT_RECOGNISED),
-    # Issue #33 confirms the FF02 identity and firmware, but contains no
-    # settings rows. Use the HUB sensor for inspection only. Never match
-    # by the shared 10c9 receiver or borrow the FF05 X1 SE codec.
-    Model(2, 77, "ATK X1 SE NK", "ATK", "PAW3395SE", 1000,
-          angle_supported=False, support=SUPPORT_RECOGNISED,
-          evidence="Issue #33, receiver 373b:10c9, firmware 1.26. Identity and battery only."),
     Model(2, 99, "ATK A9", "ATK", "PAW3395SE", 1000,
           stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 100, "ATK U2 Pro Max", "ATK", "PAW3395Ultra", 8000,

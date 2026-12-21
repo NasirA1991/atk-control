@@ -525,10 +525,10 @@ class Controller:
         # Bracket the settings reads so a bank switch cannot publish a
         # mixture of rows from two profiles.
         before = self._read_profile() if self.model else None
-        # A read-only inspection profile must preserve working telemetry
+        # The X1 SE must preserve working telemetry
         # even when a new firmware does not implement these settings rows.
-        inspect_only = bool(self.model and self.model.read_only and (cid, mid) == (2, 77))
-        system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model and not inspect_only
+        allow_telemetry_fallback = bool(self.model and (cid, mid) == (2, 77))
+        system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model and not allow_telemetry_fallback
                   else self._read_optional(ADDR_SYSTEM, 10) or b"")
         polling, count, active = self._decode_system(system)
         try:
@@ -536,7 +536,7 @@ class Controller:
         except DeviceNotFound:
             raise
         except ProtocolError:
-            if not inspect_only:
+            if not allow_telemetry_fallback:
                 raise
             stages = []
         if self.model is not None:
@@ -592,8 +592,9 @@ class Controller:
         if not self.info.supported or self.info.protocol != state.protocol:
             state.read_only = True
         self._observe_system(state, system)
-        if self.model is None or (inspect_only and not (state.polling_observed and state.stages_observed)):
+        if self.model is None or (allow_telemetry_fallback and not (state.polling_observed and state.stages_observed)):
             state.telemetry_only = True
+            state.read_only = True
             state.stages = []
             state.stages_observed = False
             _check_receiver(self, state)

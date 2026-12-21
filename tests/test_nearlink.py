@@ -314,25 +314,68 @@ class NearLinkTests(unittest.TestCase):
         self.assertTrue(state.can_write("polling"))
         self.assertGreaterEqual(t.read_identity.call_count, 3)
 
-    def test_x1_se_settings_inspection_never_grants_writes(self):
+    def x1(self):
         ctl = controller.Controller(DeviceInfo("/fake", 0x373B, 0x10c9, "Compx NK mouse NANO dongle"))
         t = ctl.transport = FakeTransport()
         t.read_identity = Mock(return_value=(2, 77))
         t.read_firmware = Mock(return_value="1.26")
         t.read_battery = Mock(return_value={"percent": 85, "charging": False})
-        t.mem[:2] = protocol.pack_pair(1)
+        t.profile = 0
+        t.mem[:6] = protocol.pack_pair(1) + protocol.pack_pair(1) + protocol.pack_pair(0)
+        t.mem[12:16] = protocol.pack_dpi_stage(850, 850, "step50")
+        return ctl
+
+    def test_x1_report_and_polling_restore(self):
+        ctl = self.x1()
         state = ctl.read_full()
-        self.assertEqual(state.model_name, "ATK X1 SE NK")
+        self.assertEqual((state.model_name, state.dpi, state.profile), ("ATK X1 SE NK", 850, 1))
         self.assertEqual((state.battery, state.polling_rate), (85, 1000))
-        self.assertTrue(state.stages_observed)
-        self.assertFalse(state.telemetry_only)
-        self.assertEqual(state.feature_access["dpi"], "read-only")
+        self.assertEqual(state.support, "experimental")
+        for key in ("dpi", "polling", "profile"):
+            self.assertTrue(state.can_write(key), key)
+        for key in ("buttons", "debounce", "motion_sync", "xy_dpi", "sensor_mode", "sensor_max", "angle"):
+            self.assertFalse(state.can_write(key), key)
+        for hz in (500, 1000):
+            self.assertEqual(ctl.set_polling(hz), hz)
+            ctl.commit_settings()
+            refreshed = ctl.read_full()
+            self.assertEqual((refreshed.profile, refreshed.polling_rate), (1, hz))
+
+    def test_x1_dpi_readback_and_write_limits(self):
+        ctl = self.x1()
+        state = ctl.read_full()
+        self.assertEqual({key for key in state.feature_access if state.can_write(key)},
+                         {"dpi", "polling", "profile"})
+        for method, args in ((ctl.set_stage_dpi, (0, 850, 900)), (ctl.set_polling, (2000,)),
+                             (ctl.set_debounce, (6,)), (ctl.add_stage, ()), (ctl.set_stage_color, (0, "#ff0000"))):
+            with self.assertRaises(ProtocolError):
+                method(*args)
+        self.assertFalse(ctl.transport.writes)
+        for dpi in (900, 850):
+            self.assertEqual(ctl.set_stage_dpi(0, dpi), (dpi, dpi))
+            ctl.commit_settings()
+            self.assertEqual(ctl.read_full().stages, [(dpi, dpi)])
+
+    def test_x1_requires_matching_receiver_and_firmware(self):
+        for pid, fw in ((0x1040, "1.26"), (0x10C9, ""), (0x10C9, "1.27")):
+            ctl = self.x1()
+            ctl.info.product_id = pid
+            ctl.transport.read_firmware.return_value = fw
+            state = ctl.read_full()
+            self.assertTrue(state.read_only)
+            self.assertNotIn("writable", state.feature_access.values())
+            with self.assertRaises(ProtocolError):
+                ctl.set_polling(500)
+            self.assertFalse(ctl.transport.writes)
+
+    def test_x1_bad_rows_preserve_battery_only(self):
+        ctl = self.x1()
+        ctl.transport.mem[12] ^= 1
+        state = ctl.read_full()
+        self.assertTrue(state.telemetry_only and state.read_only)
+        self.assertEqual(state.battery, 85)
+        self.assertFalse(state.stages)
         for method in controller._WRITE_METHODS:
             with self.assertRaises(ProtocolError):
                 getattr(ctl, method)()
-        self.assertFalse(t.writes)
-        t.mem[12] ^= 1
-        state = ctl.read_full()
-        self.assertTrue(state.telemetry_only)
-        self.assertEqual(state.battery, 85)
-        self.assertFalse(state.stages)
+        self.assertFalse(ctl.transport.writes)

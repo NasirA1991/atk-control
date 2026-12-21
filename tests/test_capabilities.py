@@ -34,7 +34,9 @@ class IdentityTests(unittest.TestCase):
                 state = ctl.read_full()
                 if ctl.model:
                     self.assertEqual(state.support, ctl.model.support)
-                    self.assertEqual(state.read_only, ctl.model.read_only)
+                    # Test fixture uses the unrelated 1040 receiver and firmware 3.00.
+                    locked_link = (family, cid, mid) == ("v1", 2, 77)
+                    self.assertEqual(state.read_only, ctl.model.read_only or locked_link)
                     continue
                 extra += 1
                 self.assertEqual((state.model_name, state.sensor), (name, sensor))

@@ -42,9 +42,9 @@ The [full list](devices.csv) includes the MAD R family, other R1 variants, X1 Pr
 | F1 V3 Ultimate+ | 8K receiver. PAW3955 DPI support awaits owner verification of changes. |
 | A9 NB Ultra | 8K receiver. No performance mode. |
 
-## Read-only
+Experimental **ATK X1 SE NK** support covers FF02 ID 2,77 on receiver `373b:10c9` with firmware 1.26. The [owner report](https://github.com/NasirA1991/atk-control/issues/33) confirms settings reads. You can adjust DPI (both axes together), polling up to 1000 Hz and onboard profiles. Saving across restarts is unconfirmed. Other connections and firmware versions remain read-only for this identity.
 
-The **ATK X1 SE NK** on `0xFF02` (ID 2,77) can now show settings when the system and DPI rows pass validation. The [owner report](https://github.com/NasirA1991/atk-control/issues/33) confirms firmware 1.26, battery and identity on `373b:10c9`. Settings still need owner confirmation. Other X1 SE variants use different identities.
+## Read-only
 
 The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants can provide limited information. An unknown device may provide only battery data or a list of interfaces. [Send a device report](DEVICE_REPORTS.md) to help identify it.
 

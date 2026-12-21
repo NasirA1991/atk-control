@@ -113,6 +113,14 @@ def resolve(state: MouseState, model: devices.Model | None,
             or (state.cid, state.mid) != (model.cid, model.mid)
             or table.get((model.cid, model.mid)) != model):
         state.read_only = True
+    x1_se = (state.protocol, state.cid, state.mid) == ("v1", 2, 77)
+    if x1_se and not (
+        (state.vendor_id, state.product_id) == (0x373B, 0x10C9)
+        and state.via_receiver and state.receiver_online is True
+        and state.firmware == "1.26" and state.polling_observed
+        and state.stages_observed and state.profile in (1, 2, 3, 4)
+    ):
+        state.read_only = True
     if receiver is None and state.via_receiver:
         receiver = devices.Receiver(state.product_id, "Unknown receiver", 1000)
     elif v2 and model and receiver is None:
@@ -134,6 +142,8 @@ def resolve(state: MouseState, model: devices.Model | None,
                reason: str = "model or protocol restriction") -> bool:
         if not observed:
             access[key], reasons[key] = "unavailable", "no valid response"
+        elif x1_se and key not in ("dpi", "polling", "profile"):
+            access[key], reasons[key] = "read-only", "Not yet supported on X1 SE NK"
         elif not allowed:
             access[key], reasons[key] = "read-only", reason
         elif state.read_only or state.telemetry_only:
@@ -174,7 +184,7 @@ def resolve(state: MouseState, model: devices.Model | None,
              and (state.cid, state.mid) in V1_ANGLE_MINIMUM)
     decide("angle", caps.angle, not gated or meets_minimum(state, V1_ANGLE_MINIMUM),
            "firmware below HUB minimum or unknown")
-    caps.performance_mode = state.sensor_mode is not None and (not v2 or caps.performance_mode)
+    caps.performance_mode = not x1_se and state.sensor_mode is not None and (not v2 or caps.performance_mode)
     state.supports_performance_mode = caps.performance_mode
     caps.sensor_max &= caps.performance_mode and state.vendor_flags.get("AthleticsMax", True)
     state.supports_sensor_max = caps.sensor_max

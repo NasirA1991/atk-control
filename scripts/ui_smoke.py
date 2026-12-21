@@ -27,7 +27,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from atk_control import config  # noqa: E402
+from atk_control import capabilities, config, devices  # noqa: E402
 from atk_control.ui import MainWindow, TrayStyleChooser  # noqa: E402
 from atk_control.worker import DemoWorker  # noqa: E402
 
@@ -153,6 +153,17 @@ def check(window: MainWindow) -> None:
     assert window.notice.get_reveal_child()
     assert "Experimental support" in window.notice_label.get_text()
     assert "0xFF05" not in window.notice_label.get_text()
+    x1 = replace(experimental, cid=2, mid=77, vendor_id=0x373B, product_id=0x10C9,
+                 via_receiver=True, receiver_online=True, firmware="1.26", profile=1,
+                 stages=[(850, 850)], active_stage=0, dpi=850, dpi_y=850,
+                 stages_observed=True, polling_rate=1000, polling_observed=True)
+    model = devices.MODEL_BY_CIDMID[2, 77]
+    capabilities.identify(x1, model)
+    capabilities.resolve(x1, model, devices.receiver_for(0x10C9, ""))
+    window.on_state(x1, set(), None)
+    assert all(window.metric_buttons[key].get_sensitive() for key in ("dpi", "polling", "profile"))
+    assert not window.debounce_dd.get_sensitive() and not window.lighting_card.get_sensitive()
+    assert "Experimental support" in window.notice_label.get_text()
     verified = replace(state, support="verified", protocol="v2")
     window.on_state(verified, set(), None)
     assert "Support verified" in window.notice_label.get_text()
