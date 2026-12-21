@@ -2,109 +2,17 @@
 
 ## Unreleased
 
-The 0.10.2 hardware reliability fixes are documented in that separate release.
-This draft covers the 0.11.0 feature work.
+- **Game Profiles (Beta)** lets you link games to onboard mouse profiles. Scan your library or add a game manually.
+- On native installs, choose whether ATK Control suggests a profile or switches automatically for supported games. Flatpak supports manual switching and optional GameMode switching.
+- **Ultra Long Range Mode** is now available under Performance on supported mice.
+- You can now fix device permissions from the connection screen.
 
-### Ultra Long Range Mode
+[Game Profiles guide](docs/GAME_PROFILES.md)
 
-- Added Ultra Long Range Mode (`FarDistance`) for eligible Compx V1 onboard
-  profiles. It is separate from lift-off distance and appears in Performance
-  when the mouse returns a valid value. Recognised profiles stay read-only;
-  the five explicit V1 exclusions and all Bitmouse V2 profiles remain
-  disabled. Reads and writes were checked on MAD R+; power-cycle persistence
-  is still untested.
+## 0.10.2 — 2026-12-21
 
-### Game Profiles (Beta)
-
-- Added a dedicated Game Profiles page with local profile names, a game
-  library, game links, last-observed settings previews and guarded manual
-  sessions.
-- Added opt-in automatic switching on the shared GameMode portal. It is off by
-  default, the GameMode trigger never claims title detection, and it prefers
-  review over restore when the source is lost.
-- Added a private recovery record for an interrupted or failed session. A
-  recorded baseline is reviewed explicitly on the next launch and is never
-  replayed automatically.
-- Kept Flatpak permissions unchanged. Host library discovery is disabled in
-  the sandbox; manual game entries remain available.
-- Search for installed games, add an executable or ROM manually and choose
-  an onboard profile beside each game. Scans run on demand.
-- On native installs, choose manual sessions, suggestions or automatic
-  switching. Automatic linked-game switching requires a validated Steam
-  activity-log process or an exact native executable path. Wine, ROM and
-  Steam scope matches can suggest a profile. If the Steam log is unavailable
-  when detection starts, the scope fallback shows suggestions only until the
-  app restarts. Use `atkctl detect-games` for Steam diagnostics.
-- On native installs, GameMode, CachyOS `game-performance` and compatible
-  falcond reports can suggest the selected profile while the page is open.
-  Shared activity never identifies a title or switches automatically.
-- Improved Game Profiles stability. Filtered rows and closed dialogs release
-  their signal handlers and objects. Repeated scans and icon-cache
-  invalidation were measured.
-- Steam detection now seeds an ignored baseline from a bounded tail of the
-  activity log, checks pidfd support before claiming observation, and treats a
-  failed or invalidated Steam scope as lost evidence rather than a clean exit.
-- Library discovery covers modern Lutris data roots and `pga_path`, configured
-  Prism instance roots, Bottles custom and Steam-managed paths, extra local
-  artwork fallbacks, Faugus category lists, legacy Steam library folders and
-  RPCS3 `games.yml` entries with local `PARAM.SFO` titles.
-- Rescans mark disappeared scanned games as **Not found in last scan** instead
-  of deleting them. Profile links and manual entries stay intact; a
-  launcher-derived file path refreshes until the user chooses or clears one.
-- File matching resolves symlinked executables and covers more emulator
-  formats. AppImage and shebang-script selections are labelled **Manual
-  switching only** rather than being advertised as detectable.
-- Session ownership now follows mouse sleep, disconnect/reconnect and profile
-  read failures into review with a usable recovery action instead of leaving
-  a stale active session. Link transitions are applied in order so a quick
-  reconnect cannot hide an interruption.
-- Repairing a conflicting assignment keeps the current detection match.
-  Missing game files and renamed AppImages are labelled accurately, and
-  current selections expose accessible names in navigation, rate, lighting,
-  DPI and profile controls.
-- Opening ATK Control is faster because Game Profiles loads only when the page
-  is opened, reducing idle memory for users who do not use it.
-- Hardened enrolled-mouse identity: a receiver's USB serial or HID identifier
-  cannot stand in for the paired mouse, RF identifiers are normalized, and
-  placeholder or incomplete identifiers remain weak. GameMode source
-  callbacks are ignored after an observer stop/start.
-
-### Packaging
-
-- The Flatpak build now clears an inherited `VIPSHOME` so AppStream's host
-  libvips modules are found. The full AppStream build, bundle and packaged UI
-  smoke have been re-verified for this candidate.
-
-### Interface and settings
-
-- The empty connection screen offers **Fix permissions** after the automatic
-  prompt is dismissed. Manual commands use the bundled rule path on installed
-  builds and a save-file flow for Flatpak and AppImage.
-- Preferences separates startup, battery alerts and refresh intervals.
-  Flatpak's autostart limitation is visible beside the control, and live/full
-  refresh labels explain the relationship between the two intervals. Existing
-  preference keys remain compatible.
-
-### Known limitations
-
-- Real Steam Linux, Proton, non-Steam shortcut, Flatpak Steam and non-systemd
-  launch matrices have not been exercised in this candidate. Steam scope
-  fallback is suggestions-only, and Steam launches need a restart after the
-  activity log first appears to retry automatic switching.
-- Steam non-Steam shortcuts are not imported. Malformed launcher metadata is
-  skipped without a per-entry warning, and custom launcher layouts or
-  unsupported metadata formats can be missed.
-- Wine paths inside a `C:` drive are suggestion-only. AppImages, shebang
-  scripts, wrappers and some emulator launch forms cannot be matched to a
-  process automatically. A path that disappears is labelled **File not found**.
-- Local names, links and snapshots belong to one connection identity. A wired
-  connection or a different receiver is a separate local mouse record.
-- Game Profile preview values are observations, not a field-level storage map;
-  per-field scope remains unverified on the current firmware.
-- Flatpak keeps manual sessions and GameMode switching, but host library
-  scanning, Steam launch observation and linked-game switching are
-  unavailable. Active GameMode switching and real HID writes inside the
-  sandbox still need packaged validation.
+- Fixed wireless detection and battery readings for the **VXE R1 N / NK**.
+- ATK Control now retries automatically if it doesn’t recognize your mouse right after it wakes up.
 
 ## 0.10.1 — 2026-12-21
 
