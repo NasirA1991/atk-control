@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **V2 identity replies** — Accept the documented three-byte `operation, CID, MID`
+  form as well as the six-byte form with a full little-endian MID. The 0.10.0
+  decoder accepted only six bytes, which made otherwise working V2 hardware
+  appear unidentified and battery-only. This is a likely cause of the remaining
+  reports in [#31](https://github.com/NasirA1991/atk-control/issues/31) and
+  [#32](https://github.com/NasirA1991/atk-control/issues/32).
+- **Wake recovery** — When a V2 mouse wakes while battery telemetry is already
+  readable, retry identification with a bounded interval instead of waiting
+  for a battery transition or the next slow full refresh.
+
 ## 0.10.1 — 2026-12-21
 
 - **VXE R1 N / NK and ATK A9 Plus 3.0** — ATK Control now accepts the documented reply format of the shared `373b:1216` NearLink receiver. This addresses a likely cause of battery-only mode in 0.10.0. Confirmation on the affected devices is pending ([#31](https://github.com/NasirA1991/atk-control/issues/31), [#32](https://github.com/NasirA1991/atk-control/issues/32)).

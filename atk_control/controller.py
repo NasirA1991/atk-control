@@ -93,6 +93,7 @@ PROFILE_CONFIRM_ATTEMPTS = 2
 PROFILE_CONFIRM_DELAY = 0.05
 SENSOR_MODE_CONFIRM_ATTEMPTS = 2
 SENSOR_MODE_CONFIRM_DELAY = 0.05
+IDENTITY_RETRY_SECONDS = 10.0
 
 
 def button_action_key(key_class: int, value1: int, value2: int) -> str:
@@ -1361,6 +1362,7 @@ class V2Controller:
         self.caps = devices.capabilities_for(
             model=None, receiver=self.receiver, usb_name=info.product_name
         )
+        self._identity_retry_after = 0.0
         self.state = MouseState(
             vendor_id=info.vendor_id,
             product_id=info.product_id,
@@ -1441,11 +1443,11 @@ class V2Controller:
             self.model = None
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
 
-    def _apply_battery(self, state: MouseState) -> None:
+    def _apply_battery(self, state: MouseState) -> bool:
         try:
             battery = self.transport.read_battery()
         except ProtocolError:
-            return
+            return False
         percent = battery.get("percent")
         charging = battery.get("charging")
         if (
@@ -1455,8 +1457,12 @@ class V2Controller:
         ):
             state.battery = percent
             state.charging = charging
+            current = True
+        else:
+            current = False
         voltage = battery.get("millivolts")
         state.voltage_mv = voltage if isinstance(voltage, int) else None
+        return current
 
     @staticmethod
     def _config_profile(config: bytes) -> int | None:
@@ -1721,10 +1727,23 @@ class V2Controller:
         if not self.state.feature_access:
             return self.read_full()
         state = replace(self.state)
-        self._apply_battery(state)
+        battery_fresh = self._apply_battery(state)
         if state.identity_issue and self.state.battery is None and state.battery is not None:
             # Re-identify once on wake, without turning every poll into a full scan.
             return self.read_full()
+        if (state.identity_issue and self.model is None and battery_fresh
+                and time.monotonic() >= self._identity_retry_after):
+            # A mouse can wake with battery telemetry already readable; waiting
+            # for a None-to-value battery transition would then miss the wake.
+            # Probe identity at most once per interval, and only after a fresh
+            # battery reply proves that the receiver is answering.
+            self._identity_retry_after = time.monotonic() + IDENTITY_RETRY_SECONDS
+            try:
+                self.transport.read_identity()
+            except ProtocolError:
+                pass
+            else:
+                return self.read_full()
         if self.model is None:
             _check_receiver(self, state)
             self.state = state
