@@ -1,8 +1,8 @@
 # ATK HUB feature-parity matrix
 
 ATK Control implements only controls whose protocol and readback are understood
-locally. This matrix compares the public ATK HUB Web driver with the local
-0.10.0 client. It is a research and planning aid, not a promise that a feature
+locally. This matrix compares the public ATK HUB Web driver with the current
+local client. It is a research and planning aid, not a promise that a feature
 is available on every mouse.
 
 Live check: **ATK HUB Web 3.2.37**, verified 2026-12-20. The Compx and Bitmouse
@@ -33,10 +33,10 @@ Status terms:
 - `2,19` on Bitmouse V2 now displays **VXE R2 SE NK** and **PAW3315** from the
   HUB row (the owner issue called it Dragonfly R2). It remains **Read-only**:
   the owner report is still missing and no permission was added.
-- The 0.10.0 review itself introduced no setter or hardware write command. The
-  separately scoped Ultra Long Range Mode work is described below.
+- The initial 0.10.0 review introduced no setter or hardware write command.
+  Ultra Long Range Mode, included here, is described below.
 
-## Ultra Long Range Mode (feature branch)
+## Ultra Long Range Mode
 
 - Implemented for local Compx V1 profiles through the shared capability
   resolver: 45 candidates (4 verified, 18 experimental, 23 recognised), five

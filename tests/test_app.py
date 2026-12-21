@@ -214,6 +214,22 @@ class TrayLifecycleTests(unittest.TestCase):
             ["on_state", "refresh_rule"],
         )
 
+    def test_detection_rule_refreshes_only_when_the_profile_view_changes(self) -> None:
+        app = self._notification_app()
+        app.worker = _ProfileWorker()
+        service = SimpleNamespace(
+            observe=Mock(return_value=False),
+            active_id=None,
+        )
+        app.profile_service = service
+        app.game_detection = Mock()
+        with patch("atk_control.app.config.load", return_value={}):
+            app._apply_state(MouseState(), set(), generation=1)
+            app.game_detection.refresh_rule.assert_not_called()
+            service.observe.return_value = True
+            app._apply_state(MouseState(), set(), generation=1)
+            app.game_detection.refresh_rule.assert_called_once_with()
+
     def test_preferences_cache_reloads_after_config_changes(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             os.environ, {"XDG_CONFIG_HOME": folder}

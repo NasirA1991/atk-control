@@ -69,14 +69,14 @@ SHOTS = (
     ("ultra-long-range.png", "performance", 1080, 880, "range"),
     ("dpi.png", "dpi", 1080, 880, "demo"),
     ("lighting.png", "lighting", 1080, 880, "demo"),
-    ("device.png", "device", 1080, 880, "demo"),
+    ("device.png", "device", 1080, 1120, "demo"),
     ("game-profiles.png", "game_profiles", 1080, 880, "game-profiles"),
     ("game-hint.png", "game_profiles", 1080, 880, "game-hint"),
     ("game-active.png", "game_profiles", 1080, 880, "game-active"),
-    ("preferences.png", "preferences", 1080, 960, "demo"),
+    ("preferences.png", "preferences", 1080, 1120, "demo"),
     ("no-mouse.png", "overview", 1080, 880, "no-mouse"),
     ("feature-readback.png", "device", 1080, 880, "feature-readback"),
-    ("tray-chooser.png", "preferences", 1080, 960, "tray-chooser"),
+    ("tray-chooser.png", "preferences", 1080, 1120, "tray-chooser"),
 )
 
 _profile_data_ready = False

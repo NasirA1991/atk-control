@@ -17,7 +17,7 @@ configuration and DemoWorker.
 | **Performance** | **DPI** |
 | <img src="screenshots/performance.png" width="430" alt="Performance page with polling, wireless range and sensor options"> | <img src="screenshots/dpi.png" width="430" alt="DPI page with stages and resolution"> |
 | **Preferences** | **Waiting for a mouse** |
-| <img src="screenshots/preferences.png" width="430" alt="Preferences page with a compact tray icon selector, monochrome appearance settings, startup controls and low-battery settings"> | <img src="screenshots/no-mouse.png" width="430" alt="Connect your ATK/VXE mouse screen with retry, save support report and request support buttons"> |
+| <img src="screenshots/preferences.png" width="430" alt="Preferences page with tray icon and appearance, startup, battery alerts, refresh controls and links"> | <img src="screenshots/no-mouse.png" width="430" alt="Connect your ATK/VXE mouse screen with retry, save support report and request support buttons"> |
 | **Lighting** | **Tray styles** |
 | <img src="screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="screenshots/tray-styles.png" width="430" alt="Fifteen tray styles including hex, bars, percentage, signature and capsule gauges"> |
 
@@ -39,6 +39,8 @@ observation view; it never writes the mouse.
 | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
 | **Recovery confirmation** | |
 | <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> | |
+| **Shared activity hint** | |
+| <img src="screenshots/game-hint.png" width="430" alt="Demo showing an optional Competitive profile suggestion from shared gaming activity"> | |
 
 **Ultra Long Range Mode**
 

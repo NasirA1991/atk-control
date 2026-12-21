@@ -195,6 +195,13 @@ class TrayIconTests(unittest.TestCase):
         self.assertEqual(labels[62], "2 · Under__score")
         self.assertEqual(profile["label"], "2 · Under__score")
 
+    def test_straight_line_menu_label_matches_the_control(self) -> None:
+        items = self._menu_items()
+        self.assertEqual(
+            self._item(items, ID_STRAIGHT)["label"],
+            "Straight-line correction",
+        )
+
     def test_set_profile_names_invalidates_the_menu_cache(self) -> None:
         tray = object.__new__(Tray)
         tray.profile_names = ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
@@ -412,6 +419,27 @@ class TrayMenuUpdateTests(unittest.TestCase):
 
         tray.set_game_session(None)
         self.assertNotIn(ID_SESSION, [item["id"] for item in tray._items()])
+
+    def test_review_session_action_opens_the_game_profiles_page(self) -> None:
+        tray = self._tray()
+        tray.on_game_session_review = Mock()
+        tray.set_game_session(SimpleNamespace(
+            phase="review",
+            source=None,
+            baseline=None,
+            target=None,
+            can_end=False,
+            auto_enabled=True,
+        ))
+        session_item = next(
+            item for item in tray._items() if item["id"] == ID_SESSION
+        )
+        self.assertEqual(
+            session_item["label"], "Previous gaming session needs review"
+        )
+        self.assertTrue(session_item["enabled"])
+        Tray.Event(tray, ID_SESSION, "clicked", 0, 0)
+        tray.on_game_session_review.assert_called_once_with()
 
     def test_style_and_appearance_changes_do_not_unlock_read_only_actions(self) -> None:
         tray = self._tray("hex")

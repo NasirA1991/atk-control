@@ -46,9 +46,15 @@ class ConfigTests(unittest.TestCase):
         self.write({"live_refresh_seconds": 999, "full_refresh_seconds": 1, "start_hidden": True, "x": 1})
         data = config.load()
         self.assertEqual(data["live_refresh_seconds"], 120.0)
-        self.assertGreaterEqual(data["full_refresh_seconds"], data["live_refresh_seconds"])
+        self.assertEqual(data["full_refresh_seconds"], 120.0)
         self.assertTrue(data["start_hidden"])
         self.assertNotIn("x", data)
+
+    def test_full_refresh_keeps_a_shorter_saved_value_when_above_live(self) -> None:
+        self.write({"live_refresh_seconds": 60, "full_refresh_seconds": 120})
+        self.assertEqual(config.load()["full_refresh_seconds"], 120.0)
+        self.write({"live_refresh_seconds": 60, "full_refresh_seconds": 30})
+        self.assertEqual(config.load()["full_refresh_seconds"], 60.0)
 
     def test_tray_style_and_appearance_round_trip_and_fallbacks(self) -> None:
         self.assertTrue(config.save({
@@ -165,6 +171,14 @@ class ConfigTests(unittest.TestCase):
             self.assertFalse(config.set_autostart(True))
             self.assertFalse(config.is_autostart_enabled())
             self.assertFalse(config.autostart_path().exists())
+
+    def test_autostart_uses_the_shared_flatpak_detection(self) -> None:
+        with patch("atk_control.config.in_flatpak", return_value=True), patch.dict(
+            os.environ, {"FLATPAK_ID": ""}
+        ):
+            self.assertFalse(config.autostart_supported())
+        with patch("atk_control.config.in_flatpak", return_value=False):
+            self.assertTrue(config.autostart_supported())
 
     def test_legacy_autostart_entry_is_migrated_without_touching_custom_files(self) -> None:
         self.write_autostart(config.AUTOSTART_CONTENT)

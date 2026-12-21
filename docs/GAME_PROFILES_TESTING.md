@@ -1,6 +1,6 @@
 # Game Profiles — manual test plan
 
-Game Profiles is implemented and checked in this branch with simulated devices,
+Game Profiles is implemented and checked in this candidate with simulated devices,
 a fake GameMode portal on a private session bus, and demo GTK runs. **No
 physical mouse has been switched or written for these checks.**
 
@@ -39,7 +39,7 @@ These can be run without switching a physical profile.
 - [ ] Add a manual game with a title, executable path and PNG, JPEG and WebP
   icons. Confirm the icon is copied into the private store and the source file
   is untouched. Clear the icon and confirm the fallback avatar.
-- [ ] Assign two games to one profile, move one and choose **Unassigned**
+- [ ] Assign two games to one profile, move one and choose **No profile**
   for the other. Restart and verify both choices. Changing the manual
   session target must leave those assignments unchanged.
 - [ ] Search/filter the library, remove a local game, and verify profile links
@@ -73,10 +73,12 @@ Run only with the owner's approval.
 - [ ] Open **Device**, change a setting while a manual session is active, then
   end it. The explicit End should still restore the starting profile.
 
-## C. Steam launch observation — suggestion only
+## C. Steam launch observation — suggestions and linked automatic sessions
 
 Observation itself writes no mouse settings. Clicking **Use profile** starts an
 approved manual session from section B, so treat that action as a write.
+Automatic linked-game switching writes on its own and needs the additional
+approval described at the end of this section.
 
 - [ ] With detection off, confirm there is no Steam log monitor, no systemd
   subscription and no extra suggestion card. Close and reopen the app to verify
@@ -111,8 +113,19 @@ approved manual session from section B, so treat that action as a write.
 - [ ] Rotate or truncate the Steam log while a suggestion is visible. Confirm
   the suggestion clears and no profile write occurs. Disconnect the mouse and
   confirm detection stops and resumes only after reconnect.
+- [ ] Start detection before Steam has created its activity log. Confirm the
+  page says **Suggestions only** rather than **AUTO**, and that a linked Steam
+  title does not switch automatically. Restart after the log exists and confirm
+  the primary source is used.
+- [ ] Reconnect with a weak or unconfirmed mouse identity while automatic mode
+  is stored. Confirm the page explains that automatic switching is unavailable
+  instead of showing an armed state.
+- [ ] Connect the same mouse once through its wireless receiver and once by
+  cable. Confirm the page explains that names, links and snapshots belong to
+  each connection and that both records keep their own data.
 - [ ] Add an AppImage or a shebang script as a game file and confirm the row
   says **Manual switching only**; the scan must not promise automatic matching.
+- [ ] Add a missing file and confirm the row says **File not found**.
 - [ ] Remove a scanned game directory, rescan and confirm the row says
   **Not found in last scan** while its profile assignment remains. Restore the
   directory, rescan and confirm the label clears.
@@ -221,9 +234,10 @@ imply proven per-profile storage in user docs or screenshots.
 ## H. Performance verification
 
 The benchmark tooling from the audit branch is kept separate from this feature.
-The checked results are in
-[performance comparison](audit/game-profiles-performance.md) and the
-[0.11.0 refinement review](audit/refinement-0.11.md).
+The current candidate's startup, idle, observer and file-detection comparison
+is in the [0.11.0 reliability review](audit/0.11.0-reliability-review.md).
+The earlier [performance comparison](audit/game-profiles-performance.md) and
+[0.11.0 refinement review](audit/refinement-0.11.md) are historical.
 
 - [ ] Idle with the feature off: no GameMode observer subscriptions, no session
   timers, no extra threads or file descriptors beyond the documented app base.
@@ -251,7 +265,9 @@ whether the restore was confirmed, and any UI/status observation. Do not attach
 raw HID traffic, RF identifiers, serial numbers or private game paths. For a
 failed test, stop before further writes and inspect the current profile.
 
-The automated checks for this branch are summarised in the main test suite and
+The automated checks for this candidate are summarised in the main test suite and
 the [Game Profiles guide](GAME_PROFILES.md). The independent review, raw
 measurements and remaining launch/hardware gaps are in the
-[0.11.0 refinement report](audit/refinement-0.11.md).
+[0.11.0 reliability review](audit/0.11.0-reliability-review.md). The earlier
+[0.11.0 refinement report](audit/refinement-0.11.md) is historical; its
+"title-specific automation is not enabled" statement has been superseded.

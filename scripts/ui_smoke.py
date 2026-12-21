@@ -67,7 +67,7 @@ def check(window: MainWindow) -> None:
         for widget in walk(window)
         if isinstance(widget, Gtk.Label)
     ]
-    assert not any("page-sub" in classes or "card-sub" in classes for classes in labels)
+    assert any("page-sub" in classes for classes in labels)
 
     assert window.stack.get_visible_child_name() == "preferences"
     window.on_link(False, "No test mouse")

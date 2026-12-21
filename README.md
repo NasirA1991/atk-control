@@ -96,7 +96,7 @@ falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
 when the game is unknown.
 
 Detection and automatic switching are opt-in. Flatpak supports manual sessions
-and the optional shared GameMode signal under **Manual session → GameMode settings**.
+and the optional shared GameMode signal under **GameMode settings**.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in
@@ -112,7 +112,7 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 | **Buttons · Assign a click or DPI action** | **Lighting · Adjust the DPI indicator** |
 | ![Physical buttons and their assigned actions](docs/screenshots/buttons.png) | ![DPI indicator effects, brightness and speed](docs/screenshots/lighting.png) |
 | **Device · Check the mouse and receiver** | **Preferences · Set up battery alerts** |
-| ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Preferences with tray selector, monochrome appearance, startup options and battery notifications](docs/screenshots/preferences.png) |
+| ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Preferences with tray selector, appearance, startup, battery alerts, refresh controls and links](docs/screenshots/preferences.png) |
 | **Connection help · Find a missing mouse** | **Tray · Choose how to show battery life** |
 | ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, percentage, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
 | **Game Profiles · Choose a profile per game** | **Preview last observed settings** |
@@ -136,7 +136,9 @@ actually runs. [Check detection support](docs/GAME_PROFILES.md#game-detection).
 
 **Are profile names saved on the mouse?** No. Names, game links and previews
 stay in the local config. The mouse keeps its own profile settings. The four
-onboard profiles are still switched by number.
+onboard profiles are still switched by number. Local names and links belong
+to the specific connection identity; a different receiver or a wired
+connection is a separate local mouse record.
 
 **Can I record macros or update firmware?** Use [ATK HUB](https://hub.atk.pro/) for those tasks. See [what ATK Control can change](docs/HARDWARE.md#features).
 

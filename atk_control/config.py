@@ -125,7 +125,7 @@ def sanitize(stored: object) -> dict:
         stored.get("full_refresh_seconds"), DEFAULTS["full_refresh_seconds"], 10.0, 1800.0
     )
     data["live_refresh_seconds"] = live
-    data["full_refresh_seconds"] = live * 5 if full < live else full
+    data["full_refresh_seconds"] = max(full, live)
     return data
 
 
@@ -250,7 +250,7 @@ def autostart_content() -> str:
 
 def autostart_supported() -> bool:
     """Flatpak cannot create a host autostart entry from its sandbox."""
-    return not os.environ.get("FLATPAK_ID")
+    return not in_flatpak()
 
 
 def _autostart_disabled(content: str) -> bool:

@@ -36,10 +36,10 @@ command itself still uses the onboard number.
    missing title. Choosing an executable or ROM fills in an empty name.
    You can edit it and choose an image.
 4. **Assign a profile.** Pick “Competitive” beside each game that should
-   use it. Choose **Unassigned** to remove a link. Each change saves
+   use it. Choose **No profile** to remove a link. Each change saves
    immediately for this mouse. It leaves your current profile alone.
-5. **Review settings.** Expand **Manual session**, select a profile and
-   choose **View settings**. The active profile shows live values. Other
+5. **Review settings.** Choose **Session profile** and **View settings**. The
+   active profile shows live values. Other
    profiles show their last verified snapshot and its age. The manual
    choice is independent of the assignments above.
 6. **Choose what happens at launch.** The first time you link a detectable
@@ -55,8 +55,9 @@ command itself still uses the onboard number.
 
 ### Manual Start and End
 
-Expand **Manual session** and select a profile. **Start gaming session** requests a guarded switch to the selected target. The
-page locks the target while the session is starting, active or restoring.
+Choose **Session profile** at the top, then expand **Manual session** and
+choose **Start gaming session**. It requests a guarded switch to the selected
+target. The page locks the target while the session is starting, active or restoring.
 **End and restore** returns to the profile that was active when the session
 started.
 
@@ -75,12 +76,14 @@ overwriting that choice.
 | Suggest profile | Select **Use** to start a session. Choose **End and restore** when finished. |
 | Switch automatically | Confirm once per mouse. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
 
-**Steam** works with native Steam activity logs, including Proton titles
-when Steam reports their processes. The fallback systemd scope observer can
-only suggest a profile. A bounded tail of the activity log establishes
-already-running Steam titles as an ignored baseline when the log is attached,
-so a later launch cannot hide a pre-existing linked title. The Steam-only
-diagnostic is `atkctl detect-games`.
+**Steam** uses native Steam activity logs, including Proton titles when Steam
+reports their processes. A bounded tail (the last 1 MiB) of the activity log
+seeds the already-running baseline, so titles present in that tail are
+ignored as pre-existing. If the log is unavailable when detection starts,
+ATK Control falls back to systemd scopes, which can only suggest a profile.
+Restart the app after Steam has created its activity log to retry automatic
+detection. The Steam-only diagnostic is `atkctl detect-games`. Real Steam and
+Proton launches still need to be exercised in the release test pass.
 
 **Other launchers.** The native scan checks local records for Heroic,
 Legendary, Faugus, Lutris, Bottles, Prism Launcher, Minigalaxy and Epic Games
@@ -88,6 +91,8 @@ Launcher. It also reads exported game shortcuts, RetroArch playlists and
 RPCS3 `games.yml` mappings.
 Epic manifests are checked under `WINEPREFIX` or the default `~/.wine`.
 Custom installations and unsupported metadata formats can be missed.
+Steam non-Steam shortcuts (`shortcuts.vdf`) are not imported. Malformed
+launcher metadata is skipped; the page does not show a per-entry warning.
 
 A launcher can list a game without revealing when it runs. If a row says
 **Choose a file to detect**, use its pencil button to select the game's
@@ -98,6 +103,8 @@ Some selected files cannot be tied back to a process: AppImage bundles
 re-execute their mounted payload and shebang scripts run through an
 interpreter. ATK Control keeps them for naming, icons and manual sessions, but
 labels them **Manual switching only** instead of promising automatic detection.
+Renamed AppImages are recognised by their embedded runtime magic. A missing
+or non-file selection is labelled **File not found**.
 
 Scans run on request. ATK Control never runs shortcut commands or downloads
 artwork. When no suitable local icon is available, the game shows initials.
@@ -128,6 +135,9 @@ observer waits for three seconds of inactivity before arming and one second
 before starting a session. Existing games at startup are ignored. Conflicting
 profiles prevent a new switch. An active session keeps its profile until all
 observed linked games close. If evidence is lost, review the interrupted session.
+If the Steam activity-log source was unavailable and the scope fallback is
+active, automatic linked-game switching is unavailable until the app restarts;
+the page labels that state **Suggestions only**.
 See the [manual test plan](GAME_PROFILES_TESTING.md).
 
 ### Other gaming tools
@@ -148,7 +158,7 @@ its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 ### Automatic GameMode switching — opt in, default off
 
-Open **Manual session → GameMode settings** and turn on **Switch with GameMode** if you want the selected target
+Open **GameMode settings** and turn on **Switch with GameMode** if you want the selected target
 during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
 when this setting is on and a writable mouse is connected.
@@ -215,6 +225,11 @@ start while an unresolved record exists.
 | Steam launch observation | Yes, opt-in | Unavailable | Native source is Steam's local activity log, with a bounded startup-tail baseline and Steam user scopes as fallback. Only linked Steam titles are shown. |
 | Linked game switching | Yes, opt-in | Unavailable | Steam process activity or an exact native executable path. |
 
+The automated evidence for this table uses synthetic mouse states, Steam logs
+and scopes, and a fake GameMode portal on a private session bus. Real Steam
+Linux, Proton, non-Steam shortcut and packaged-Flatpak GameMode launch
+transitions still need the final owner test pass.
+
 Automatic sessions need a stable identity. For a wireless mouse, ATK
 Control checks the RF pairing before switching and compares it again after the switch.
 A receiver’s USB serial alone can follow the dongle across different mice.
@@ -222,6 +237,12 @@ For a wired mouse the app uses its HID unique identifier. If identification is
 incomplete, confirm the mouse in **Device** for that connection and use manual
 controls. A changed pairing interrupts the session and keeps unresolved
 recovery data for review.
+
+Names, game links and snapshots are stored for a specific connection
+identity. A wireless receiver paired with the mouse, a wired HID connection
+and a different receiver are separate local records. The page repeats this
+under the session-profile control so reconnecting by cable does not silently
+look like lost data.
 
 Opening Performance may read Ultra Long Range Mode. That check leaves gaming
 sessions alone. Changing the switch is a manual edit and takes precedence over
@@ -286,4 +307,4 @@ Additional shared hints only offer a manual session.
 See [the Game Profiles manual test plan](GAME_PROFILES_TESTING.md). The local
 code paths are covered by the unit suite, a private-session-bus fake GameMode
 portal test, the full demo GTK screenshot harness and the UI smoke test. No
-physical mouse was written for this branch's automated checks.
+physical mouse was written for the automated checks.

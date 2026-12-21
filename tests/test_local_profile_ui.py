@@ -13,6 +13,11 @@ try:
 except (ImportError, ValueError):  # GTK/Adwaita unavailable
     MainWindow = None
 
+try:
+    from atk_control.game_profiles_ui import GameProfilesPage
+except (ImportError, ValueError):
+    GameProfilesPage = None
+
 from atk_control.game_profiles import (
     GameProfileService,
     GameProfileStore,
@@ -47,6 +52,34 @@ def _info() -> DeviceInfo:
 
 @unittest.skipIf(MainWindow is None, "GTK/Adwaita unavailable")
 class LocalProfileUiActionTests(unittest.TestCase):
+    def test_custom_button_placeholder_is_not_submitted_or_left_selected(self) -> None:
+        state = SimpleNamespace(buttons=[])
+        harness = SimpleNamespace(
+            _loading=False,
+            _button_action_keys=["left", "custom"],
+            _state=state,
+            _update_buttons=Mock(),
+            worker=Mock(),
+        )
+        dropdown = Mock()
+        dropdown.get_selected.return_value = 1
+        MainWindow._button_selected(harness, 0, dropdown)
+        harness._update_buttons.assert_called_once_with(state)
+        harness.worker.submit.assert_not_called()
+        self.assertFalse(harness._loading)
+
+    def test_raw_report_opt_in_only_applies_on_the_device_page(self) -> None:
+        checkbox = Mock()
+        checkbox.get_active.return_value = True
+        stack = Mock()
+        harness = SimpleNamespace(include_raw_report=checkbox, stack=stack)
+        stack.get_visible_child_name.return_value = "overview"
+        self.assertFalse(MainWindow._report_include_raw(harness))
+        stack.get_visible_child_name.return_value = "device"
+        self.assertTrue(MainWindow._report_include_raw(harness))
+        checkbox.get_active.return_value = False
+        self.assertFalse(MainWindow._report_include_raw(harness))
+
     def test_save_names_uses_the_service_and_never_calls_the_worker(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             store = GameProfileStore.load(Path(folder) / "game-profiles.json")
@@ -109,6 +142,91 @@ class LocalProfileUiActionTests(unittest.TestCase):
             MainWindow._save_profile_names(harness)
             worker.submit.assert_not_called()
             self.assertIsNone(service.active_id)
+
+
+@unittest.skipIf(GameProfilesPage is None, "GTK/Adwaita unavailable")
+class GameProfilesReadinessTests(unittest.TestCase):
+    def test_recovery_identity_status_distinguishes_connection_states(self) -> None:
+        record = {"enrollment_id": "e1"}
+        service = SimpleNamespace(active_id=None, identity=None)
+        page = SimpleNamespace(service=service)
+        self.assertEqual(
+            GameProfilesPage._record_mouse_status(page, record), "disconnected"
+        )
+        service.identity = SimpleNamespace(has_strong=False)
+        self.assertEqual(
+            GameProfilesPage._record_mouse_status(page, record), "unconfirmed"
+        )
+        service.active_id = "e2"
+        self.assertEqual(
+            GameProfilesPage._record_mouse_status(page, record), "different"
+        )
+        service.active_id = "e1"
+        self.assertEqual(
+            GameProfilesPage._record_mouse_status(page, record), "same"
+        )
+
+    def test_automatic_mode_warns_for_weak_identity_and_scope_fallback(self) -> None:
+        service = SimpleNamespace(
+            store=SimpleNamespace(writable=True),
+            identity=SimpleNamespace(has_strong=False),
+            detection_links=lambda: (),
+        )
+        window = SimpleNamespace(
+            worker=SimpleNamespace(can_switch_profiles=True),
+        )
+        page = SimpleNamespace(
+            service=service,
+            window=window,
+            _detection_view=lambda: None,
+        )
+        self.assertIn(
+            "unique mouse identity",
+            GameProfilesPage._automatic_switching_warning(page),
+        )
+        service.identity = SimpleNamespace(has_strong=True)
+        service.detection_links = lambda: (
+            ("steam", "730", "Counter-Strike 2", 2),
+        )
+        page._detection_view = lambda: SimpleNamespace(
+            state="watching", source="steam-scopes"
+        )
+        self.assertIn(
+            "Steam activity log",
+            GameProfilesPage._automatic_switching_warning(page),
+        )
+        page._detection_view = lambda: SimpleNamespace(
+            state="watching", source="steam-log"
+        )
+        self.assertEqual(
+            GameProfilesPage._automatic_switching_warning(page), ""
+        )
+
+    def test_scope_fallback_is_not_downgraded_when_a_native_file_link_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            native = Path(folder) / "Game.run"
+            native.write_bytes(b"native payload")
+            service = SimpleNamespace(
+                store=SimpleNamespace(writable=True),
+                identity=SimpleNamespace(has_strong=True),
+                detection_links=lambda: (
+                    ("steam", "730", "Counter-Strike 2", 2),
+                    ("file", f"file:{native}", "Local Game", 3),
+                ),
+            )
+            window = SimpleNamespace(
+                worker=SimpleNamespace(can_switch_profiles=True),
+            )
+            page = SimpleNamespace(
+                service=service,
+                window=window,
+                _detection_view=lambda: SimpleNamespace(
+                    state="watching", source="steam-scopes+files"
+                ),
+            )
+            self.assertEqual(
+                GameProfilesPage._automatic_switching_warning(page), ""
+            )
 
 
 if __name__ == "__main__":

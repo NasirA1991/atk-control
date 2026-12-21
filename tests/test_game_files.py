@@ -38,6 +38,16 @@ class FileDetectionTests(unittest.TestCase):
             self.assertFalse(detectable_title("file", "file:" + str(appimage)))
             self.assertFalse(detectable_title("file", "file:" + str(script)))
 
+    def test_renamed_appimage_is_recognised_by_its_magic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            appimage = root / "Game.run"
+            appimage.write_bytes(
+                b"\x7fELF\x02\x01\x01\x00AI\x02" + b"\x00" * 16
+            )
+            self.assertTrue(unsupported_launch_form(str(appimage)))
+            self.assertFalse(detectable_file(str(appimage)))
+
     def test_shortcuts_reject_generic_launchers(self):
         for command in ("lutris lutris:rungameid/1", "/usr/bin/flatpak run app",
                         "/bin/sh -c '/games/Foo'", "wine C:/foo.exe", '"bad',

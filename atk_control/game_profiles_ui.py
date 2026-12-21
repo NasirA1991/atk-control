@@ -222,6 +222,11 @@ class GameProfilesPage:
         detection.append(self.launch_mode)
         body.append(detection)
         body.append(self.advanced)
+        body.append(self.window._label(
+            "Local names and game links belong to this connection. A different "
+            "receiver or a wired connection is a separate local mouse.",
+            "footer-note", wrap=True,
+        ))
         self.root.append(card)
 
     def _build_detection_card(self) -> None:
@@ -354,6 +359,42 @@ class GameProfilesPage:
         manager = self._manager()
         return manager.view if manager is not None else None
 
+    def _automatic_switching_warning(self) -> str:
+        """Explain why the stored automatic mode cannot run here, if it cannot."""
+        if self.service is None:
+            return "Local profile data is unavailable."
+        if not self.service.store.writable:
+            return "The local game-profile store is read-only."
+        identity = self.service.identity
+        if identity is None or not identity.has_strong:
+            return (
+                "Automatic switching needs a unique mouse identity. "
+                "Reconnect or confirm this mouse, then use Start if needed."
+            )
+        if not getattr(self.window.worker, "can_switch_profiles", False):
+            return (
+                "Profile switching is unavailable on this connection. "
+                "Use Start for a manual session."
+            )
+        detection = self._detection_view()
+        if (
+            detection is not None
+            and detection.state == TITLE_WATCHING
+            and "steam-scopes" in (detection.source or "")
+        ):
+            has_automatic_file = any(
+                provider == "file"
+                and detectable_title(provider, provider_id)
+                and not suggestion_only(provider_id.removeprefix("file:"))
+                for provider, provider_id, *_rest in self.service.detection_links()
+            )
+            if not has_automatic_file:
+                return (
+                    "Suggestions only: the Steam activity log is unavailable. "
+                    "Restart ATK Control to retry automatic switching."
+                )
+        return ""
+
     @staticmethod
     def _target_locked(view) -> bool:
         return bool(
@@ -383,11 +424,19 @@ class GameProfilesPage:
         profile = getattr(state, "profile", None)
         return profile if profile in (1, 2, 3, 4) else None
 
-    def _record_enrollment_matches(self, record) -> bool:
+    def _record_mouse_status(self, record) -> str:
         enrollment = record.get("enrollment_id") if record else None
         if not enrollment:
-            return True
-        return bool(self.service is not None and self.service.active_id == enrollment)
+            return "same"
+        if self.service is None:
+            return "unavailable"
+        if self.service.active_id == enrollment:
+            return "same"
+        if self.service.active_id is not None:
+            return "different"
+        if self.service.identity is not None:
+            return "unconfirmed"
+        return "disconnected"
 
     def on_session_changed(self, _view=None) -> None:
         if self.service is None or not hasattr(self, "session_card"):
@@ -560,10 +609,21 @@ class GameProfilesPage:
         names = self._display_names()
         pill, css, status, fallback = self._session_texts(view, names)
         linked = self.service.launch_mode() == 2
+        auto_warning = self._automatic_switching_warning() if linked else ""
+        auto_banner = ""
         if linked and view.auto_enabled and view.phase in ("waiting", "idle"):
             pill, css, status, fallback = "AUTO", "", "Automatic switching", ""
             if view.observer_state in ("unknown", "off", "unavailable"):
                 pill, css, status = "PAUSED", "offline", "Waiting for game detection"
+        if (
+            linked and view.link and view.phase in ("waiting", "idle")
+            and auto_warning
+        ):
+            if not view.auto_enabled:
+                pill, css, status = "PAUSED", "offline", "Automatic switching unavailable"
+            else:
+                pill, css, status = "SUGGEST", "warning", "Suggestions only"
+            auto_banner = auto_warning
         if pill == "OFF" and self.service.detection_enabled():
             pill = "IDLE"
         self._set_session_pill(pill, css)
@@ -572,6 +632,8 @@ class GameProfilesPage:
         detail = getattr(view, "message", "") or fallback
         if linked and view.auto_enabled and view.phase in ("waiting", "idle", "active"):
             detail = fallback if view.source != "manual" else detail
+        if auto_banner:
+            detail = auto_banner
         self.session_detail.set_text(detail)
         self.session_detail.set_visible(bool(detail))
 
@@ -670,16 +732,31 @@ class GameProfilesPage:
         source = {"linked": "Linked game session", "gamemode": "GameMode session"}.get(record.get("source"), "Manual session")
         current_slot = self._current_profile_slot()
         current_names = self._display_names()
-        current = (
-            f"Current profile: {profile_name(current_names, current_slot)}."
-            if current_slot is not None
-            else "Current profile: unavailable (no mouse connected)."
-        )
-        if not self._record_enrollment_matches(record):
+        mouse_status = self._record_mouse_status(record)
+        if current_slot is not None:
+            current = f"Current profile: {profile_name(current_names, current_slot)}."
+        elif mouse_status == "different":
+            current = "Current profile: unavailable for this saved mouse."
+        elif mouse_status == "unconfirmed":
+            current = "Current profile: unavailable until this mouse is confirmed."
+        else:
+            current = "Current profile: unavailable (no mouse connected)."
+        if mouse_status == "different":
             current += " This record belongs to a different saved mouse."
-        elif current_slot == record["baseline"]:
+        elif mouse_status == "unconfirmed":
+            current += " Confirm this mouse in Device before restoring."
+        elif mouse_status == "disconnected" or (
+            mouse_status == "same" and current_slot is None
+        ):
+            current += " Connect the saved mouse to restore."
+        elif mouse_status == "unavailable":
+            current += " The profile service is unavailable."
+        elif mouse_status == "same" and current_slot == record["baseline"]:
             current += " The starting profile is already active."
-        elif current_slot is not None and current_slot != record["target"]:
+        elif (
+            mouse_status == "same" and current_slot is not None
+            and current_slot != record["target"]
+        ):
             current += " The active profile changed manually."
         self.recovery_detail.set_text(
             f"Last recorded {format_age(record['created_at'])}: started on "
@@ -710,12 +787,14 @@ class GameProfilesPage:
         source = {"linked": "Linked game session", "gamemode": "GameMode session"}.get(record.get("source"), "Manual session")
         current_slot = self._current_profile_slot()
         current_names = self._display_names()
-        current_label = (
-            profile_name(current_names, current_slot)
-            if current_slot is not None
-            else "unavailable (no mouse connected)"
-        )
-        matched = self._record_enrollment_matches(record)
+        mouse_status = self._record_mouse_status(record)
+        if current_slot is not None:
+            current_label = profile_name(current_names, current_slot)
+        elif mouse_status in ("unconfirmed", "different"):
+            current_label = "unavailable for this connected mouse"
+        else:
+            current_label = "unavailable (no mouse connected)"
+        matched = mouse_status == "same"
         safe_restore = bool(
             view.can_restore_recovery
             and matched
@@ -728,11 +807,15 @@ class GameProfilesPage:
             "No automatic restore was attempted. ATK Control re-reads the mouse "
             "and verifies the active profile before switching."
         )
-        if not matched:
+        if mouse_status == "different":
             body += (
                 "\n\nThis record belongs to a different saved mouse and cannot "
                 "be applied to the connected mouse."
             )
+        elif mouse_status == "unconfirmed":
+            body += "\n\nConfirm the saved mouse in Device before restoring."
+        elif mouse_status == "unavailable":
+            body += "\n\nThe local profile data is unavailable."
         elif current_slot is None:
             body += "\n\nConnect the enrolled mouse to restore."
         elif current_slot == record["baseline"]:
@@ -741,6 +824,12 @@ class GameProfilesPage:
             body += (
                 f"\n\nRestore switches back to {baseline} only after the mouse "
                 f"confirms that it is still on {target}."
+            )
+        elif current_slot == record["target"]:
+            body += (
+                "\n\nThe session profile is active, but restoring is unavailable "
+                "on this connection. This can happen on a read-only mouse or when "
+                "profile switching is not available."
             )
         else:
             body += (
@@ -755,17 +844,7 @@ class GameProfilesPage:
                 "restore", Adw.ResponseAppearance.SUGGESTED
             )
         if view.can_dismiss_recovery:
-            label = (
-                "Clear record"
-                if safe_restore is False
-                and (
-                    current_slot == record["baseline"]
-                    or not matched
-                    or current_slot is None
-                    or current_slot != record["target"]
-                )
-                else "Keep current"
-            )
+            label = "Keep current and clear record" if safe_restore else "Clear record"
             dialog.add_response("clear", label)
         dialog.set_close_response("cancel")
         dialog.set_default_response("cancel")
@@ -994,6 +1073,7 @@ class GameProfilesPage:
         view = self._detection_view()
         active = self.service.active_id
         mode = self.service.launch_mode()
+        auto_warning = self._automatic_switching_warning() if mode == 2 else ""
         self._detection_updating = True
         try:
             self.launch_mode.set_selected(mode)
@@ -1019,7 +1099,10 @@ class GameProfilesPage:
         else:
             self._hints.stop()
         if self._detection_platform_blocked:
-            subtitle = "Game detection is unavailable inside Flatpak."
+            subtitle = (
+                "Game detection is unavailable inside Flatpak. Manual sessions "
+                "and GameMode switching still work."
+            )
         elif not active:
             subtitle = "Save or confirm this mouse first."
         elif controller is None:
@@ -1032,6 +1115,8 @@ class GameProfilesPage:
             subtitle = view.reason or "Checking for linked games…"
         elif view.reason:
             subtitle = view.reason
+        elif mode == 2 and auto_warning:
+            subtitle = auto_warning
         elif legacy:
             subtitle = "Steam only"
         elif mode == 2:
@@ -1275,7 +1360,9 @@ class GameProfilesPage:
         view = self._session_view()
         locked = self._target_locked(view)
         signature = (active, tuple(names))
-        labels = [profile_name(names, slot) for slot in range(1, PROFILE_COUNT + 1)]
+        labels = [
+            profile_choice_label(names, slot) for slot in range(1, PROFILE_COUNT + 1)
+        ]
         self._target_updating = True
         try:
             if signature != self._names_signature:
@@ -1639,8 +1726,10 @@ class GameList(_SignalHost):
         title.set_tooltip_text(game.title)
         text.append(title)
         source = game.source
-        if not self._scan_available:
+        if not self._scan_available and game.source != "Manual":
             source += " · Manual"
+        elif game.context_path and not Path(game.context_path).is_file():
+            source += " · File not found"
         elif (game.provider != "steam" and game.context_path
               and unsupported_launch_form(game.context_path)):
             source += " · Manual switching only"
@@ -1655,7 +1744,10 @@ class GameList(_SignalHost):
         subtitle.set_tooltip_text(source)
         text.append(subtitle)
         line.append(text)
-        dropdown = Gtk.DropDown.new_from_strings(["Unassigned", *names])
+        labels = [
+            profile_choice_label(names, slot) for slot in range(1, PROFILE_COUNT + 1)
+        ]
+        dropdown = Gtk.DropDown.new_from_strings(["No profile", *labels])
         dropdown.set_valign(Gtk.Align.CENTER)
         dropdown.set_sensitive(bool(active and self.store.writable and not self._locked()))
         self.window._set_a11y_label(dropdown, f"Profile for {game.title}")
@@ -1708,7 +1800,10 @@ class GameList(_SignalHost):
         game = self.service.game(game_id)
         self.search.set_text(game.title if game else "")
         self._search_changed()
-        self._set_status("Choose a profile beside the game.")
+        if self.service.active_id is not None:
+            self._set_status("Choose a profile beside the game.")
+        else:
+            self._set_status("Connect and confirm your mouse to assign a profile.")
 
     def _editor_changed(self, game_id: str, removed: bool = False) -> None:
         self.search.set_text("")
@@ -1866,6 +1961,7 @@ class GameEditorDialog(_SignalHost):
             context_box.append(choose_context)
             clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic")
             clear.set_tooltip_text("Clear game file")
+            self.window._set_a11y_label(clear, "Clear game file")
             self._connect(clear, "clicked", lambda *_: self._clear_file())
             context_box.append(clear)
             content.append(self._field(

@@ -1,6 +1,6 @@
 # How ATK Control decides what a mouse can do
 
-For the 0.10.0 feature branch. Start with [Find my mouse](devices.csv) or run `atkctl caps`. **Writable** means the app has a supported command and the required current data. **Read-only** means a value can be inspected but the app blocks a change. **Unavailable** means there is no usable value or exposed control. A hardware test of one feature does not verify every setting on the same mouse.
+For this ATK Control build. Start with [Find my mouse](devices.csv) or run `atkctl caps`. **Writable** means the app has a supported command and the required current data. **Read-only** means a value can be inspected but the app blocks a change. **Unavailable** means there is no usable value or exposed control. A hardware test of one feature does not verify every setting on the same mouse.
 
 ## Identity coverage
 

@@ -141,6 +141,7 @@ class Tray(dbus.service.Object):
         color_mode: str = DEFAULT_TRAY_COLOR_MODE,
         status_colors: bool = True,
         on_end_session: Callable[[], None] | None = None,
+        on_game_session_review: Callable[[], None] | None = None,
     ) -> None:
         DBusGMainLoop(set_as_default=True)
         self.bus = dbus.SessionBus()
@@ -164,6 +165,7 @@ class Tray(dbus.service.Object):
         self.on_profile = on_profile
         self.on_style = on_style
         self.on_end_session = on_end_session
+        self.on_game_session_review = on_game_session_review
         self.style = style if style in STYLE_KEYS else DEFAULT_TRAY_STYLE
         self.color_mode = color_mode if color_mode in dict(TRAY_COLOR_MODES) else DEFAULT_TRAY_COLOR_MODE
         self.status_colors = status_colors
@@ -680,7 +682,13 @@ class Tray(dbus.service.Object):
                 "children-display": "submenu",
             })
         session = getattr(self, "_game_session", None)
-        if (
+        if session is not None and getattr(session, "phase", None) == "review":
+            items.append({
+                "id": ID_SESSION,
+                "label": "Previous gaming session needs review",
+                "enabled": True,
+            })
+        elif (
             session is not None
             and getattr(session, "phase", None) in ("starting", "active", "ending")
             and getattr(session, "source", None) in ("manual", "gamemode", "linked")
@@ -715,7 +723,7 @@ class Tray(dbus.service.Object):
         })
         items.append({
             "id": ID_STRAIGHT,
-            "label": "Angle snapping",
+            "label": "Straight-line correction",
             "enabled": permitted("straight_line") and state is not None and state.straight_line is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.straight_line else 0,
@@ -827,8 +835,13 @@ class Tray(dbus.service.Object):
             self.on_open()
         elif item_id == ID_REFRESH:
             self.on_refresh()
-        elif item_id == ID_SESSION and self.on_end_session is not None:
-            self.on_end_session()
+        elif item_id == ID_SESSION:
+            session = getattr(self, "_game_session", None)
+            if getattr(session, "phase", None) == "review":
+                if self.on_game_session_review is not None:
+                    self.on_game_session_review()
+            elif self.on_end_session is not None:
+                self.on_end_session()
         elif item_id == ID_QUIT:
             self.on_quit()
         elif item_id == ID_MOTION and self.state is not None:

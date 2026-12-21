@@ -157,6 +157,7 @@ class AtkApplication(Adw.Application):
                 status_colors=preferences.get("tray_status_colors", True),
                 on_unavailable=self._tray_unavailable,
                 on_end_session=self._end_game_session,
+                on_game_session_review=self._review_game_session,
             )
             self.tray = tray
             if self.game_session is not None:
@@ -421,6 +422,9 @@ class AtkApplication(Adw.Application):
                 manager.view.message or "Could not end the gaming session."
             )
 
+    def _review_game_session(self) -> None:
+        self._show_window("game_profiles")
+
     @staticmethod
     def _battery_device_key(state: MouseState) -> str:
         if state.cid is not None and state.mid is not None:
@@ -467,7 +471,7 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("could not update the game-session state")
         detection = getattr(self, "game_detection", None)
-        if detection is not None:
+        if detection is not None and view_changed:
             try:
                 detection.refresh_rule()
             except Exception:
@@ -656,8 +660,10 @@ class AtkApplication(Adw.Application):
             self._toast_from_thread("Could not update autostart.")
 
     # -- app actions -------------------------------------------------------
-    def _show_window(self) -> None:
+    def _show_window(self, page: str | None = None) -> None:
         window = self._ensure_window()
+        if page:
+            window._select_page(page)
         window.set_visible(True)
         window.present()
         self.activate()

@@ -1,5 +1,11 @@
 # 0.11.0 refinement review
 
+> **Historical snapshot.** This review predates the later implementation of
+> opt-in linked-game automatic switching and the 0.11.0 reliability pass. Its
+> statement that title-specific automation is not enabled is superseded. Use
+> the [0.11.0 reliability review](0.11.0-reliability-review.md) for the current
+> branch state, measured limits and release-readiness findings.
+
 **Branch:** `feature/0.11.0-refinement`  
 **Base:** `origin/review/0.11.0-integration` at
 `5abd3fd63035ff41c2adb09900fe5b63de1c07c5` (verified after fetching;

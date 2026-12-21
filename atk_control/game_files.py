@@ -52,7 +52,7 @@ def game_file(path: str) -> bool:
                 and not name.startswith("python") and not name.endswith(".desktop"))
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.lru_cache(maxsize=32768)
 def unsupported_launch_form(path: str) -> bool:
     """Launch forms whose /proc executable is not the selected file.
 
@@ -70,7 +70,8 @@ def unsupported_launch_form(path: str) -> bool:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or not info.st_size:
             return False
-        return os.read(fd, 2) == b"#!"
+        header = os.read(fd, 11)
+        return header.startswith(b"#!") or header[8:11] in (b"AI\x01", b"AI\x02")
     except OSError:
         return False
     finally:
