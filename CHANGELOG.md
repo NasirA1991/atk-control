@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2 — 2026-12-21
+
+- **VXE R1 N / NK wireless detection** — Restores mouse identification and battery readings on the affected 1K NearLink receiver (`373b:1216`). The [owner’s read-only test](https://github.com/NasirA1991/atk-control/issues/31#issuecomment-7923114399) also confirmed DPI, polling rate and profile readings.
+- **Wake recovery** — If a mouse starts reporting battery before it identifies itself, ATK Control now retries identification while the app is running.
+
+The A9 Plus 3.0 uses the same receiver. Its wireless results and the [separate wired report](https://github.com/NasirA1991/atk-control/issues/32) still need confirmation. This release does not change X1 SE write permissions.
+
 ## 0.10.1 — 2026-12-21
 
 - **VXE R1 N / NK and ATK A9 Plus 3.0** — ATK Control now accepts the documented reply format of the shared `373b:1216` NearLink receiver. This addresses a likely cause of battery-only mode in 0.10.0. Confirmation on the affected devices is pending ([#31](https://github.com/NasirA1991/atk-control/issues/31), [#32](https://github.com/NasirA1991/atk-control/issues/32)).
