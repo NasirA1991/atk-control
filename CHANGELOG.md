@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Hardware
+
+- **V2 identity replies** — Accept the documented three-byte `operation, CID, MID`
+  form as well as the six-byte form with a full little-endian MID. The 0.10.0
+  decoder accepted only six bytes, which made otherwise working V2 hardware
+  appear unidentified and battery-only. This is a likely cause of the remaining
+  reports in [#31](https://github.com/NasirA1991/atk-control/issues/31) and
+  [#32](https://github.com/NasirA1991/atk-control/issues/32).
+- **Wake recovery** — When a V2 mouse wakes while battery telemetry is already
+  readable, retry identification with a bounded interval instead of waiting
+  for a battery transition or the next slow full refresh.
+
 ### Game Profiles (Beta)
 
 - Added a dedicated Game Profiles page with local profile names, a game

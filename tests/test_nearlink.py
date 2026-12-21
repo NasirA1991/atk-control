@@ -25,6 +25,21 @@ def bitmouse(pid=0x1216):
 
 
 class NearLinkTests(unittest.TestCase):
+    def test_documented_three_byte_identity_payload(self):
+        # The R1 NK notes show the 0x4a reply payload as 00 cid mid.  The
+        # 0.10.0 decoder rejected it by requiring six bytes, which also
+        # explains a battery-only result after a successful framing change.
+        for pid, identity in ((0x1216, (2, 8)), (0x1337, (2, 34))):
+            with self.subTest(pid=pid, identity=identity):
+                transport = bitmouse(pid).transport
+                transport._read_report = Mock(
+                    return_value=reply(0x4a, bytes((0, *identity)))
+                )
+                self.assertEqual(transport.read_identity(), identity)
+                self.assertEqual(
+                    transport.fixed_reply_seen, pid == 0x1216
+                )
+
     def test_full_handshake_and_register_reads(self):
         for pid, sample in ((0x1216, _R1NKTransport()), (0x1216, _A9Plus3Transport()),
                             (0x124C, _R1NKTransport()), (0x1337, _A9Plus3Transport())):
@@ -118,6 +133,30 @@ class NearLinkTests(unittest.TestCase):
                 state = ctl.read_full()
             self.assertFalse(state.identity_issue)
             self.assertTrue(state.can_write("polling"))
+
+    def test_wake_recovers_when_battery_was_already_readable(self):
+        ctl = bitmouse()
+        t = ctl.transport = _R1NKTransport()
+        calls = {"count": 0}
+
+        def identity():
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise ProtocolError()
+            return 2, 8
+
+        t.read_identity = Mock(side_effect=identity)
+        t.read_version = Mock(side_effect=[ProtocolError(), "1.0.12"])
+        state = ctl.read_full()
+        self.assertTrue(state.identity_issue)
+        self.assertEqual(state.battery, 64)
+        self.assertTrue(state.telemetry_only)
+
+        state = ctl.read_live()
+        self.assertFalse(state.identity_issue)
+        self.assertEqual(state.model_name, "VXE R1 NK")
+        self.assertTrue(state.can_write("polling"))
+        self.assertGreaterEqual(t.read_identity.call_count, 3)
 
     def test_x1_se_settings_inspection_never_grants_writes(self):
         ctl = controller.Controller(DeviceInfo("/fake", 0x373B, 0x10c9, "Compx NK mouse NANO dongle"))
