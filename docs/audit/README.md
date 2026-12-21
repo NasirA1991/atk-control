@@ -7,6 +7,9 @@ gate is listed first.
 
 ## Integration review
 
+- [0.11.0 reliability review](0.11.0-reliability-review.md) — independent
+  hardware and detection review, launcher coverage, stale-library safety,
+  synthetic scale measurements and the isolated `fix/0.10.2-hardware` branch.
 - [Independent refinement checks and next game tests](refinement-checks-0.11.md)
 
 - [0.11.0 integration, safety checks and next steps](integration-0.11.md)
