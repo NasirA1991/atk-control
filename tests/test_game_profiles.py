@@ -775,6 +775,17 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(reloaded.set_automation_enabled(False))
         self.assertFalse(reloaded.automation_enabled())
 
+    def test_persisted_enabled_flag_cannot_bypass_consent(self) -> None:
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        raw = json.loads(self.path.read_text())
+        raw["enrollments"][service.active_id]["detection"] = {"enabled": True}
+        self.path.write_text(json.dumps(raw))
+        reloaded = self.service()
+        reloaded.observe(state_for(), info_for("USB-1"), generation=1)
+        self.assertFalse(reloaded.detection_enabled())
+        self.assertTrue(reloaded.store.writable)
+
     def test_detection_requires_consent_and_persists(self) -> None:
         service = self.service()
         service.observe(state_for(), info_for("USB-1"), generation=1)

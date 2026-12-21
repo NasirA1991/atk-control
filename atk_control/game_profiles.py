@@ -502,7 +502,7 @@ def _validate_detection(raw: object) -> dict[str, Any]:
     consent = raw.get("consent", False)
     if not isinstance(enabled, bool) or not isinstance(consent, bool):
         raise ValueError("Game detection data is invalid.")
-    return {"enabled": enabled, "consent": consent}
+    return {"enabled": enabled and consent, "consent": consent}
 
 
 def _validate_automation(raw: object) -> dict[str, Any]:

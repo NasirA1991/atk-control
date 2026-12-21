@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from pathlib import Path
 from typing import Sequence
@@ -14,7 +13,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
-from . import game_icons, game_library  # noqa: E402
+from . import config, game_icons, game_library  # noqa: E402
 from .game_detection import (  # noqa: E402
     TITLE_CONNECTING,
     TITLE_DISCONNECTED,
@@ -95,9 +94,7 @@ class GameProfilesPage:
         self._detection_updating = False
         self._detected_action_kind: str | None = None
         self._detected_target: int | None = None
-        self._detection_platform_blocked = bool(
-            os.environ.get("FLATPAK_ID") or Path("/.flatpak-info").is_file()
-        )
+        self._detection_platform_blocked = config.in_flatpak()
         self._build()
         self.refresh()
 
@@ -229,7 +226,7 @@ class GameProfilesPage:
         text.append(self.detected_detail)
         line.append(text)
         self.detected_action = Gtk.Button()
-        self.detected_action.add_css_class("pill")
+        self.detected_action.add_css_class("suggested-action")
         self.detected_action.connect("clicked", lambda *_: self._detected_action_clicked())
         line.append(self.detected_action)
         card.append(line)
@@ -918,10 +915,9 @@ class GameProfilesPage:
         dialog = Adw.AlertDialog(
             heading="Detect running Steam games?",
             body=(
-                "ATK Control will observe Steam launch activity on this computer "
-                "for your linked games. It reads only app and process identifiers, "
-                "never stores command lines or a game history, and only suggests a "
-                "profile — it never switches the mouse by itself."
+                "ATK Control checks Steam’s local activity log or systemd for linked "
+                "games and suggests a profile. It saves no launch history. "
+                "GameMode switching is a separate setting."
             ),
         )
         dialog.add_response("cancel", "Cancel")
@@ -930,16 +926,20 @@ class GameProfilesPage:
         dialog.set_close_response("cancel")
         dialog.set_default_response("cancel")
         self._detection_consent_dialog = dialog
-        dialog.choose(self.window, None, self._detection_consent_response)
+        dialog.choose(self.window, None, self._detection_consent_response, self.service.active_id)
 
-    def _detection_consent_response(self, dialog: Adw.AlertDialog, result) -> None:
-        self._detection_consent_dialog = None
+    def _detection_consent_response(self, dialog: Adw.AlertDialog, result, enrollment_id) -> None:
         try:
             response = dialog.choose_finish(result)
         except GLib.Error:
-            self._revert_detection_switch()
+            response = "cancel"
+        if dialog is not self._detection_consent_dialog:
             return
-        if response != "allow" or self.service is None:
+        self._detection_consent_dialog = None
+        if (
+            response != "allow" or self.service is None or enrollment_id is None
+            or self.service.active_id != enrollment_id
+        ):
             self._revert_detection_switch()
             self.refresh()
             return
@@ -988,15 +988,7 @@ class GameProfilesPage:
             state = view.state
             source = _detection_source_label(view.source)
             if state == TITLE_WATCHING:
-                has_steam = any(
-                    detectable_title(provider, provider_id)
-                    for provider, provider_id, _title, _slot in self.service.detection_links()
-                )
-                subtitle = (
-                    f"Watching {source}. Suggestions only."
-                    if has_steam
-                    else "Watching Steam launches. Link a Steam game to get a suggestion."
-                )
+                subtitle = f"Watching {source}. Suggestions only."
             elif state == TITLE_CONNECTING:
                 subtitle = view.reason or "Waiting for Steam's launch activity."
             elif state == TITLE_UNAVAILABLE:
@@ -1006,7 +998,7 @@ class GameProfilesPage:
             elif state == TITLE_DISCONNECTED:
                 subtitle = "Connect the saved mouse to resume detection."
             elif state == TITLE_OFF:
-                subtitle = "Off. Suggests a profile when a linked Steam game launches."
+                subtitle = "Link a Steam game to start detection."
             else:
                 subtitle = "Steam launch detection is unavailable."
         self.detection_subtitle.set_text(subtitle)
@@ -1068,7 +1060,7 @@ class GameProfilesPage:
                 session = self._session_view()
                 can_start = bool(session is not None and session.can_start_manual)
                 self.detected_detail.set_text(
-                    f"Detected via {source}. Nothing switches automatically."
+                    "Use End and restore when you finish playing."
                 )
                 self.detected_action.set_label(f"Use {name}")
                 self.detected_action.set_sensitive(can_start)
@@ -1087,7 +1079,13 @@ class GameProfilesPage:
         if self._detected_action_kind != "use" or self._detected_target is None:
             return
         manager = self._manager()
-        if manager is None:
+        view = self._detection_view()
+        if (
+            manager is None or view is None or view.state != TITLE_WATCHING
+            or view.match.slots != {self._detected_target}
+            or self.service is None or not self.service.detection_enabled()
+        ):
+            self.refresh()
             return
         if not manager.manual_start(target=self._detected_target):
             self.window.toast(
@@ -1112,6 +1110,19 @@ class GameProfilesPage:
         self._refresh_session(view)
         self._refresh_recovery(view)
         self._refresh_detection()
+        if self._detected_action_kind == "use" and view and view.can_start_manual:
+            # Offer a second action only if it selects a different bank.
+            if self._detected_target == target:
+                self.start_button.set_visible(False)
+                self.session_actions.set_visible(False)
+                if not view.auto_enabled and not view.message:
+                    self.session_detail.set_visible(False)
+            elif target is not None:
+                self.start_button.set_label(f"Start with {profile_name(names, target)}")
+                self.start_button.remove_css_class("suggested-action")
+        else:
+            self.start_button.set_label("Start gaming session")
+            self.start_button.add_css_class("suggested-action")
 
     # -- hero and profile selection ---------------------------------------
     def _refresh_hero(
@@ -1531,9 +1542,7 @@ class GamesDialog(_SignalHost):
         self._scanning = False
         self._closed = False
         self._editor: GameEditorDialog | None = None
-        self._scan_available = not (
-            os.environ.get("FLATPAK_ID") or Path("/.flatpak-info").is_file()
-        )
+        self._scan_available = not config.in_flatpak()
         self._icon_loader = page._icon_loader_if_needed()
         self._track_connections()
         title = (

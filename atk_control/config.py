@@ -354,3 +354,8 @@ def data_dir() -> Path:
     if local.exists():
         return local
     return Path("/usr/share/atk-control")
+
+
+def in_flatpak() -> bool:
+    """Check the runtime marker even if the launch environment was cleared."""
+    return bool(os.environ.get("FLATPAK_ID") or Path("/.flatpak-info").is_file())

@@ -118,7 +118,7 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("game-session controller unavailable")
                 self.game_session = None
-            if not self.demo:
+            if not self.demo and not config.in_flatpak():
                 try:
                     self.game_detection = TitleDetectionController(
                         rule_provider=self._game_detection_rule,
@@ -127,7 +127,9 @@ class AtkApplication(Adw.Application):
                             lambda callback, wanted: SteamProcessLogObserver(
                                 callback, wanted_app_ids=wanted
                             ),
-                            lambda callback, _wanted: SteamScopeObserver(callback),
+                            lambda callback, wanted: SteamScopeObserver(
+                                callback, wanted_app_ids=wanted
+                            ),
                         ),
                     )
                 except Exception:

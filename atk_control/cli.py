@@ -336,6 +336,9 @@ def _watch(controller: Controller | V2Controller, interval: float, count: int | 
 
 def _detect_games(args) -> int:
     """Observe local Steam title activity.  No mouse or launcher is opened."""
+    if config.in_flatpak():
+        print("atkctl: Steam launch detection is unavailable inside Flatpak.", file=sys.stderr)
+        return 1
     import signal
 
     import gi
@@ -403,8 +406,8 @@ def _detect_games(args) -> int:
             wanted_app_ids=wanted,
         )
 
-    def scope_factory(callback, _wanted):
-        return SteamScopeObserver(callback)
+    def scope_factory(callback, wanted):
+        return SteamScopeObserver(callback, wanted_app_ids=wanted)
 
     factories: tuple[Callable[..., Any], ...]
     if args.log is not None or args.source == "log":
@@ -510,7 +513,9 @@ def _detect_games(args) -> int:
         controller.close()
         for source in sources:
             try:
-                GLib.source_remove(source)
+                pending = GLib.MainContext.default().find_source_by_id(source)
+                if pending is not None:
+                    pending.destroy()
             except (GLib.Error, TypeError, ValueError):
                 pass
     return 0
@@ -701,8 +706,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scan":
         return _print_scan(bool(getattr(args, "all", False)))
     if args.command == "detect-games":
-        if args.duration < 0 or 0 < args.duration < 0.1:
-            parser.error("--duration must be at least 0.1 seconds, or 0")
+        if not math.isfinite(args.duration) or not 0 <= args.duration <= 4294967 or 0 < args.duration < 0.1:
+            parser.error("--duration must be 0 or between 0.1 and 4294967 seconds")
         if args.source == "scopes" and args.log is not None:
             parser.error("--log cannot be combined with --source scopes")
         return _detect_games(args)

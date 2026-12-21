@@ -201,10 +201,10 @@ class SteamProcessLogObserver:
                     "Flatpak and sandboxed Steam are not read."
                 )
                 return
-            self._path = next(
-                (path for path in self._candidates if path.exists()),
-                self._candidates[0],
-            )
+            self._path = next((path for path in self._candidates if path.is_file()), None)
+            if self._path is None:
+                self._unavailable("No native Steam activity log was found.")
+                return
         self._cancellable = Gio.Cancellable()
         try:
             file = Gio.File.new_for_path(str(self._path))
@@ -311,6 +311,7 @@ class SteamProcessLogObserver:
             self._offset = info.st_size
             self._clear_tracking()
             if old_inode is not None and old_inode != new_inode:
+                self._emit(TitleObservation(TITLE_UNKNOWN, reason="Steam activity was interrupted."))
                 self._emit(
                     TitleObservation(
                         TITLE_WATCHING,
@@ -337,6 +338,7 @@ class SteamProcessLogObserver:
             self._partial = b""
             self._overlong = False
             self._clear_tracking()
+            self._emit(TitleObservation(TITLE_UNKNOWN, reason="Steam activity was interrupted."))
             self._emit(
                 TitleObservation(
                     TITLE_WATCHING,
@@ -356,6 +358,7 @@ class SteamProcessLogObserver:
             self._partial = b""
             self._overlong = False
             self._clear_tracking()
+            self._emit(TitleObservation(TITLE_UNKNOWN, reason="Steam activity was interrupted."))
             self._emit(
                 TitleObservation(
                     TITLE_WATCHING,
@@ -382,20 +385,22 @@ class SteamProcessLogObserver:
         self._consume(b"".join(chunks))
 
     def _consume(self, data: bytes) -> None:
+        # Scan once. Repeatedly copying the unread suffix makes a busy
+        # launch quadratic on the GTK thread. Bound incomplete lines too.
         buffer = self._partial + data
         self._partial = b""
-        while buffer:
-            newline = buffer.find(b"\n")
-            if newline < 0:
-                if len(buffer) > MAX_LINE_BYTES:
-                    self._overlong = True
-                else:
-                    self._partial = buffer
-                break
-            line, buffer = buffer[:newline], buffer[newline + 1:]
-            if not self._overlong:
-                self._parse_line(line)
+        start = 0
+        while start < len(buffer):
+            end = buffer.find(b"\n", start)
+            if end < 0:
+                self._overlong |= len(buffer) - start > MAX_LINE_BYTES
+                if not self._overlong:
+                    self._partial = buffer[start:]
+                return
+            if not self._overlong and end - start <= MAX_LINE_BYTES:
+                self._parse_line(buffer[start:end])
             self._overlong = False
+            start = end + 1
 
     # -- activity events ---------------------------------------------------
     def _parse_line(self, line: bytes) -> None:

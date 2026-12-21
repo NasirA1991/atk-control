@@ -122,6 +122,20 @@ class ScopeSnapshotMergeTests(unittest.TestCase):
         observer._snapshot_ready = False
         return observer
 
+    def test_unlinked_scope_never_gets_a_proxy(self) -> None:
+        entry = ("app-steam-app730-11.scope", "", "loaded", "active", "running", "", "/unit", 0, "", "")
+        observer = self._observer([entry])
+        observer._wanted_app_ids = lambda: frozenset({"440"})
+        observer._units_ready(observer._manager, None, (1, 1))
+        self.assertEqual(observer._units, {})
+
+    def test_old_proxy_callback_cannot_replace_recreated_unit(self) -> None:
+        observer = self._observer([])
+        ticket = object()
+        observer._unit_pending["/unit"] = ticket
+        observer._unit_ready(None, None, (1, "/unit", "app-steam-app730-11.scope", object()))
+        self.assertIs(observer._unit_pending["/unit"], ticket)
+
     def test_unit_created_during_snapshot_survives_the_merge(self) -> None:
         name = "app-steam-app730-123.scope"
         path = "/org/freedesktop/systemd1/unit/" + name
@@ -187,6 +201,39 @@ class SteamProcessLogObserverTests(unittest.TestCase):
         loop.run()
         if source:
             GLib.source_remove(source)
+
+    def test_missing_discovered_log_allows_scope_fallback(self) -> None:
+        events = []
+        observer = SteamProcessLogObserver(events.append)
+        self.addCleanup(observer.stop)
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "atk_control.game_steam_log.steam_log_candidates", return_value=(Path(folder) / "absent",)
+        ):
+            observer.start()
+        self.assertEqual(events[-1].state, TITLE_UNAVAILABLE)
+
+    def test_truncation_breaks_continuity_before_new_baseline(self) -> None:
+        events = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "log"
+            path.write_bytes(b"history")
+            observer = SteamProcessLogObserver(events.append, path=path)
+            self.addCleanup(observer.stop)
+            observer.start()
+            path.write_bytes(b"")
+            observer._sync(initial=False)
+            observer.stop()
+        self.assertEqual([e.state for e in events[-2:]], [TITLE_UNKNOWN, TITLE_WATCHING])
+
+    def test_oversized_lines_are_skipped_across_chunks(self) -> None:
+        observer = SteamProcessLogObserver(lambda _: None)
+        with patch("atk_control.game_steam_log.MAX_LINE_BYTES", 4), patch.object(
+            observer, "_parse_line"
+        ) as parse:
+            observer._consume(b"12345\nabc")
+            observer._consume(b"def")
+            observer._consume(b"g\nok\n")
+            parse.assert_called_once_with(b"ok")
 
     def test_new_log_activity_requires_a_live_same_user_process(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -382,6 +429,23 @@ class TitleDetectionControllerTests(unittest.TestCase):
         self.assertEqual(self.manager.view.state, TITLE_UNKNOWN)
         self.assertFalse(self.manager.view.match.games)
 
+    def test_no_linked_steam_games_means_no_observer(self) -> None:
+        self.rule = TitleDetectionRule(
+            enabled=True, enrollment_id="e1", links=(TitleLink("manual", "730", "Game", 2),)
+        )
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        self.assertFalse(self.manager.view.observing)
+        self.assertEqual(self.observers, [])
+
+    def test_diagnostics_exclude_unrequested_titles(self) -> None:
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        self.observers[0].emit(TITLE_WATCHING, {"440"})
+        self.assertFalse(self.manager.view.running)
+        self.observers[0].emit(TITLE_WATCHING, {"730", "440"})
+        self.assertEqual(self.manager.view.running, {"730"})
+
     def test_disabled_rule_does_not_start_a_source(self) -> None:
         self.rule = TitleDetectionRule()
         self.manager.set_link(True)
@@ -501,6 +565,17 @@ class SteamScopePrivateBusTests(unittest.TestCase):
 
 @unittest.skipUnless(hasattr(os, "pidfd_open"), "pidfd is required")
 class GameDetectionCliTests(unittest.TestCase):
+    def test_flatpak_declines_host_detection_before_reading_library(self) -> None:
+        with patch.dict(os.environ, {"FLATPAK_ID": "test"}), patch.object(
+            GameProfileStore, "load", side_effect=AssertionError("library accessed")
+        ), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["detect-games", "--source", "scopes"]), 1)
+
+    def test_invalid_watch_duration_is_rejected(self) -> None:
+        for value in ("nan", "inf", "4294968"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                cli.main(["detect-games", "--duration", value])
+
     def test_detect_games_uses_a_log_without_opening_a_mouse(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

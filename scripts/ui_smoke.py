@@ -404,6 +404,24 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert page.detected_title.get_text() == "Counter-Strike 2 is running"
             assert page.detected_action.get_label() == "Use Adventure"
             assert page._detected_target == 3
+            assert page.start_button.get_label() == "Start with Everyday"
+            with patch.object(service, "target_slot", return_value=3):
+                page.refresh()
+                assert not page.start_button.get_visible()
+                assert page.detected_action.get_visible()
+            page.refresh()
+            assert page.start_button.get_visible()
+
+            # An earlier consent dialog must not enable a replacement mouse.
+            class OldConsent:
+                def choose_finish(self, result):
+                    return "allow"
+
+            old = OldConsent()
+            page._detection_consent_dialog = old
+            with patch.object(service, "set_detection_enabled") as enable:
+                page._detection_consent_response(old, None, "previous-enrollment")
+                enable.assert_not_called()
 
             page._detected_action_clicked()
             assert manager.view.phase == "active"

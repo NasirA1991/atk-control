@@ -1,10 +1,8 @@
 """Read-only title detection for linked games.
 
-The only production source is Steam's transient systemd user scopes.  Steam's
-launch wrapper creates ``app-steam-app<appid>-<pid>.scope`` units; the unit
-name carries an exact Steam AppID, not a process name or a heuristic.  This
-module never enumerates processes, reads command lines or logs, starts services
-or touches a mouse.  A caller decides what an observation means.
+Steam activity logs are handled by game_steam_log. This module manages
+observation lifetimes and the systemd scope fallback. A match can suggest
+a profile but cannot initiate a mouse operation.
 """
 
 from __future__ import annotations
@@ -92,7 +90,8 @@ def steam_app_id_from_scope(name: object) -> str | None:
 
 
 def is_steam_app_id(value: object) -> bool:
-    return isinstance(value, str) and STEAM_APP_ID_RE.fullmatch(value) is not None
+    return (isinstance(value, str) and STEAM_APP_ID_RE.fullmatch(value) is not None
+            and int(value) < 2**64)
 
 
 def detectable_title(provider: object, provider_id: object) -> bool:
@@ -149,7 +148,11 @@ class SteamScopeObserver:
 
     source_label = "steam-scopes"
 
-    def __init__(self, on_change: Callable[[TitleObservation], None]) -> None:
+    def __init__(
+        self, on_change: Callable[[TitleObservation], None],
+        *, wanted_app_ids: Callable[[], frozenset[str]] | None = None,
+    ) -> None:
+        self._wanted_app_ids = wanted_app_ids
         self.on_change = on_change
         self._running = False
         self._epoch = 0
@@ -163,7 +166,7 @@ class SteamScopeObserver:
         self._unit_running: dict[str, bool] = {}
         self._unit_proxies: dict[str, Gio.DBusProxy] = {}
         self._unit_handlers: dict[str, int] = {}
-        self._unit_pending: set[str] = set()
+        self._unit_pending: dict[str, object] = {}
         self._snapshot_serial = 0
         self._snapshot_ready = False
         self._snapshot_removed: set[str] = set()
@@ -279,6 +282,7 @@ class SteamScopeObserver:
             return
         had_owner = self._owner is not None
         self._owner = owner
+        self._epoch += 1
         self._snapshot_serial += 1
         self._clear_units()
         self._snapshot_ready = False
@@ -355,6 +359,12 @@ class SteamScopeObserver:
             (epoch, serial),
         )
 
+    def _wanted_scope(self, name: object) -> bool:
+        app_id = steam_app_id_from_scope(name)
+        return app_id is not None and (
+            self._wanted_app_ids is None or app_id in self._wanted_app_ids()
+        )
+
     def _units_ready(self, proxy, result, token) -> None:
         if not isinstance(token, tuple) or len(token) != 2:
             return
@@ -388,7 +398,7 @@ class SteamScopeObserver:
                 continue
             name, _description, load, active, substate = entry[:5]
             path = entry[6]
-            if steam_app_id_from_scope(name) is None:
+            if not self._wanted_scope(name):
                 continue
             if not isinstance(path, str):
                 continue
@@ -422,7 +432,7 @@ class SteamScopeObserver:
             return
         if not isinstance(name, str) or not isinstance(path, str):
             return
-        if steam_app_id_from_scope(name) is None:
+        if not self._wanted_scope(name):
             return
         if signal_name == "UnitNew":
             self._snapshot_removed.discard(path)
@@ -443,7 +453,8 @@ class SteamScopeObserver:
             return
         if not self._running or self._manager is None:
             return
-        self._unit_pending.add(path)
+        ticket = object()
+        self._unit_pending[path] = ticket
         Gio.DBusProxy.new_for_bus(
             Gio.BusType.SESSION,
             Gio.DBusProxyFlags.DO_NOT_AUTO_START,
@@ -453,16 +464,18 @@ class SteamScopeObserver:
             UNIT_INTERFACE,
             self._cancellable,
             self._unit_ready,
-            (self._epoch, path, name),
+            (self._epoch, path, name, ticket),
         )
 
     def _unit_ready(self, _source, result, token) -> None:
-        if not isinstance(token, tuple) or len(token) != 3:
+        if not isinstance(token, tuple) or len(token) != 4:
             return
-        epoch, path, name = token
+        epoch, path, name, ticket = token
+        if self._unit_pending.get(path) is not ticket:
+            return
         if not self._running or epoch != self._epoch:
             return
-        self._unit_pending.discard(path)
+        self._unit_pending.pop(path, None)
         try:
             proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error:
@@ -500,7 +513,7 @@ class SteamScopeObserver:
     def _forget_unit(self, path: str) -> None:
         self._units.pop(path, None)
         self._unit_running.pop(path, None)
-        self._unit_pending.discard(path)
+        self._unit_pending.pop(path, None)
         proxy = self._unit_proxies.pop(path, None)
         handler = self._unit_handlers.pop(path, None)
         if proxy is not None and handler is not None:
@@ -611,6 +624,7 @@ class TitleDetectionController:
         self._on_change = on_change
         self._factories = tuple(observer_factories)
         self._rule = TitleDetectionRule()
+        self._wanted: frozenset[str] = frozenset()
         self._link = False
         self._observer: Any | None = None
         self._observer_token: object | None = None
@@ -674,6 +688,10 @@ class TitleDetectionController:
         )
         self._rule = rule
         if changed:
+            self._wanted = frozenset(
+                link.provider_id for link in rule.links
+                if detectable_title(link.provider, link.provider_id)
+            )
             # Re-read the source for a changed link set or enrollment.  A
             # running title is not guessed from a previous enrollment.
             self._stop_observer()
@@ -687,17 +705,13 @@ class TitleDetectionController:
 
     # -- observer lifecycle ------------------------------------------------
     def _wanted_app_ids(self) -> frozenset[str]:
-        return frozenset(
-            link.provider_id
-            for link in self._rule.links
-            if detectable_title(link.provider, link.provider_id)
-        )
+        return self._wanted
 
     def _refresh_observer(self) -> None:
         if self._closed:
             return
         should_observe = bool(
-            self._rule.enabled and self._rule.enrollment_id and self._link
+            self._rule.enabled and self._rule.enrollment_id and self._link and self._wanted
         )
         if not should_observe:
             self._stop_observer()
@@ -794,16 +808,16 @@ class TitleDetectionController:
         if observation.state == TITLE_WATCHING:
             self._ever_watched = True
             self._state = TITLE_WATCHING
-            self._running = observation.running
+            self._running = observation.running & self._wanted
             if self._baseline_pending:
                 # Titles already active when a source attaches are not a new
                 # launch.  Let one fresh transition establish the baseline.
                 self._baseline_pending = False
-                self._baseline_running = observation.running
+                self._baseline_running = self._running
                 self._match = TitleMatch((), frozenset())
             else:
-                self._baseline_running = self._baseline_running & observation.running
-                fresh = observation.running - self._baseline_running
+                self._baseline_running = self._baseline_running & self._running
+                fresh = self._running - self._baseline_running
                 self._match = match_title_links(fresh, self._rule.links)
         else:
             self._baseline_pending = True
