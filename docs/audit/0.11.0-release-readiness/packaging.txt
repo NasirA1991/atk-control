@@ -2,6 +2,7 @@
 
 Date: 2026-12-21
 Code candidate: f5adfbf (version sources remain 0.10.1)
+Base: 0.10.1 (f249734); not rebased onto the separate released 0.10.2 stream
 Environment: isolated user paths under /tmp; no production installation,
 physical mouse, real game or launcher was touched.
 
