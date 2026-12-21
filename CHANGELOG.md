@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- The 0.10.0 publication date is provisional until the release is authorized. -->
+## 0.10.1 — 2026-12-21
+
+- **VXE R1 N / NK and ATK A9 Plus 3.0** — ATK Control now accepts the documented reply format of the shared `373b:1216` NearLink receiver. This addresses a likely cause of battery-only mode in 0.10.0. Confirmation on the affected devices is pending ([#31](https://github.com/NasirA1991/atk-control/issues/31), [#32](https://github.com/NasirA1991/atk-control/issues/32)).
+- **ATK X1 SE NK** — The `0xFF02` variant with ID 2,77 now shows settings when the mouse returns valid data. Controls remain read-only while we verify the readings ([#33](https://github.com/NasirA1991/atk-control/issues/33)).
+- **Connection recovery** — Retry identification when a mouse wakes during connection. If identification still fails, the app explains what to try and includes more detail in the support report.
+
+If your mouse still shows battery-only support, please [save a standard report](docs/DEVICE_REPORTS.md) and share it on the relevant issue. No settings changes are needed.
+
 ## 0.10.0 — 2026-12-20
 
 ATK Control 0.10.0 expands hardware recognition and makes the limits of that

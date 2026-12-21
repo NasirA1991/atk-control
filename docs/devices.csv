@@ -142,7 +142,7 @@ ATK X1 Pro Max,Experimental,PAW3950,"2, 39",0xFF02
 ATK X1 S NK,Read-only (HUB identity),PAW3395,"2, 76",0xFF02
 ATK X1 S NK,Read-only (HUB identity),PAW3950Ultra,"2, 132",0xFF02
 ATK X1 SE Nearlink,Read-only (HUB identity),PAW3395SE,"2, 16",0xFF05
-ATK X1 SE NK,Read-only (HUB identity),PAW3395SE,"2, 77",0xFF02
+ATK X1 SE NK,Read-only,PAW3395SE,"2, 77",0xFF02
 ATK X1 SE NK,Read-only (HUB identity),CORE26K,"2, 33",0xFF05
 ATK X1 Ultimate,Read-only,PAW3950Ultra,"2, 46",0xFF02
 ATK X1 Ultimate 2.0,Read-only (HUB identity),PAW3950Ultra,"1, 10",0xFF02

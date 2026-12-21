@@ -16,8 +16,8 @@ XDG_CONFIG_HOME="$test_config" ./atk-control
 ```
 
 For demo mode, run `XDG_CONFIG_HOME="$test_config" ./atk-control --demo`.
-If you built the AppImage locally, you can also run
-`XDG_CONFIG_HOME="$test_config" ./dist/atk-control-0.10.0-x86_64.AppImage`.
+For this historical candidate, set `version=0.10.0`. If you built the AppImage locally, run
+`XDG_CONFIG_HOME="$test_config" ./dist/atk-control-${version}-x86_64.AppImage`.
 
 To try a copy of your current preferences, close the candidate first.
 

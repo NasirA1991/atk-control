@@ -80,8 +80,8 @@ Status terms:
 
 ## Protocol and inventory scope
 
-- The 56 local profiles all match a HUB Compx or Bitmouse CID/MID. There are
-  231 named HUB identities, including 175 additional read-only names. The 23
+- The 57 local profiles all match a HUB Compx or Bitmouse CID/MID. There are
+  231 named HUB identities, including 174 additional read-only names. The 23
   generic `Mouse` rows and auxiliary upgrade data are not new identities.
 - HUB's Compx filters use FF04 (usage page `65284`). ATK Control's V1 transport
   uses the FF02 report-8 collection, so an FF04 name is not proof that a V1

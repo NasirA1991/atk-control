@@ -27,6 +27,8 @@ class MouseState:
     sensor: str = ""
     firmware: str = ""
     dongle_firmware: str = ""
+    identity_issue: str = ""
+    fixed_reply_seen: bool = False
     usb_bcd: str = ""
     via_receiver: bool = False
     receiver_name: str = ""
@@ -135,6 +137,9 @@ def read_only_reason(state: MouseState) -> str | None:
     """
     if not state.read_only and not state.telemetry_only:
         return None
+    if state.identity_issue:
+        return ("Could not identify the paired mouse. Wake it and refresh." if state.via_receiver
+                else "Could not identify the mouse. Reconnect the cable and refresh.")
     if state.telemetry_only and state.support == "recognised":
         return "HUB identity recognised. Only read-only observations are available."
     if state.telemetry_only:

@@ -91,6 +91,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.10.1" date="2026-12-21">
+      <description>
+        <p>Improves NearLink receiver detection and recovery when a mouse wakes during connection. Adds read-only settings inspection for the ATK X1 SE NK with FF02 identity 2,77.</p>
+      </description>
+    </release>
     <release version="0.10.0" date="2026-12-20">
       <description>
         <p>Expands ATK/VXE HUB recognition, unifies capability and read-only guidance, strengthens profile and write safety, and adds a redesigned 15-style tray chooser. Includes installation, release and documentation improvements.</p>

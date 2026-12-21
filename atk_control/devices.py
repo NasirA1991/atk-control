@@ -258,6 +258,12 @@ EXPERIMENTAL_MODELS: tuple[Model, ...] = (
           stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 87, "ATK A9 Ultra", "ATK", "PAW3950Ultra", 8000,
           stage_colors=False, support=SUPPORT_RECOGNISED),
+    # Issue #33 confirms the FF02 identity and firmware, but contains no
+    # settings rows. Use the HUB sensor for inspection only. Never match
+    # by the shared 10c9 receiver or borrow the FF05 X1 SE codec.
+    Model(2, 77, "ATK X1 SE NK", "ATK", "PAW3395SE", 1000,
+          angle_supported=False, support=SUPPORT_RECOGNISED,
+          evidence="Issue #33, receiver 373b:10c9, firmware 1.26. Identity and battery only."),
     Model(2, 99, "ATK A9", "ATK", "PAW3395SE", 1000,
           stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 100, "ATK U2 Pro Max", "ATK", "PAW3395Ultra", 8000,
@@ -303,9 +309,7 @@ V2_MODELS: tuple[Model, ...] = (
     # block with polling 1000 Hz, debounce 8 ms, Motion Sync on, ripple off,
     # sleep 30 s and an unmapped lift-off level 6.  It has no angle, lighting,
     # stage colours or performance mode, and every button record is all-zero,
-    # which this firmware uses for a slot's factory default.  The sensor is
-    # unidentified, so DPI and stage colours stay read-only until the DPI
-    # codec is known.
+    # which this firmware uses for a slot's factory default.
     # The 0xFF05 model table in ATK HUB lists CID/MID 2,34 as "ATK A9 Plus
     # 3.0 NK" with a PAW3950Ultra; atk-hub-linux agrees.  The 0xFF04 table
     # reuses 2,34 for the VXE R1 Pro Max, so the transport and receiver
@@ -316,7 +320,7 @@ V2_MODELS: tuple[Model, ...] = (
           performance_mode=False, sensor_max=False, button_remap=True,
           bottom_button=True,
           debounce_options=(1, 2, 4, 8, 15, 20),
-          usb_ids=((0x373B, 0x1216),),
+          usb_ids=((0x373B, 0x1216), (0x373B, 0x1337)),
           normalizes_default_buttons=True,
           support=SUPPORT_VERIFIED,
           evidence="Issue #17 report, firmware 1.0.20, 1K receiver "

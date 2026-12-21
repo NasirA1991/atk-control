@@ -225,6 +225,10 @@ def report_text(state: MouseState, device_path: str | None = None,
     if state.via_receiver and state.dongle_firmware:
         lines.append(f"- Receiver firmware: {state.dongle_firmware}")
     lines.append(f"- CID/MID: {state.identity}")
+    if state.fixed_reply_seen:
+        lines.append("- NearLink fixed reply format observed: yes")
+    if state.identity_issue:
+        lines.append(f"- Identity check: {state.identity_issue}")
     lines.append(f"- Connection: {state.link_label}")
     lines.append(f"- Read-only mode: {_safe(state.read_only)}")
     if state.via_receiver:
