@@ -156,6 +156,34 @@ class ScopeSnapshotMergeTests(unittest.TestCase):
         self.assertNotIn(path, observer._units)
         self.assertTrue(observer._snapshot_ready)
 
+    def test_unit_proxy_failure_is_not_a_clean_exit(self) -> None:
+        events = []
+        observer = self._observer([])
+        observer.on_change = events.append
+        name = "app-steam-app730-123.scope"
+        path = "/unit"
+        observer._units[path] = name
+        observer._unit_running[path] = True
+        ticket = object()
+        observer._unit_pending[path] = ticket
+        with patch(
+            "atk_control.game_detection.Gio.DBusProxy.new_for_bus_finish",
+            side_effect=GLib.Error("test"),
+        ):
+            observer._unit_ready(None, None, (1, path, name, ticket))
+        self.assertTrue(observer._unit_running[path])
+        self.assertEqual(events, [])
+
+    def test_invalidated_unit_properties_do_not_publish_a_cached_exit(self) -> None:
+        events = []
+        observer = self._observer([])
+        observer.on_change = events.append
+        path = "/unit"
+        observer._unit_running[path] = True
+        observer._unit_properties_changed(path, None, ["ActiveState"])
+        self.assertTrue(observer._unit_running[path])
+        self.assertEqual(events, [])
+
 
 class SteamActivityTests(unittest.TestCase):
     def test_only_the_app_and_pid_prefix_is_retained(self) -> None:
@@ -211,6 +239,61 @@ class SteamProcessLogObserverTests(unittest.TestCase):
         ):
             observer.start()
         self.assertEqual(events[-1].state, TITLE_UNAVAILABLE)
+
+    def test_pidfd_preflight_failure_is_unavailable(self) -> None:
+        events = []
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "gameprocess_log.txt"
+            log.write_bytes(b"")
+            observer = SteamProcessLogObserver(events.append, path=log)
+            self.addCleanup(observer.stop)
+            with patch(
+                "atk_control.game_steam_log._process_tracking_available",
+                return_value=False,
+            ):
+                observer.start()
+        self.assertEqual(events[-1].state, TITLE_UNAVAILABLE)
+        self.assertFalse(any(event.state == TITLE_WATCHING for event in events))
+
+    def test_preexisting_logged_process_is_a_baseline_not_a_launch(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        log = Path(temp.name) / "gameprocess_log.txt"
+        events: list[TitleObservation] = []
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(5)"]
+        )
+        def stop_child() -> None:
+            child.terminate()
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=2)
+
+        self.addCleanup(stop_child)
+        log.write_bytes(
+            (
+                f"[2026-12-20 12:00:00] AppID 730 adding PID {child.pid} "
+                'as a tracked process "SECRET"\n'
+            ).encode()
+        )
+        observer = SteamProcessLogObserver(
+            events.append,
+            path=log,
+            wanted_app_ids=lambda: frozenset({"730"}),
+        )
+        self.addCleanup(observer.stop)
+        observer.start()
+        self.assertTrue(
+            any(
+                event.state == TITLE_WATCHING
+                and event.running == frozenset({"730"})
+                for event in events
+            ),
+            events,
+        )
+        self.assertFalse(any("SECRET" in event.reason for event in events))
 
     def test_truncation_breaks_continuity_before_new_baseline(self) -> None:
         events = []
@@ -376,8 +459,8 @@ class _FakeObserver:
         self.stopped += 1
         self.running = False
 
-    def emit(self, state: str, running=frozenset()) -> None:
-        self.callback(TitleObservation(state, frozenset(running)))
+    def emit(self, state: str, running=frozenset(), eligible=frozenset()) -> None:
+        self.callback(TitleObservation(state, frozenset(running), eligible=frozenset(eligible)))
 
 
 class TitleDetectionControllerTests(unittest.TestCase):
@@ -428,6 +511,15 @@ class TitleDetectionControllerTests(unittest.TestCase):
         observer.emit(TITLE_UNKNOWN)
         self.assertEqual(self.manager.view.state, TITLE_UNKNOWN)
         self.assertFalse(self.manager.view.match.games)
+
+    def test_source_loss_clears_eligible_evidence(self):
+        self.manager.set_link(True)
+        self.manager.refresh_rule()
+        observer = self.observers[0]
+        observer.emit(TITLE_WATCHING, {"730"}, eligible={"730"})
+        self.assertEqual(self.manager.view.eligible, frozenset({"730"}))
+        observer.emit(TITLE_UNKNOWN)
+        self.assertFalse(self.manager.view.eligible)
 
     def test_no_linked_steam_games_means_no_observer(self) -> None:
         self.rule = TitleDetectionRule(

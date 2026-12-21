@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import shlex
+import stat
 import threading
 from pathlib import Path
 from typing import Callable
@@ -23,6 +25,7 @@ from .game_steam_log import SteamProcessLogObserver
 _EMULATORS = {
     "retroarch", "dolphin-emu", "pcsx2", "pcsx2-qt", "duckstation-qt", "rpcs3",
     "mgba", "mgba-qt", "ppssppqt", "ryujinx", "yuzu", "cemu", "snes9x-gtk",
+    "ppssppsdl", "ppsspp", "snes9x", "desmume", "melonds", "mupen64plus",
 }
 _WINE = {"wine", "wine64", "wine-preloader", "wine64-preloader"}
 _WRAPPERS = _WINE | _EMULATORS | {
@@ -33,7 +36,9 @@ _WRAPPERS = _WINE | _EMULATORS | {
     "epicgameslauncher.exe", "minigalaxy", "legendary", "heroic.appimage",
 }
 _ROM = {".iso", ".chd", ".cue", ".rvz", ".gcm", ".nes", ".gba", ".gb", ".gbc",
-        ".smc", ".sfc", ".z64", ".n64", ".nds", ".3ds", ".nsp", ".xci", ".zip", ".7z"}
+        ".smc", ".sfc", ".z64", ".n64", ".nds", ".3ds", ".nsp", ".xci", ".zip",
+        ".7z", ".wbfs", ".wad", ".cso", ".pbp", ".bin", ".m3u", ".gdi", ".dol",
+        ".elf"}
 
 
 def suggestion_only(path: str) -> bool:
@@ -45,6 +50,35 @@ def game_file(path: str) -> bool:
     name = os.path.basename(path).casefold()
     return bool(path.startswith("/") and name and name not in _WRAPPERS
                 and not name.startswith("python") and not name.endswith(".desktop"))
+
+
+@functools.lru_cache(maxsize=4096)
+def unsupported_launch_form(path: str) -> bool:
+    """Launch forms whose /proc executable is not the selected file.
+
+    A type-2 AppImage re-executes its mounted payload and a shebang script
+    runs through an interpreter.  Exact /proc/exe matching can never identify
+    those selections, so do not promise automatic or suggested detection.
+    """
+    if Path(path).suffix.casefold() == ".appimage":
+        return True
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or not info.st_size:
+            return False
+        return os.read(fd, 2) == b"#!"
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def detectable_file(path: str) -> bool:
+    return game_file(path) and not unsupported_launch_form(path)
 
 
 def shortcut_file(command: str) -> str:
@@ -70,7 +104,10 @@ def running_files(
     if proc == Path("/proc") and not (proc / "self").is_dir():
         raise OSError("Process information unavailable")
     matched: set[str] = set()
-    wanted = frozenset(path for path in paths if game_file(path))
+    wanted = frozenset(path for path in paths if detectable_file(path))
+    canonical: dict[str, set[str]] = {}
+    for path in wanted:
+        canonical.setdefault(os.path.realpath(path), set()).add(path)
     runners = set()
     if any(path.lower().endswith(".exe") for path in wanted):
         runners.update(_WINE)
@@ -95,11 +132,13 @@ def running_files(
                 runner = os.path.basename(exe).casefold()
                 if exe.endswith(" (deleted)") and tracked and entry.name in tracked:
                     raise OSError("Game executable changed")
-                if exe in wanted:
+                aliases = canonical.get(exe)
+                if aliases:
                     matched.add(entry.name)
-                    found.add(exe)
-                    if not suggestion_only(exe):
-                        native.add(exe)
+                    for path in aliases:
+                        found.add(path)
+                        if not suggestion_only(path):
+                            native.add(path)
                 elif runner in runners:
                     with (directory / "cmdline").open("rb") as stream:
                         argv = stream.read(16384).split(b"\0")[:-1]
@@ -107,9 +146,12 @@ def running_files(
                         arg = os.fsdecode(raw)
                         if runner in _WINE and arg[:3].lower() == "z:\\":
                             arg = arg[2:].replace("\\", "/")
-                        if arg in wanted:
+                        targets = {arg} if arg in wanted else canonical.get(
+                            os.path.realpath(arg), set()
+                        )
+                        if targets:
                             matched.add(entry.name)
-                            found.add(arg)
+                            found.update(targets)
             except PermissionError:
                 if tracked and entry.name in tracked:
                     raise

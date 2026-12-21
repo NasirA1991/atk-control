@@ -12,11 +12,32 @@ from atk_control.game_detection import (
     TitleDetectionRule,
     TitleLink,
     TitleObservation,
+    detectable_title,
 )
-from atk_control.game_files import GameObserver, running_files, shortcut_file
+from atk_control.game_files import (
+    GameObserver,
+    detectable_file,
+    running_files,
+    shortcut_file,
+    unsupported_launch_form,
+)
 
 
 class FileDetectionTests(unittest.TestCase):
+    def test_appimage_and_shebang_scripts_are_not_detectable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            appimage = root / "Game.AppImage"
+            appimage.write_bytes(b"\x7fELF")
+            script = root / "run-game"
+            script.write_text("#!/bin/sh\nexec /games/Game\n", encoding="utf-8")
+            self.assertTrue(unsupported_launch_form(str(appimage)))
+            self.assertTrue(unsupported_launch_form(str(script)))
+            self.assertFalse(detectable_file(str(appimage)))
+            self.assertFalse(detectable_file(str(script)))
+            self.assertFalse(detectable_title("file", "file:" + str(appimage)))
+            self.assertFalse(detectable_title("file", "file:" + str(script)))
+
     def test_shortcuts_reject_generic_launchers(self):
         for command in ("lutris lutris:rungameid/1", "/usr/bin/flatpak run app",
                         "/bin/sh -c '/games/Foo'", "wine C:/foo.exe", '"bad',
@@ -49,6 +70,25 @@ class FileDetectionTests(unittest.TestCase):
             self.assertEqual(hits, {"/games/native", "/games/test.exe", "/games/a.gba"})
             self.assertEqual(eligible, {"/games/native"})
 
+    def test_common_emulator_formats_and_process_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            for pid, (exe, args) in enumerate([
+                ("/usr/bin/PPSSPPSDL", ["/games/disc.cso"]),
+                ("/usr/bin/dolphin-emu", ["/games/disc.wbfs"]),
+            ], start=1):
+                root = proc / str(pid)
+                root.mkdir()
+                (root / "exe").symlink_to(exe)
+                (root / "cmdline").write_bytes(
+                    b"".join(arg.encode() + b"\0" for arg in args)
+                )
+            hits, eligible = running_files(
+                frozenset({"/games/disc.cso", "/games/disc.wbfs"}), proc
+            )
+        self.assertEqual(hits, {"/games/disc.cso", "/games/disc.wbfs"})
+        self.assertFalse(eligible)
+
     def test_permission_loss_is_not_a_game_exit(self):
         with tempfile.TemporaryDirectory() as directory:
             proc = Path(directory)
@@ -66,6 +106,23 @@ class FileDetectionTests(unittest.TestCase):
             (root / "exe").unlink()
             running_files(wanted, proc, tracked=tracked)
             self.assertFalse(tracked)
+
+    def test_symlinked_path_matches_the_resolved_proc_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "bin" / "game"
+            binary.parent.mkdir()
+            binary.touch()
+            selected = root / "game-link"
+            selected.symlink_to(binary)
+            proc = root / "proc"
+            process = proc / "42"
+            process.mkdir(parents=True)
+            (process / "exe").symlink_to(binary)
+            (process / "cmdline").write_bytes(b"")
+            hits, eligible = running_files(frozenset({str(selected)}), proc)
+        self.assertEqual(hits, {str(selected)})
+        self.assertEqual(eligible, {str(selected)})
 
     def test_combined_baseline_and_loss(self):
         links = (TitleLink("file", "file:/game", "Local", 2), TitleLink("steam", "73", "Steam", 3))

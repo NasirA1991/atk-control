@@ -3,8 +3,10 @@
 The Steam client writes a private, undocumented activity log.  This module
 reads only the narrow AppID/PID event prefix from new lines; it never retains,
 logs or exposes launch commands.  It watches the log with Gio and tracks known
-PIDs with pidfds, so there is no periodic process scan.  This is observation
-evidence, not proof of which game window is visible or focused.
+PIDs with pidfds, so there is no periodic process scan.  At initial attach a
+bounded log tail is replayed only to establish the already-running baseline;
+it never prompts or creates a launch event.  This is observation evidence,
+not proof of which game window is visible or focused.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ SOURCE_STEAM_LOG = "steam-log"
 CONFIRM_SECONDS = 1.0
 MAX_LINE_BYTES = 256 * 1024
 MAX_READ_BYTES = 4 * 1024 * 1024
+MAX_BASELINE_BYTES = 1024 * 1024
 MAX_TRACKED_PIDS = 512
 _MAX_PROC_BYTES = 8192
 
@@ -149,6 +152,28 @@ def _process_identity(pid: int) -> _ProcessIdentity | None:
     return _ProcessIdentity(starttime, state, uid)
 
 
+def _process_tracking_available() -> bool:
+    """Check the pidfd and /proc assumptions before advertising observation."""
+    if not callable(getattr(os, "pidfd_open", None)):
+        return False
+    if not callable(getattr(GLibUnix, "fd_add_full", None)):
+        return False
+    if _read_proc_bytes(Path("/proc/self/status")) is None:
+        return False
+    if _read_proc_bytes(Path("/proc/self/stat")) is None:
+        return False
+    try:
+        os.stat("/proc/self/ns/pid")
+        fd = os.pidfd_open(os.getpid(), 0)
+    except (AttributeError, OSError):
+        return False
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    return True
+
+
 class SteamProcessLogObserver:
     """Watch one native Steam activity log without polling."""
 
@@ -205,6 +230,11 @@ class SteamProcessLogObserver:
             if self._path is None:
                 self._unavailable("No native Steam activity log was found.")
                 return
+        if not _process_tracking_available():
+            self._unavailable(
+                "Steam process tracking is unavailable: pidfd or /proc access is required."
+            )
+            return
         self._cancellable = Gio.Cancellable()
         try:
             file = Gio.File.new_for_path(str(self._path))
@@ -310,25 +340,26 @@ class SteamProcessLogObserver:
             self._inode = new_inode
             self._offset = info.st_size
             self._clear_tracking()
+            self._seed_baseline(fd, info.st_size)
             if old_inode is not None and old_inode != new_inode:
                 self._emit(TitleObservation(TITLE_UNKNOWN, reason="Steam activity was interrupted."))
                 self._emit(
                     TitleObservation(
-                        TITLE_WATCHING,
+                        TITLE_WATCHING, self._running_apps(),
                         reason="Steam's activity log rotated; waiting for a new launch.",
                     )
                 )
             elif initial:
                 self._emit(
                     TitleObservation(
-                        TITLE_WATCHING,
+                        TITLE_WATCHING, self._running_apps(),
                         reason="Watching Steam launches.",
                     )
                 )
             elif self._last is not None and self._last.state != TITLE_WATCHING:
                 self._emit(
                     TitleObservation(
-                        TITLE_WATCHING,
+                        TITLE_WATCHING, self._running_apps(),
                         reason="Watching Steam launches.",
                     )
                 )
@@ -338,10 +369,11 @@ class SteamProcessLogObserver:
             self._partial = b""
             self._overlong = False
             self._clear_tracking()
+            self._seed_baseline(fd, info.st_size)
             self._emit(TitleObservation(TITLE_UNKNOWN, reason="Steam activity was interrupted."))
             self._emit(
                 TitleObservation(
-                    TITLE_WATCHING,
+                    TITLE_WATCHING, self._running_apps(),
                     reason="Steam's activity log was truncated; waiting for a new launch.",
                 )
             )
@@ -358,10 +390,11 @@ class SteamProcessLogObserver:
             self._partial = b""
             self._overlong = False
             self._clear_tracking()
+            self._seed_baseline(fd, size)
             self._emit(TitleObservation(TITLE_UNKNOWN, reason="Steam activity was interrupted."))
             self._emit(
                 TitleObservation(
-                    TITLE_WATCHING,
+                    TITLE_WATCHING, self._running_apps(),
                     reason="Steam's activity log grew too quickly; waiting for a new launch.",
                 )
             )
@@ -403,6 +436,50 @@ class SteamProcessLogObserver:
             start = end + 1
 
     # -- activity events ---------------------------------------------------
+    def _seed_baseline(self, fd: int, size: int) -> None:
+        """Replay a bounded log tail as the pre-existing baseline, not a launch."""
+        start = max(0, size - MAX_BASELINE_BYTES)
+        data = bytearray()
+        position = start
+        try:
+            while position < size:
+                chunk = os.pread(fd, min(65536, size - position), position)
+                if not chunk:
+                    break
+                data.extend(chunk)
+                position += len(chunk)
+        except OSError:
+            return
+        if start > 0:
+            first_newline = data.find(b"\n")
+            if first_newline < 0:
+                return
+            del data[:first_newline + 1]
+        end = data.rfind(b"\n")
+        if end < 0:
+            return
+        del data[end + 1:]
+        wanted = self._wanted_app_ids
+        allowed: frozenset[str] | None = None
+        if wanted is not None:
+            try:
+                allowed = wanted()
+            except Exception:
+                logger.exception("game-detection app filter failed")
+                return
+        active: dict[int, str] = {}
+        for line in bytes(data).splitlines():
+            activity = parse_activity_line(line)
+            if activity is None or (allowed is not None and activity.app_id not in allowed):
+                continue
+            if activity.action == "adding":
+                active.setdefault(activity.pid, activity.app_id)
+            elif active.get(activity.pid) == activity.app_id:
+                del active[activity.pid]
+        for pid, app_id in active.items():
+            if self._track_pid(app_id, pid):
+                self._confirmed.add(app_id)
+
     def _parse_line(self, line: bytes) -> None:
         activity = parse_activity_line(line)
         if activity is None:
@@ -421,21 +498,21 @@ class SteamProcessLogObserver:
         else:
             self._remove_pid(activity.app_id, activity.pid)
 
-    def _add_pid(self, app_id: str, pid: int) -> None:
+    def _track_pid(self, app_id: str, pid: int) -> bool:
         if pid in self._pids or len(self._pids) >= MAX_TRACKED_PIDS:
-            return
+            return False
         identity = _process_identity(pid)
         if identity is None:
-            return
+            return False
         try:
             pidfd = os.pidfd_open(pid, 0)
         except (AttributeError, OSError):
-            return
+            return False
         try:
             after = _process_identity(pid)
             if after is None or after.starttime != identity.starttime:
                 os.close(pidfd)
-                return
+                return False
             source_id = GLibUnix.fd_add_full(
                 GLib.PRIORITY_DEFAULT,
                 pidfd,
@@ -448,9 +525,14 @@ class SteamProcessLogObserver:
                 os.close(pidfd)
             except OSError:
                 pass
-            return
+            return False
         self._pids[pid] = (app_id, pidfd, int(source_id))
         self._apps.setdefault(app_id, set()).add(pid)
+        return True
+
+    def _add_pid(self, app_id: str, pid: int) -> None:
+        if not self._track_pid(app_id, pid):
+            return
         if app_id not in self._confirmed and app_id not in self._timers:
             self._timers[app_id] = GLib.timeout_add(
                 max(1, int(CONFIRM_SECONDS * 1000)), self._confirm, app_id

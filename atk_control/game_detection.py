@@ -97,8 +97,8 @@ def is_steam_app_id(value: object) -> bool:
 
 def detectable_title(provider: object, provider_id: object) -> bool:
     if provider == "file" and isinstance(provider_id, str) and provider_id.startswith("file:/"):
-        from .game_files import game_file
-        return game_file(provider_id[5:])
+        from .game_files import detectable_file
+        return detectable_file(provider_id[5:])
     return provider == STEAM_PROVIDER and is_steam_app_id(provider_id)
 
 
@@ -460,7 +460,8 @@ class SteamScopeObserver:
         self._unit_pending[path] = ticket
         Gio.DBusProxy.new_for_bus(
             Gio.BusType.SESSION,
-            Gio.DBusProxyFlags.DO_NOT_AUTO_START,
+            Gio.DBusProxyFlags.DO_NOT_AUTO_START
+            | Gio.DBusProxyFlags.GET_INVALIDATED_PROPERTIES,
             None,
             MANAGER_NAME,
             path,
@@ -482,9 +483,9 @@ class SteamScopeObserver:
         try:
             proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error:
-            if self._snapshot_ready:
-                self._unit_running[path] = False
-                self._publish()
+            # A failed query is lost evidence, not a clean exit. Keep the
+            # last verified state; the next valid signal or snapshot replaces it.
+            logger.debug("could not inspect Steam scope %s", name, exc_info=True)
             return
         if (
             not self._running
@@ -495,8 +496,8 @@ class SteamScopeObserver:
         self._unit_proxies[path] = proxy
         self._unit_handlers[path] = proxy.connect(
             "g-properties-changed",
-            lambda _proxy, _changed, _invalidated, unit_path=path: self._poll_unit(
-                unit_path
+            lambda _proxy, changed, invalidated, unit_path=path: (
+                self._unit_properties_changed(unit_path, changed, invalidated)
             ),
         )
         self._unit_running[path] = _unit_running(proxy)
@@ -512,6 +513,14 @@ class SteamScopeObserver:
         self._unit_running[path] = _unit_running(proxy)
         if self._snapshot_ready:
             self._publish()
+
+    def _unit_properties_changed(self, path: str, changed, invalidated) -> None:
+        names = {item for item in invalidated if isinstance(item, str)} if invalidated else set()
+        # GET_INVALIDATED_PROPERTIES asks GDBusProxy to fetch a fresh value.
+        # Do not read the old cache as a clean stop while that fetch is pending.
+        if names & {"LoadState", "ActiveState", "SubState"}:
+            return
+        self._poll_unit(path)
 
     def _forget_unit(self, path: str) -> None:
         self._units.pop(path, None)
@@ -838,6 +847,7 @@ class TitleDetectionController:
             self._baseline_running = frozenset()
             self._state = observation.state
             self._running = frozenset()
+            self._eligible = frozenset()
             self._match = TitleMatch((), frozenset())
         self._reason = observation.reason
         self._notify()
