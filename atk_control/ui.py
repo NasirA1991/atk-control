@@ -1,9 +1,4 @@
-"""GTK4 / libadwaita interface for ATK Control.
-
-The layout is intentionally a command-centre: a persistent navy sidebar, large
-numeric telemetry tiles and angular accents.  It does not use the tabbed
-preferences layout of RAWM Control.
-"""
+"""GTK4 and libadwaita interface for ATK Control."""
 
 from __future__ import annotations
 
@@ -53,11 +48,6 @@ CSS = """
 window {
     background-color: @window_bg_color;
 }
-.brand-title {
-    font-size: 14px;
-    font-weight: 900;
-    letter-spacing: 2.2px;
-}
 .brand-sub {
     font-size: 10px;
     font-weight: 700;
@@ -89,6 +79,21 @@ window {
     font-weight: 800;
     letter-spacing: 0.4px;
     background-color: alpha(#ff6b3d, 0.18);
+}
+.game-options > box > title {
+    padding: 6px 0;
+    font-weight: 600;
+}
+.game-options > box > title > arrow {
+    margin-right: 7px;
+}
+.game-options > box > title:hover {
+    color: @accent_color;
+}
+.card.game-suggestion {
+    background-color: alpha(#ff6b3d, 0.085);
+    border-color: alpha(#ff6b3d, 0.26);
+    padding: 15px 20px;
 }
 .game-avatar {
     border-radius: 8px;
@@ -140,7 +145,7 @@ window {
     background-image: linear-gradient(128deg, alpha(#ff6b3d, 0.22), alpha(currentColor, 0.045) 58%);
     border: 1px solid alpha(#ff6b3d, 0.26);
     border-radius: 22px;
-    padding: 26px;
+    padding: 22px;
 }
 .eyebrow {
     font-size: 10px;
@@ -172,11 +177,6 @@ window {
     font-weight: 900;
     font-feature-settings: "tnum";
     letter-spacing: -0.8px;
-}
-.metric-unit {
-    font-size: 12px;
-    font-weight: 700;
-    opacity: 0.5;
 }
 .metric-label {
     font-size: 11px;
@@ -292,6 +292,7 @@ window {
     letter-spacing: 1px;
     background-color: alpha(currentColor, 0.09);
 }
+.hero-badge.power-status { letter-spacing: 0.4px; padding: 4px 7px; }
 .hero-badge.offline {
     color: alpha(currentColor, 0.5);
 }
@@ -412,6 +413,84 @@ def _tray_texture(
     )
 
 
+class MouseIllustration(Gtk.DrawingArea):
+    """A decorative, model-neutral mouse drawn at the display scale."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.set_content_width(124)
+        self.set_content_height(186)
+        self.set_can_target(False)
+        self.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+        self.set_draw_func(self._draw)
+
+    def _draw(self, _area, ctx, width, height):
+        ctx.translate(width / 2, height / 2)
+        scale = min(width / 146, height / 196)
+        ctx.scale(scale, scale)
+        ctx.rotate(-0.28)
+        ctx.set_line_width(1)
+        ctx.set_source_rgba(*_theme_fg(self, 0.12))
+        for radius in (58, 72):
+            ctx.arc(0, 0, radius, 0, math.tau)
+            ctx.stroke()
+
+        # Mirror the two sides of the mouse around the scroll wheel.
+        def shell_edge(sign: int) -> None:
+            ctx.move_to(0, -83)
+            ctx.curve_to(sign * 45, -83, sign * 48, -74, sign * 43, -24)
+            ctx.curve_to(sign * 40, 3, sign * 50, 15, sign * 48, 44)
+            ctx.curve_to(sign * 46, 70, sign * 29, 83, 0, 83)
+
+        shell_edge(1)
+        shell_edge(-1)
+        shell = cairo.LinearGradient(-46, -25, 48, 25)
+        for stop, shade in ((0, .16), (.12, .30), (.44, .23), (.88, .15), (1, .09)):
+            shell.add_color_stop_rgb(stop, shade, shade + .005, shade + .025)
+        ctx.set_source(shell)
+        ctx.fill()
+        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+        for sign in (1, -1):
+            ctx.save()
+            shell_edge(sign)
+            ctx.scale(sign, 1)
+            ctx.set_source_rgba(1, 1, 1, .4 if sign < 0 else .18)
+            ctx.stroke()
+            ctx.move_to(0, -16)
+            ctx.curve_to(14, -16, 24, -4, 43, -3)
+            ctx.set_source_rgb(.06, .06, .075)
+            ctx.set_line_width(2)
+            ctx.stroke()
+            ctx.restore()
+
+        ctx.set_source_rgb(.06, .06, .075)
+        ctx.set_line_width(2)
+        ctx.move_to(0, -83)
+        ctx.line_to(0, -16)
+        ctx.stroke()
+        ctx.set_line_width(17)
+        ctx.move_to(0, -58)
+        ctx.line_to(0, -39)
+        ctx.stroke()
+        ctx.set_source_rgb(1, .42, .24)
+        ctx.set_line_width(11)
+        ctx.move_to(0, -58)
+        ctx.line_to(0, -39)
+        ctx.stroke()
+        ctx.set_line_width(1.5)
+        ctx.set_source_rgba(0, 0, 0, .55)
+        for y in range(-60, -35, 3):
+            ctx.move_to(-4, y)
+            ctx.line_to(4, y)
+            ctx.stroke()
+        ctx.set_line_width(4)
+        ctx.set_source_rgb(.075, .075, .09)
+        for y in (-19, 0):
+            ctx.move_to(-43, y)
+            ctx.line_to(-43, y + 12)
+            ctx.stroke()
+
+
 class BatteryRail(Gtk.DrawingArea):
     """Angled battery cells rather than a generic progress bar."""
 
@@ -420,7 +499,7 @@ class BatteryRail(Gtk.DrawingArea):
         self._percent = 0
         self._charging = False
         self._known = False
-        self.set_content_height(36)
+        self.set_content_height(30)
         self.set_hexpand(True)
         self.set_draw_func(self._draw)
 
@@ -433,7 +512,7 @@ class BatteryRail(Gtk.DrawingArea):
     def _draw(self, _area, ctx, width, height):
         if width <= 2:
             return
-        cells = 28
+        cells = min(28, max(8, width // 11))
         gap = 3.0
         skew = 4.0
         usable = width - gap * (cells - 1) - skew
@@ -791,7 +870,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._tray_chooser: TrayStyleChooser | None = None
         self._last_page = initial_page or "overview"
         self.metric_buttons: dict[str, Gtk.Button | Gtk.MenuButton] = {}
-        self.metric_labels: dict[str, tuple[str, str]] = {}
+        self.metric_labels: dict[str, str] = {}
         self._button_action_keys = BUTTON_ACTION_ORDER + ("custom",)
         self._last_state_signature: tuple[object, ...] | None = None
         self._last_device_signature: tuple[object, ...] | None = None
@@ -800,7 +879,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.game_session: Any = None
         self.game_detection: Any = None
 
-        self.set_default_size(1140, 900)
+        self.set_default_size(1080, 820)
         self.set_size_request(860, 620)
         self.set_title("ATK Control")
         self._install_css()
@@ -1127,7 +1206,7 @@ class MainWindow(Adw.ApplicationWindow):
             row.append(box)
         return box
 
-    def _page(self, title: str, subtitle: str):
+    def _page(self, title: str, subtitle: str = ""):
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_vexpand(True)
@@ -1279,20 +1358,8 @@ class MainWindow(Adw.ApplicationWindow):
         sidebar.set_size_request(224, -1)
         sidebar.set_hexpand(False)
 
-        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=11)
-        brand.set_margin_top(20)
-        brand.set_margin_bottom(22)
-        brand.set_margin_start(16)
-        brand.set_margin_end(16)
-        brand.append(BrandMark(42))
-        brand_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        brand_text.set_valign(Gtk.Align.CENTER)
-        brand_text.append(self._label("ATK", "brand-title"))
-        brand_text.append(self._label("COMMAND CENTER", "brand-sub"))
-        brand.append(brand_text)
-        sidebar.append(brand)
-
         nav = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        nav.set_margin_top(16)
         nav.set_margin_start(10)
         nav.set_margin_end(10)
         self.nav_buttons: dict[str, Gtk.Button] = {}
@@ -1300,16 +1367,27 @@ class MainWindow(Adw.ApplicationWindow):
         for key, title, icon in (
             ("overview", "Overview", "go-home-symbolic"),
             ("buttons", "Buttons", "input-mouse-symbolic"),
-            ("performance", "Performance", "utilities-system-monitor-symbolic"),
+            ("performance", "Performance", "speedometer-symbolic"),
             ("dpi", "DPI", "zoom-in-symbolic"),
             ("lighting", "Lighting", "display-brightness-symbolic"),
             ("device", "Device", "preferences-system-symbolic"),
             ("game_profiles", "Game Profiles", "applications-games-symbolic"),
             ("preferences", "Preferences", "emblem-system-symbolic"),
         ):
+            if key in ("buttons", "game_profiles"):
+                divider = Gtk.Separator()
+                divider.set_margin_top(8)
+                divider.set_margin_bottom(8)
+                divider.set_margin_start(10)
+                divider.set_margin_end(10)
+                nav.append(divider)
             button = Gtk.Button()
             button.add_css_class("nav-button")
             child = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            if key == "performance":
+                theme = Gtk.IconTheme.get_for_display(self.get_display())
+                if not theme.has_icon(icon):
+                    icon = "utilities-system-monitor-symbolic"
             child.append(Gtk.Image.new_from_icon_name(icon))
             child.append(self._label(title, None))
             if key == "game_profiles":
@@ -1339,7 +1417,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.sidebar_link.set_max_width_chars(20)
         self.sidebar_battery = self._label("—", "metric-value")
         self.sidebar_battery.set_halign(Gtk.Align.START)
-        card.append(self._label("DEVICE", "eyebrow"))
         card.append(self.sidebar_device)
         card.append(self.sidebar_battery)
         card.append(self.sidebar_link)
@@ -1426,16 +1503,16 @@ class MainWindow(Adw.ApplicationWindow):
 
     # -------------------------------------------------------------- overview
     def _build_overview(self) -> Gtk.Widget:
-        page, root = self._page("Overview", "The state of your mouse, without the menus.")
-        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=26)
+        page, root = self._page("Overview")
+        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         hero.add_css_class("hero-card")
+        hero.append(MouseIllustration())
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         left.set_hexpand(True)
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        top.append(self._label("BATTERY", "eyebrow"))
-        self.hero_charging = self._label("ON BATTERY", "hero-badge")
-        top.append(self.hero_charging)
-        left.append(top)
+        self.hero_model = self._label("No mouse connected", "hero-model", wrap=True)
+        self.hero_sub = self._label("Waiting for a receiver", "hero-sub", wrap=True)
+        left.append(self.hero_model)
+        left.append(self.hero_sub)
         value_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.battery_big = self._label("—", "battery-number")
         self.battery_big.set_valign(Gtk.Align.END)
@@ -1445,23 +1522,29 @@ class MainWindow(Adw.ApplicationWindow):
         value_row.append(self.battery_big)
         value_row.append(self.battery_suffix)
         left.append(value_row)
+        self.hero_charging = self._label("BATTERY", "hero-badge")
+        self.hero_charging.add_css_class("power-status")
+        self.hero_charging.set_valign(Gtk.Align.END)
+        self.hero_charging.set_margin_bottom(21)
+        self.hero_charging.set_margin_start(8)
+        value_row.append(self.hero_charging)
         self.battery_rail = BatteryRail()
         left.append(self.battery_rail)
         left.set_valign(Gtk.Align.CENTER)
-        self.hero_model = self._label("No mouse connected", "hero-model", wrap=True)
-        self.hero_sub = self._label("Waiting for a receiver", "hero-sub", wrap=True)
-        left.append(self.hero_model)
-        left.append(self.hero_sub)
         hero.append(left)
+        hero.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         right.set_valign(Gtk.Align.CENTER)
-        right.set_size_request(150, -1)
+        right.set_size_request(112, -1)
         self.hero_link = self._label("OFFLINE", "hero-badge")
         self.hero_link.set_halign(Gtk.Align.START)
         right.append(self.hero_link)
         right.append(self._label("LINK", "eyebrow"))
         self.hero_receiver = self._label("—", "mono")
+        self.hero_receiver.set_max_width_chars(20)
+        self.hero_receiver.set_wrap(True)
+        self.hero_receiver.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         right.append(self.hero_receiver)
         right.append(self._label("FIRMWARE", "eyebrow"))
         self.hero_firmware = self._label("—", "mono")
@@ -1475,9 +1558,9 @@ class MainWindow(Adw.ApplicationWindow):
         metrics = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         metrics.set_homogeneous(True)
         self.metric_values: dict[str, Gtk.Label] = {}
-        self.metric_dpi = self._metric("DPI", "—", "ACTIVE RESOLUTION", "dpi", "dpi")
-        self.metric_polling = self._metric("POLLING", "—", "REPORT RATE", "performance", "polling")
-        self.metric_profile = self._metric("ONBOARD PROFILE", "—", "SWITCH PROFILE", "", "profile")
+        self.metric_dpi = self._metric("DPI", "dpi", "dpi")
+        self.metric_polling = self._metric("POLLING RATE", "polling", "performance")
+        self.metric_profile = self._metric("ONBOARD PROFILE", "profile")
         self.metric_values["profile"].set_ellipsize(Pango.EllipsizeMode.END)
         self.metric_values["profile"].set_max_width_chars(18)
         for widget in (self.metric_dpi, self.metric_polling, self.metric_profile):
@@ -1485,36 +1568,44 @@ class MainWindow(Adw.ApplicationWindow):
         self.metrics = metrics
         root.append(metrics)
 
-        quick, body = self._card("Quick control", "The three settings worth reaching most often.")
+        quick, body = self._card()
+        head = Gtk.Box(spacing=8)
+        title = self._label("Quick settings", "card-title")
+        title.set_hexpand(True)
+        head.append(title)
+        more = Gtk.Button(label="Performance ›")
+        more.add_css_class("flat")
+        more.connect("clicked", lambda *_: self._select_page("performance"))
+        self.overview_more = more
+        head.append(more)
+        body.set_spacing(12)
+        body.append(head)
         self.dash_motion = Gtk.Switch()
         self.dash_motion.connect("notify::active", lambda w, _p: self._toggle("motion_sync", w, "dash"))
         self.dash_motion_row = self._setting_row(
-            "Motion Sync", "Matches sensor sampling to the report interval.", self.dash_motion, body
+            "Motion Sync", "Syncs sensor readings with USB reports.", self.dash_motion, body
         )
+        self.motion_divider = Gtk.Separator()
+        body.append(self.motion_divider)
         self.dash_ripple = Gtk.Switch()
         self.dash_ripple.connect("notify::active", lambda w, _p: self._toggle("ripple", w, "dash"))
         self.dash_ripple_row = self._setting_row(
-            "Ripple control", "Smooths tiny cursor jitter at low speeds.", self.dash_ripple, body
+            "Ripple control", "Reduces cursor jitter.", self.dash_ripple, body
         )
+        self.tracking_divider = Gtk.Separator()
+        body.append(self.tracking_divider)
         self.dash_line = Gtk.Switch()
         self.dash_line.connect("notify::active", lambda w, _p: self._toggle("straight_line", w, "dash"))
         self.dash_line_row = self._setting_row(
-            "Straight-line correction", "Helps keep horizontal and vertical lines steady.", self.dash_line, body
+            "Straight-line correction", "Helps you draw straight lines.", self.dash_line, body
         )
-        more = Gtk.Button(label="Open performance controls")
-        more.add_css_class("pill")
-        more.set_halign(Gtk.Align.START)
-        more.connect("clicked", lambda *_: self._select_page("performance"))
-        self.overview_more = more
-        body.append(more)
         self.quick_card = quick
         root.append(quick)
         return page
 
-    def _metric(self, title: str, value: str, caption: str, page: str,
-                key: str) -> Gtk.Button | Gtk.MenuButton:
+    def _metric(self, title: str, key: str, page: str | None = None) -> Gtk.Button | Gtk.MenuButton:
         button: Gtk.Button | Gtk.MenuButton
-        if key == "profile":
+        if page is None:
             button = Gtk.MenuButton()
             button.add_css_class("profile-picker")
             self.profile_picker = button
@@ -1533,33 +1624,36 @@ class MainWindow(Adw.ApplicationWindow):
             button = Gtk.Button()
             button.add_css_class("metric-button")
             button.connect("clicked", lambda *_: self._select_page(page))
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        box.append(self._label(title, "metric-label"))
-        value_label = self._label(value, "metric-value")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        head = Gtk.Box(spacing=4)
+        label = self._label(title, "metric-label")
+        label.set_hexpand(True)
+        head.append(label)
+        arrow = "pan-down-symbolic" if key == "profile" else "go-next-symbolic"
+        head.append(Gtk.Image.new_from_icon_name(arrow))
+        box.append(head)
+        value_label = self._label("—", "metric-value")
         self.metric_values[key] = value_label
         box.append(value_label)
-        box.append(self._label(caption, "metric-unit"))
         button.set_child(box)
         self.metric_buttons[key] = button
-        self.metric_labels[key] = (title, caption)
-        self._set_a11y_label(button, f"{title}: {value} {caption}")
+        self.metric_labels[key] = title
+        self._update_metric_a11y(key)
         return button
 
     def _update_metric_a11y(self, key: str) -> None:
-        title, caption = self.metric_labels[key]
+        title = self.metric_labels[key]
         value = self.metric_values[key].get_text()
-        self._set_a11y_label(self.metric_buttons[key], f"{title}: {value} {caption}")
+        action = ", switch profile" if key == "profile" else ""
+        self._set_a11y_label(self.metric_buttons[key], f"{title}: {value}{action}")
 
     # ---------------------------------------------------------------- buttons
     def _build_buttons(self) -> Gtk.Widget:
         page, root = self._page(
             "Buttons",
-            "Choose what each physical button does. Changes apply and verify immediately.",
+            "Changes apply immediately to the active profile.",
         )
-        card, body = self._card(
-            "Button assignments",
-            "The mouse keeps these mappings in its active configuration profile.",
-        )
+        card, body = self._card()
         self.button_rows: list[dict] = []
         labels = [BUTTON_ACTIONS[key][3] for key in BUTTON_ACTION_ORDER] + ["Custom / unsupported"]
         for index, name in enumerate(("Left button", "Right button", "Middle button",
@@ -1579,8 +1673,7 @@ class MainWindow(Adw.ApplicationWindow):
             body.append(row)
             self.button_rows.append({"row": row, "dropdown": dropdown, "title": title})
         self.button_readonly_note = self._label(
-            "Button remapping has not been verified for this exact model and firmware. "
-            "Assignments are shown read-only. Use ATK HUB to change them.",
+            "Button assignments are read-only on this mouse. Use ATK HUB to change them.",
             "row-sub", wrap=True,
         )
         self.button_readonly_note.set_visible(False)
@@ -1594,10 +1687,8 @@ class MainWindow(Adw.ApplicationWindow):
         root.append(card)
 
         macros, macros_body = self._card(
-            "Macros and advanced shortcuts",
-            "Macro recording is not implemented in ATK Control yet. Buttons already assigned to a "
-            "macro or keyboard shortcut are shown as Custom / unsupported and are preserved unless "
-            "you explicitly assign a different standard action.",
+            "Macros and shortcuts",
+            "Custom assignments stay in place until you replace or reset them.",
         )
         hub = Gtk.Button(label="Open ATK HUB for macros")
         hub.add_css_class("pill")
@@ -1714,14 +1805,8 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ----------------------------------------------------------- performance
     def _build_performance(self) -> Gtk.Widget:
-        page, root = self._page(
-            "Performance",
-            "Tune the polling link, wireless range and the sensor's motion processing.",
-        )
-        rate_card, rate_body = self._card(
-            "Report rate",
-            "Choose a reporting rate supported by both the mouse and receiver.",
-        )
+        page, root = self._page("Performance")
+        rate_card, rate_body = self._card("Polling rate (Hz)")
         self.rate_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.poll_buttons: dict[int, Gtk.Button] = {}
         rate_body.append(self.rate_box)
@@ -1731,7 +1816,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.range_card, range_body = self._card(
             "Wireless",
-            "Settings for the wireless link.",
         )
         self.range_switch = Gtk.Switch()
         self.range_switch.connect(
@@ -1740,23 +1824,21 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.range_row = self._setting_row(
             "Ultra Long Range Mode",
-            "Improves wireless performance at longer distances. Increases battery consumption.",
+            "Extends wireless range. Uses more battery.",
             self.range_switch,
             range_body,
         )
         root.append(self.range_card)
 
         self.sensor_mode_card, sensor_body = self._card(
-            "Sensor sampling rate",
-            "Trades sensor responsiveness against battery life.",
+            "Sensor mode",
         )
         self.sensor_mode_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.sensor_mode_buttons: dict[int, Gtk.Button] = {}
         self.sensor_mode_descriptions = {
-            0: "Basic: lower sensor rate and the longest battery life.",
-            1: "Competitive: high-performance sensor firmware for gaming.",
-            2: "Competitive MAX: maximum sensor performance and higher power draw.",
-            3: "Competitive MAX 13K: reported by the mouse; this mode is read-only in ATK Control.",
+            0: "Lower sampling rate for longer battery life.",
+            1: "Faster sensor response.",
+            2: "Fastest response. Uses more battery.",
         }
         for mode, label in ((0, "Basic"), (1, "Competitive"), (2, "Competitive MAX")):
             button = Gtk.Button(label=label)
@@ -1773,32 +1855,32 @@ class MainWindow(Adw.ApplicationWindow):
         sensor_body.append(self.sensor_mode_desc)
         root.append(self.sensor_mode_card)
 
-        motion, body = self._card("Tracking", "Settings applied directly to the mouse.")
+        motion, body = self._card("Tracking")
         self.perf_sync = Gtk.Switch()
         self.perf_sync.connect("notify::active", lambda w, _p: self._toggle("motion_sync", w, "perf"))
         self.perf_sync_row = self._setting_row(
-            "Motion Sync", "Aligns sensor sampling with the report interval.", self.perf_sync, body
+            "Motion Sync", "Syncs sensor readings with each USB report.", self.perf_sync, body
         )
         self.perf_ripple = Gtk.Switch()
         self.perf_ripple.connect("notify::active", lambda w, _p: self._toggle("ripple", w, "perf"))
         self.perf_ripple_row = self._setting_row(
-            "Ripple control", "Smooths small pixel-level jitter.", self.perf_ripple, body
+            "Ripple control", "Reduces cursor jitter.", self.perf_ripple, body
         )
         self.perf_line = Gtk.Switch()
         self.perf_line.connect("notify::active", lambda w, _p: self._toggle("straight_line", w, "perf"))
         self.perf_line_row = self._setting_row(
-            "Straight-line correction", "Stabilises near-horizontal and near-vertical movement.", self.perf_line, body
+            "Straight-line correction", "Helps you draw straight lines.", self.perf_line, body
         )
         root.append(motion)
 
         self.angle_card, angle_body = self._card(
             "Sensor rotation",
-            "Rotate the sensor axis between -30 and +30 degrees.",
+            "Adjusts for an angled grip.",
         )
         self.angle_switch = Gtk.Switch()
         self.angle_switch.connect("notify::active", lambda *_: self._angle_changed())
         self.angle_switch_row = self._setting_row(
-            "Enable rotation", "Leave off for the normal sensor orientation.", self.angle_switch, angle_body
+            "Enable rotation", "", self.angle_switch, angle_body
         )
         angle_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.angle_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -30, 30, 1)
@@ -1826,24 +1908,24 @@ class MainWindow(Adw.ApplicationWindow):
         lod_body.append(self.lod_note)
         root.append(self.lod_card)
 
-        timing, timing_body = self._card("Timing & power", "Stored on the mouse and kept across power cycles.")
+        timing, timing_body = self._card("Timing & power")
         self.debounce_dd = Gtk.DropDown.new_from_strings(["—"])
         self.debounce_dd.connect("notify::selected", lambda *_: self._debounce_selected())
         self.debounce_row = self._setting_row(
-            "Button debounce", "Higher values reject double clicks but add latency.", self.debounce_dd, timing_body
+            "Button debounce", "Higher values reduce accidental double-clicks but add delay.", self.debounce_dd, timing_body
         )
         self.sleep_dd = Gtk.DropDown.new_from_strings(["—"])
         self.sleep_dd.connect("notify::selected", lambda *_: self._sleep_selected())
         self.sleep_row = self._setting_row(
-            "Sleep timer", "Idle time before the mouse enters low power.", self.sleep_dd, timing_body
+            "Sleep timer", "", self.sleep_dd, timing_body
         )
         root.append(timing)
         return page
 
     # ------------------------------------------------------------------- dpi
     def _build_dpi(self) -> Gtk.Widget:
-        page, root = self._page("DPI", "Each stage is a stored resolution with its own indicator colour.")
-        active, active_body = self._card("Active resolution", "The stage the DPI button currently cycles to.")
+        page, root = self._page("DPI", "Changes apply immediately.")
+        active, active_body = self._card("Current DPI")
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.dpi_active_number = self._label("—", "battery-number")
         self.dpi_active_number.set_size_request(180, -1)
@@ -1857,6 +1939,7 @@ class MainWindow(Adw.ApplicationWindow):
         active_body.append(row)
         stage_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.add_stage_button = Gtk.Button(label="Add DPI stage")
+        self.add_stage_button.set_tooltip_text("Copy the last stage")
         self.add_stage_button.add_css_class("pill")
         self.add_stage_button.connect("clicked", lambda *_: self._stage_count_action("add_stage"))
         self.remove_stage_button = Gtk.Button(label="Remove last stage")
@@ -1869,7 +1952,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         stages, body = self._card(
             "Stages",
-            "Edit X/Y resolution and colour, then activate the stage you want to use.",
+            "The DPI button cycles through these stages.",
         )
         self.dpi_rows = []
         for index in range(8):
@@ -1907,8 +1990,6 @@ class MainWindow(Adw.ApplicationWindow):
             spacer = Gtk.Box()
             spacer.set_hexpand(True)
             row.append(spacer)
-            status = self._label("", "mini-label")
-            row.append(status)
             activate = Gtk.Button(label="Use")
             activate.add_css_class("pill")
             self._set_a11y_label(activate, f"Activate DPI stage {index + 1}")
@@ -1917,24 +1998,16 @@ class MainWindow(Adw.ApplicationWindow):
             body.append(row)
             self.dpi_rows.append({
                 "row": row, "index": index_label, "color": color,
-                "x": x_spin, "y": y_spin, "status": status, "activate": activate,
+                "x": x_spin, "y": y_spin, "activate": activate,
             })
         root.append(stages)
-        note, note_body = self._card()
-        note_body.append(self._label(
-            "Changes are written to the mouse immediately and verified by reading them back. "
-            "A new stage copies the last stage, and stage colours can be changed individually.",
-            "footer-note", wrap=True,
-        ))
-        root.append(note)
         return page
 
     # -------------------------------------------------------------- lighting
     def _build_lighting(self) -> Gtk.Widget:
-        page, root = self._page("Lighting", "The DPI indicator LED, mapped to the colour of each stage.")
+        page, root = self._page("Lighting")
         self.lighting_card, body = self._card(
             "DPI indicator",
-            "A small colour cue for the active resolution.",
         )
         self.lighting_preview = LightingPreview()
         body.append(self.lighting_preview)
@@ -1977,7 +2050,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         colours, colours_body = self._card(
             "Stage colours",
-            "Each DPI stage carries its own RGB value; edit them on the DPI page.",
         )
         self.light_colour_dots = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         colours_body.append(self.light_colour_dots)
@@ -1998,7 +2070,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ---------------------------------------------------------------- device
     def _build_device(self) -> Gtk.Widget:
-        page, root = self._page("Device", "Identity, firmware, profiles and maintenance.")
+        page, root = self._page("Device")
         self.devices_card, devices_body = self._card(
             "Configuration devices",
             "Choose which receiver or cable to control when more than one is connected.",
@@ -2007,7 +2079,7 @@ class MainWindow(Adw.ApplicationWindow):
         devices_body.append(self.devices_list)
         root.append(self.devices_card)
 
-        features, feature_body = self._card("This mouse")
+        features, feature_body = self._card()
         self.feature_title = self._label("", "hero-model", wrap=True)
         self.feature_summary = self._label("", "row-sub", wrap=True)
         feature_body.append(self.feature_title)
@@ -2026,28 +2098,18 @@ class MainWindow(Adw.ApplicationWindow):
             self.feature_rows[title] = row, value
             feature_body.append(row)
         self.extras_note = self._label(
-            "Wheel guard, DPI toggle and fast trigger are experimental readings. "
-            "Only detected values appear here. These controls are read-only.",
+            "Wheel guard, DPI toggle and fast trigger are read-only.",
             "row-sub", wrap=True,
         )
         feature_body.append(self.extras_note)
         root.append(features)
 
         support, support_body = self._card(
-            "Request support",
-            "Add it by sharing a read-only report from this device.",
+            "Support", "Review your report before attaching it to an issue."
         )
-        support_text = self._label(
-            "Save a local report, review it, then attach it to a support request. "
-            "Raw registers are excluded by default.",
-            "row-sub", wrap=True,
-        )
-        support_text.set_max_width_chars(78)
-        support_text.set_hexpand(True)
-        support_body.append(support_text)
         support_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.include_raw_report = Gtk.CheckButton(
-            label="Include raw register bytes (opt-in; review before sharing)"
+            label="Include raw register data (optional)"
         )
         self.include_raw_report.set_active(False)
         support_body.append(self.include_raw_report)
@@ -2060,11 +2122,7 @@ class MainWindow(Adw.ApplicationWindow):
         support_actions.append(save_support)
         support_actions.append(open_support)
         support_body.append(support_actions)
-        support_body.append(self._label(
-            "Terminal equivalent: atkctl support", "footer-note", wrap=True,
-        ))
-
-        details, body = self._card("Hardware", "Read directly from the configuration channel.")
+        details, body = self._card("Hardware")
         self.device_values: dict[str, Gtk.Label] = {}
         for label in ("Model", "Sensor", "Connection", "USB", "CID / MID", "Receiver", "Device revision"):
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -2079,7 +2137,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         firmware_card, firmware_body = self._card(
             "Firmware",
-            "Current version reported by the mouse. ATK Control does not flash firmware.",
         )
         self.firmware_value = self._label("—", "metric-value")
         firmware_body.append(self.firmware_value)
@@ -2087,7 +2144,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.dongle_firmware_value.set_visible(False)
         firmware_body.append(self.dongle_firmware_value)
         firmware_body.append(self._label(
-            "Use ATK HUB for firmware updates. Record your settings before updating.",
+            "Record your settings before updating.",
             "row-sub", wrap=True,
         ))
         firmware_button = Gtk.Button(label="Firmware updates in ATK HUB")
@@ -2099,7 +2156,7 @@ class MainWindow(Adw.ApplicationWindow):
         firmware_body.append(firmware_button)
         root.append(firmware_card)
 
-        self.profile_card, profile_body = self._card("Onboard profiles", "Select a profile before editing its settings. Link it to games in Game Profiles.")
+        self.profile_card, profile_body = self._card("Onboard profiles", "Selecting a profile switches the mouse immediately.")
         self.profile_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.profile_buttons: list[Gtk.Button] = []
         for number in range(1, 5):
@@ -2115,15 +2172,10 @@ class MainWindow(Adw.ApplicationWindow):
         root.insert_child_after(self.profile_card, features)
         root.insert_child_after(support, self.profile_card)
 
-        about, about_body = self._card("About", "Independent, local and intentionally offline.")
+        about, about_body = self._card(f"ATK Control {config.VERSION}")
         about_body.append(self._label(
-            f"ATK Control {config.VERSION} · GTK4 / libadwaita\n"
-            "Not affiliated with ATK or VXE. Settings stay on your mouse and computer.",
+            "No telemetry. Not affiliated with ATK or VXE.",
             "row-sub", wrap=True,
-        ))
-        about_body.append(self._label(
-            "Protocol recovered from the public ATK HUB web driver. No telemetry.",
-            "footer-note", wrap=True,
         ))
         root.append(about)
         return page
@@ -2132,12 +2184,6 @@ class MainWindow(Adw.ApplicationWindow):
         """Build the local enrollment and name controls on Device."""
         local = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         local.append(Gtk.Separator())
-        local.append(self._label(
-            "Profile names and game links stay in ATK Control. They are never "
-            "written to the mouse.",
-            "row-sub", wrap=True,
-        ))
-
         identity = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         identity_label = self._label("", "row-sub", wrap=True)
         identity.append(identity_label)
@@ -2152,7 +2198,7 @@ class MainWindow(Adw.ApplicationWindow):
         use_saved.set_visible(False)
         use_saved.connect("clicked", lambda *_: self._use_saved_profile_identity())
         actions.append(use_saved)
-        start_new = Gtk.Button(label="Start new saved mouse")
+        start_new = Gtk.Button(label="Save as new mouse")
         start_new.add_css_class("pill")
         start_new.set_tooltip_text(
             "Create a local identity for this connection. It does not change "
@@ -2194,7 +2240,7 @@ class MainWindow(Adw.ApplicationWindow):
         save_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         save_row.set_valign(Gtk.Align.CENTER)
         note = self._label(
-            "Names stay in ATK Control. Clear a name to reset it.",
+            "Names are local. Leave blank to reset.",
             "row-sub", wrap=True,
         )
         note.set_hexpand(True)
@@ -2246,7 +2292,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self._setting_row(
             "Colour mode",
-            "Choose colour, or a light or dark monochrome icon for your panel.",
+            "",
             self.tray_color_dropdown,
             body,
         )
@@ -2254,7 +2300,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.tray_status_switch.set_active(self._tray_status_colors)
         self.tray_status_row = self._setting_row(
             "Status colours",
-            "Use cyan, red and yellow for charging and low battery in monochrome mode.",
+            "Show charging and low battery in colour on monochrome icons.",
             self.tray_status_switch,
             body,
         )
@@ -2270,7 +2316,7 @@ class MainWindow(Adw.ApplicationWindow):
         autostart_ok = config.autostart_supported()
         autostart_row = self._setting_row(
             "Start at login",
-            "Start hidden in the tray when you sign in."
+            "Starts in the tray."
             if autostart_ok else
             "Unavailable in Flatpak. Use your desktop's autostart settings.",
             self.autostart,
@@ -2293,7 +2339,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self._setting_row(
             "Start minimized",
-            "Open in the tray when launched normally. Autostart always starts hidden.",
+            "Open in the tray when launched manually.",
             self.start_minimized,
             body,
         )
@@ -2309,7 +2355,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self._setting_row(
             "Low battery notifications",
-            "Notify once when the battery is low.",
+            "",
             self.low_battery_notifications,
             body,
         )
@@ -2324,8 +2370,8 @@ class MainWindow(Adw.ApplicationWindow):
             "value-changed", self._low_battery_threshold_changed
         )
         self.low_battery_threshold_row = self._setting_row(
-            "Low battery threshold (%)",
-            "Warn once at or below this level while not charging.",
+            "Alert threshold (%)",
+            "Notify once, unless charging.",
             self.low_battery_threshold,
             body,
         )
@@ -2343,8 +2389,8 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.live_refresh.connect("value-changed", self._refresh_intervals_changed)
         self._setting_row(
-            "Live refresh",
-            "Seconds between quick battery and status reads while the window is open.",
+            "Battery and status (seconds)",
+            "While the window is open.",
             self.live_refresh,
             body,
         )
@@ -2357,9 +2403,8 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.full_refresh.connect("value-changed", self._refresh_intervals_changed)
         self._setting_row(
-            "Full refresh",
-            "Seconds between complete settings reads. This must not be shorter "
-            "than the live interval.",
+            "All settings (seconds)",
+            "At least as long as the battery interval.",
             self.full_refresh,
             body,
         )
@@ -2658,7 +2703,7 @@ class MainWindow(Adw.ApplicationWindow):
             elif view.error:
                 note = view.error
             else:
-                note = "Names stay in ATK Control. Clear a name to reset it."
+                note = "Names are local. Leave blank to reset."
         self.profile_names_note.set_text(note)
 
     def _save_profile_names(self) -> None:
@@ -2711,8 +2756,7 @@ class MainWindow(Adw.ApplicationWindow):
             message = view.error or "Local profile names are unavailable."
         else:
             message = (
-                "No saved mouse matches this connection. Start a new local "
-                "identity to use names and game links."
+                "Save this mouse to name profiles and link games."
             )
         self.profile_identity_label.set_text(message)
 
@@ -3091,7 +3135,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.battery_big.set_text("—")
         self.battery_suffix.set_text("")
         self.battery_rail.set_state(None, None)
-        self.hero_charging.set_text("NO TELEMETRY")
+        self.hero_charging.set_text("NO DATA")
         self.hero_model.set_text("No mouse connected")
         self.hero_sub.set_text("Connect a receiver or USB cable.")
         self.hero_firmware.set_text("—")
@@ -3141,8 +3185,6 @@ class MainWindow(Adw.ApplicationWindow):
             notice = f"{reason} Open Device to save a report and request support."
         elif state.support == "experimental" or (state.protocol == "v2" and state.support != "verified"):
             notice = "Experimental support. Record your settings before making changes."
-        elif state.protocol == "v2" and state.support == "verified":
-            notice = "Support verified for this model. See Device for the available controls."
         else:
             notice = ""
         if not state.dpi_writable and not (telemetry or state.read_only):
@@ -3226,13 +3268,13 @@ class MainWindow(Adw.ApplicationWindow):
             self.battery_suffix.set_text("%")
         self.battery_rail.set_state(state.battery, state.charging)
         if state.battery is None:
-            self.hero_charging.set_text("NO TELEMETRY")
+            self.hero_charging.set_text("NO DATA")
         elif state.charging:
             self.hero_charging.set_text("CHARGING")
         elif state.wired:
             self.hero_charging.set_text("USB POWER")
         else:
-            self.hero_charging.set_text("ON BATTERY")
+            self.hero_charging.set_text("BATTERY")
         self.hero_model.set_text(state.connected_name)
         self.hero_sub.set_text(self._support_label(state))
         link = state.link_label
@@ -3293,6 +3335,9 @@ class MainWindow(Adw.ApplicationWindow):
         self._set_switch(self.dash_ripple, state.ripple_control, self.dash_ripple_row)
         self._set_switch(self.dash_line, state.straight_line, self.dash_line_row)
         self.metrics.set_visible(not state.telemetry_only)
+        self.motion_divider.set_visible(state.motion_sync is not None and state.ripple_control is not None)
+        self.tracking_divider.set_visible(state.straight_line is not None and (
+            state.ripple_control is not None or state.motion_sync is not None))
         self.quick_card.set_visible(not state.telemetry_only and any(
             row.get_visible() for row in (self.dash_motion_row, self.dash_ripple_row, self.dash_line_row)
         ))
@@ -3347,10 +3392,8 @@ class MainWindow(Adw.ApplicationWindow):
                     ", active" if hz == state.polling_rate else ""
                 ),
             )
-        self.rate_hint.set_text(
-            f"Currently reporting at {state.polling_rate:,} Hz · "
-            f"link ceiling {caps.link_ceiling:,} Hz"
-        )
+        self.rate_hint.set_visible(state.polling_rate not in caps.polling_rates)
+        self.rate_hint.set_text(f"Current rate {state.polling_rate:,} Hz")
         self._set_switch(self.perf_sync, state.motion_sync, self.perf_sync_row)
         self._set_switch(self.perf_ripple, state.ripple_control, self.perf_ripple_row)
         self._set_switch(self.perf_line, state.straight_line, self.perf_line_row)
@@ -3371,11 +3414,12 @@ class MainWindow(Adw.ApplicationWindow):
                 )
             self.sensor_mode_readonly.set_visible(current_mode == 3)
             self.sensor_mode_readonly.set_text(
-                "Competitive MAX 13K is active on the mouse and remains read-only here."
+                "Competitive MAX 13K is active (read-only)."
                 if current_mode == 3 else ""
             )
+            self.sensor_mode_desc.set_visible(current_mode in self.sensor_mode_descriptions)
             self.sensor_mode_desc.set_text(
-                self.sensor_mode_descriptions.get(current_mode, "Sensor mode reported by the mouse.")
+                self.sensor_mode_descriptions.get(current_mode, "")
             )
 
         self.angle_card.set_visible(bool(state.supports_angle))
@@ -3508,7 +3552,6 @@ class MainWindow(Adw.ApplicationWindow):
                 row["color"].set_visible(True)
             else:
                 row["color"].set_visible(False)
-            row["status"].set_text("ACTIVE" if active else "")
             restriction = (capabilities.dpi_restriction(state, caps, x, y)
                            if state.protocol == "v2" and state.feature_access else None)
             row["activate"].set_sensitive(writable and not active and not restriction)

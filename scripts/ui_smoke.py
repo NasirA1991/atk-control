@@ -173,7 +173,8 @@ def check(window: MainWindow) -> None:
     assert "0xFF05" not in window.notice_label.get_text()
     verified = replace(state, support="verified", protocol="v2")
     window.on_state(verified, set(), None)
-    assert "Support verified" in window.notice_label.get_text()
+    assert not window.notice.get_reveal_child()
+    assert window.hero_sub.get_text() == "Verified model"
     assert "0xFF05" not in window.notice_label.get_text()
     telemetry = replace(state, support="experimental", protocol="v2",
                         read_only=True, telemetry_only=True)
@@ -406,6 +407,14 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
         assert page.library._rows[first].get_selected() == 1
+        if not flatpak:
+            hint, source = page.library._file_hints[second]
+            assert "Choose a game file" in hint.get_text()
+            page.library._rows[second].set_selected(0)
+            assert hint.get_text() == source
+            with patch.object(page, "offer_detection"):
+                page.library._rows[second].set_selected(1)
+            assert "Choose a game file" in hint.get_text()
         assert page.library.launcher.get_visible()
         page.library.launcher.set_selected(1)
         assert list(page.library._rows) == ["steam:smoke:730"]
@@ -452,6 +461,7 @@ def check_game_profiles(application: Adw.Application) -> None:
         page.library.search.set_text("")
         page.library._search_changed()
         assert page.session_pill.get_text() == ("OFF" if flatpak else "IDLE")
+        assert not page.session_status_row.get_visible()
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
         assert page.start_button.get_visible()
@@ -533,6 +543,7 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert not page.target_dropdown.get_sensitive()
         assert page.manual.get_expanded()
         assert page.session_pill.get_text() == "ACTIVE"
+        assert not page.session_target.get_visible()
         assert page.current_caption.get_text() == "Return to"
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
