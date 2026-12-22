@@ -25,27 +25,22 @@ command itself still uses the onboard number.
 
 ## Set up
 
-1. **Choose an onboard profile.** On **Device**, select the number you want
-   to edit. This switches the mouse. You can give it a local name such as
-   “Competitive”. Saving the name only changes the label on this computer.
-2. **Adjust the mouse.** Edits on **DPI**, **Buttons** and **Performance**
-   apply directly. Which settings are stored separately for each profile
-   depends on the mouse. Switch back to your everyday profile when finished.
-3. **Find your game.** Open **Game Profiles** and select **Scan for games**
-   on a native install. Search by title or launcher. Use **Add game** for a
-   missing title. Choosing an executable or ROM fills in an empty name.
-   You can edit it and choose an image.
-4. **Assign a profile.** Pick “Competitive” beside each game that should
-   use it. Choose **No profile** to remove a link. Each change saves
-   immediately for this mouse. It leaves your current profile alone.
-5. **Review settings.** Choose **Session profile** and **View settings**. The
-   active profile shows live values. Other
-   profiles show their last verified snapshot and its age. The manual
-   choice is independent of the assignments above.
-6. **Choose what happens at launch.** The first time you link a detectable
-   game, ATK Control offers suggestions. You can change your choice under
-   **When a game starts**. Existing Steam users can choose **Include game files**
-   to enable detection for other launchers.
+1. Open **Game Profiles**. If prompted, choose **Use this mouse** or select your saved mouse and click **Use saved mouse**.
+2. Choose **Scan for games** on a native installation or **Add game** to select a file. Search by title or use **All games** to filter the list.
+3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **No profile** to unlink it.
+4. Choose **When a game starts** to control switching. Detection is optional.
+
+To change the active profile, click **Onboard profile** on **Overview**. Selecting a different number switches the mouse. Adjust DPI, buttons or performance there using the usual pages. Switch back to your everyday profile when finished.
+
+To see a preview or rename a slot, expand **Onboard profiles** and select **View or rename**. An empty name restores the default label. Renaming keeps all game links. The active profile shows live readings. Other slots show the most recent readings available.
+
+### Find games by launcher or store
+
+The filter appears when your library has several categories. Steam games stay together whether they use Proton or run natively. Faugus, Heroic, Lutris, Bottles, emulators and manual entries have their own labels.
+
+An Epic game installed with Heroic appears under both **Heroic** and **Epic Games Store**. Both views share one assignment. Rescan an older library to pick up new store labels.
+
+The scanner uses local metadata, including [Heroic shortcut runners](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/issues/3836) and [Lutris services](https://github.com/lutris/lutris/tree/master/lutris/services). For example, a Lutris game can also appear under **EA app**, **Ubisoft Connect** or **Battle.net** when Lutris identifies the service. A store label does not imply that ATK Control can scan the Windows client directly or automatically detect the game at launch.
 
 ![Game library](screenshots/game-library.png)
 
@@ -55,7 +50,7 @@ command itself still uses the onboard number.
 
 ### Manual Start and End
 
-Choose **Session profile** at the top, then expand **Manual session** and
+Expand **Manual session and GameMode**, choose **Session profile** and
 choose **Start gaming session**. It requests a guarded switch to the selected
 target. The page locks the target while the session is starting, active or restoring.
 **End and restore** returns to the profile that was active when the session
@@ -158,7 +153,7 @@ its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 ### Automatic GameMode switching — opt in, default off
 
-Open **GameMode settings** and turn on **Switch with GameMode** if you want the selected target
+Under **Manual session and GameMode**, open **GameMode settings** and turn on **Switch with GameMode** if you want the selected target
 during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
 when this setting is on and a writable mouse is connected.
@@ -234,15 +229,13 @@ Automatic sessions need a stable identity. For a wireless mouse, ATK
 Control checks the RF pairing before switching and compares it again after the switch.
 A receiver’s USB serial alone can follow the dongle across different mice.
 For a wired mouse the app uses its HID unique identifier. If identification is
-incomplete, confirm the mouse in **Device** for that connection and use manual
+incomplete, confirm the mouse in **Game Profiles** for that connection and use manual
 controls. A changed pairing interrupts the session and keeps unresolved
 recovery data for review.
 
 Names, game links and snapshots are stored for a specific connection
 identity. A wireless receiver paired with the mouse, a wired HID connection
-and a different receiver are separate local records. The page repeats this
-under the session-profile control so reconnecting by cable does not silently
-look like lost data.
+and a different receiver are separate local records. If your links disappear after changing connections, try your original receiver.
 
 Opening Performance may read Ultra Long Range Mode. That check leaves gaming
 sessions alone. Changing the switch is a manual edit and takes precedence over

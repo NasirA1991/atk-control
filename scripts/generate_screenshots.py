@@ -137,7 +137,7 @@ def _profile_service(worker: DemoWorker):
                 GameCandidate(
                     id="desktop:demo:blue",
                     title="Deep Blue",
-                    source="Desktop",
+                    source="Heroic", storefront="Epic Games Store",
                     provider="desktop",
                     provider_id="demo-blue",
                     context="demo",
@@ -153,7 +153,7 @@ def _profile_service(worker: DemoWorker):
                 GameCandidate(
                     id="libraries:demo:winds",
                     title="Tidal Winds",
-                    source="Lutris",
+                    source="Lutris", storefront="GOG",
                     provider="desktop",
                     provider_id="demo-winds",
                     context="demo",

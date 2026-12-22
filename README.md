@@ -61,17 +61,17 @@ cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES.m
 ## Getting started
 
 1. **Connect** the USB cable or receiver, wake the mouse and open **ATK Control**. If prompted, [fix device permissions](docs/INSTALLATION.md#hid-permissions) and reconnect once.
-2. **Check the active mouse and profile** on **Device**. With several receivers connected, the app can switch mice if one disconnects.
+2. **Check your mouse** on **Overview**. Click **Onboard profile** to switch profiles before editing.
 3. **Choose a control** on **DPI**, **Buttons** or **Performance**. Edits apply directly to the mouse. Wait for the app to finish before unplugging it.
-4. **Optional game profiles.** Name your onboard profiles on **Device**.
-   Open **Game Profiles** and choose a profile beside each game.
+4. **Optional game profiles.** Open **Game Profiles** and pick Profile 1–4 beside a game. Names are optional.
 
 Want to explore without touching your mouse? Run `atk-control --demo` from a native installation.
 
 ## Game Profiles (Beta)
 
-Choose **Scan for games** on a native install. Search by game or launcher,
-then pick a profile beside each title. Several games can share a profile.
+Choose **Scan for games** on a native install. Search by title or open **All games**
+to filter by launcher or store. Pick a profile beside each game. Several games can share one profile.
+Expand **Onboard profiles** to preview settings or give a profile a name.
 Assignments are saved locally and leave the current mouse profile alone.
 
 Missing a game? Choose **Add game** and select its executable, Windows
@@ -96,7 +96,7 @@ falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
 when the game is unknown.
 
 Detection and automatic switching are opt-in. Flatpak supports manual sessions
-and the optional shared GameMode signal under **GameMode settings**.
+and the optional shared GameMode signal under **Manual session and GameMode**.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Game Profiles (Beta)** lets you link games to onboard mouse profiles. Scan your library or add a game manually.
+- **Game Profiles (Beta)** lets you link games to onboard mouse profiles. Filter by launcher or store, or add a game manually.
+- Switch onboard profiles from **Overview**. Profile names are optional.
 - On native installs, choose whether ATK Control suggests a profile or switches automatically for supported games. Flatpak supports manual switching and optional GameMode switching.
 - **Ultra Long Range Mode** is now available under Performance on supported mice.
 - You can now fix device permissions from the connection screen.

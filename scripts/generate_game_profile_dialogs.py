@@ -93,7 +93,7 @@ def _seed(worker: DemoWorker, service: GameProfileService) -> None:
             provider="steam", provider_id="101", context="demo",
         ),
         GameCandidate(
-            id="desktop:demo:blue", title="Deep Blue", source="Desktop",
+            id="desktop:demo:blue", title="Deep Blue", source="Heroic", storefront="Epic Games Store",
             provider="desktop", provider_id="demo-blue", context="demo",
         ),
         GameCandidate(
@@ -101,7 +101,7 @@ def _seed(worker: DemoWorker, service: GameProfileService) -> None:
             provider="retroarch", provider_id="demo-rally", context="demo",
         ),
         GameCandidate(
-            id="libraries:demo:winds", title="Tidal Winds", source="Lutris",
+            id="libraries:demo:winds", title="Tidal Winds", source="Lutris", storefront="GOG",
             provider="desktop", provider_id="demo-winds", context="demo",
         ),
     ], scanned_at=time.time() - 300)
