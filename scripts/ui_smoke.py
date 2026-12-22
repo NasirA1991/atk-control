@@ -640,6 +640,16 @@ def main() -> int:
         try:
             window = MainWindow(worker, initial_page="preferences")
             application.add_window(window)
+            window.realize()
+            style = Adw.StyleManager.get_for_display(window.get_display())
+            original = style.get_color_scheme()
+            try:
+                style.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+                assert window.has_css_class("soft-light") == (not style.get_high_contrast())
+                style.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+                assert not window.has_css_class("soft-light")
+            finally:
+                style.set_color_scheme(original)
             check(window)
             check_game_profiles(application)
             if os.environ.get("FLATPAK_ID"):

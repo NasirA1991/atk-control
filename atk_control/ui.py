@@ -48,6 +48,22 @@ CSS = """
 window {
     background-color: @window_bg_color;
 }
+window.soft-light, window.soft-light headerbar {
+    background-color: #e9ebef;
+}
+.soft-light .sidebar {
+    background-color: #e1e4e9;
+}
+.soft-light .card:not(.game-suggestion), .soft-light .metric-button,
+.soft-light menubutton.profile-picker > button, .soft-light .hero-card {
+    background-color: #f7f8fa;
+}
+.soft-light .hero-card {
+    background-image: linear-gradient(128deg, alpha(#ff6b3d, 0.22), transparent 58%);
+}
+.soft-light .metric-button:hover, .soft-light menubutton.profile-picker > button:hover {
+    background-color: #ffffff;
+}
 .brand-sub {
     font-size: 10px;
     font-weight: 700;
@@ -883,6 +899,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.set_size_request(860, 620)
         self.set_title("ATK Control")
         self._install_css()
+        self.connect("realize", self._watch_palette)
+        self.connect("unrealize", self._unwatch_palette)
         self._build_actions()
         self._build_ui()
         self._select_page(initial_page or "overview")
@@ -896,6 +914,25 @@ class MainWindow(Adw.ApplicationWindow):
             Gtk.StyleContext.add_provider_for_display(
                 display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
+
+    def _watch_palette(self, *_args) -> None:
+        style = Adw.StyleManager.get_for_display(self.get_display())
+        self._palette_handlers = (
+            style.connect("notify::dark", self._update_palette),
+            style.connect("notify::high-contrast", self._update_palette),
+        )
+        self._update_palette(style)
+
+    def _unwatch_palette(self, *_args) -> None:
+        style = Adw.StyleManager.get_for_display(self.get_display())
+        for handler in self._palette_handlers:
+            style.disconnect(handler)
+
+    def _update_palette(self, style: Adw.StyleManager, *_args) -> None:
+        if style.get_dark() or style.get_high_contrast():
+            self.remove_css_class("soft-light")
+        else:
+            self.add_css_class("soft-light")
 
     def _build_actions(self) -> None:
         action = Gio.SimpleAction.new("save-report", None)
