@@ -328,6 +328,7 @@ class GameCandidate:
     context: str = ""
     icon: dict[str, str] | None = None
     context_path: str = ""
+    storefront: str = ""
 
 
 @dataclass(frozen=True)
@@ -348,6 +349,15 @@ class GameRecord:
     added: float
     missing: bool = False
     context_custom: bool = False
+    storefront: str = ""
+
+    @property
+    def categories(self) -> tuple[str, ...]:
+        """Display-only labels. Never used to match processes or change links."""
+        source = {"Epic Games": "Epic Games Store", "Desktop shortcut": "Desktop",
+                  "Manual": "Added manually"}.get(self.source, self.source)
+        store = self.storefront or {"Minigalaxy": "GOG", "Legendary": "Epic Games Store"}.get(source)
+        return (source, store) if store and store != source else (source,)
 
 
 def enrollment_label(summary: EnrollmentSummary) -> str:
@@ -466,6 +476,7 @@ def _validate_game_record(game_id: str, raw: object) -> dict[str, Any]:
     return {
         "title": title,
         "source": source,
+        "storefront": _game_text(raw.get("storefront", ""), 48, required=False),
         "provider": provider,
         "provider_id": provider_id,
         "context": context,
@@ -914,6 +925,7 @@ class GameProfileStore:
             id=game_id,
             title=record["title"],
             source=record["source"],
+            storefront=record.get("storefront", ""),
             provider=record["provider"],
             provider_id=record["provider_id"],
             context=record["context"],
@@ -963,6 +975,7 @@ class GameProfileStore:
                 raw = {
                     "title": item.title,
                     "source": item.source,
+                    "storefront": item.storefront,
                     "provider": item.provider,
                     "provider_id": item.provider_id,
                     "context": item.context,
@@ -994,6 +1007,7 @@ class GameProfileStore:
                 existing["context_path"] = normalized["context_path"]
             existing["missing"] = False
             existing["source"] = normalized["source"]
+            existing["storefront"] = normalized["storefront"]
             existing["provider"] = normalized["provider"]
             existing["provider_id"] = normalized["provider_id"]
             existing["context"] = normalized["context"]

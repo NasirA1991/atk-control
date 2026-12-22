@@ -66,7 +66,17 @@ def _icon(*paths: Path | None) -> dict[str, str] | None:
     return None
 
 
-def _candidate(source, root, key, title, exe=None, icon=None):
+# Lutris service IDs and Heroic runners identify stores independently of the
+# launcher. Never infer a store from a title, prefix name or Wine executable.
+LUTRIS_STORES = {
+    "egs": "Epic Games Store", "gog": "GOG", "steam": "Steam", "ea_app": "EA app",
+    "ubisoft": "Ubisoft Connect", "battlenet": "Battle.net", "amazon": "Amazon Games",
+    "itchio": "itch.io", "humblebundle": "Humble Bundle",
+}
+HEROIC_STORES = {"legendary": "Epic Games Store", "gog": "GOG", "nile": "Amazon Games"}
+
+
+def _candidate(source, root, key, title, exe=None, icon=None, *, storefront=""):
     name = _clean_title(title)
     if not name or not _clean_title(key):
         return
@@ -74,7 +84,7 @@ def _candidate(source, root, key, title, exe=None, icon=None):
     ident = f"launcher:{source.lower()}:{context}:{_digest(key)[:24]}"
     path = str(exe) if exe and game_file(str(exe)) and len(str(exe)) <= 4096 and exe.is_file() else ""
     # Keep the existing desktop provider compatible with older local stores.
-    yield GameCandidate(ident, name, source, "desktop", key, context, icon, path)
+    yield GameCandidate(ident, name, source, "desktop", key, context, icon, path, storefront=storefront)
 
 
 def _legendary(root: Path, source: str, icons: Path):
@@ -90,7 +100,8 @@ def _legendary(root: Path, source: str, icons: Path):
         if directory and directory.is_dir():
             exe = _path(row.get("executable"), directory)
             yield from _candidate(source, root, key, row.get("title"), exe,
-                                  _icon(icons / f"{key}.jpg", icons / f"{key}.png"))
+                                  _icon(icons / f"{key}.jpg", icons / f"{key}.png"),
+                                  storefront="Epic Games Store")
 
 
 def _heroic(root: Path):
@@ -112,7 +123,8 @@ def _heroic(root: Path):
             continue
         yield from _candidate("Heroic", root / "gog_store", key, title,
                               _path(row.get("executable"), directory),
-                              _icon(directory / "support/icon.png", root / "icons" / f"{key}.png"))
+                              _icon(directory / "support/icon.png", root / "icons" / f"{key}.png"),
+                              storefront="GOG")
 
 
 def _faugus(root: Path):
@@ -233,9 +245,11 @@ def _lutris(root: Path, config: Path):
         conn.execute("PRAGMA trusted_schema=OFF")
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='games'").fetchone():
             return
-        query = ("SELECT id,name,slug,configpath,directory,executable FROM games "
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(games)")}
+        service = "service" if "service" in columns else "NULL"
+        query = (f"SELECT id,name,slug,configpath,directory,executable,{service} FROM games "
                  "WHERE installed=1 AND configpath != '' LIMIT ?")
-        for ident, title, slug, configpath, directory, executable in conn.execute(query, (MAX_ITEMS,)):
+        for ident, title, slug, configpath, directory, executable, store in conn.execute(query, (MAX_ITEMS,)):
             key = _component(configpath)
             if not key:
                 continue
@@ -250,7 +264,8 @@ def _lutris(root: Path, config: Path):
             prefix = _path(game.get("prefix"))
             exe = (_wine(value, prefix) if prefix else None) or _path(value, _path(directory))
             icon = root.parent / "icons/hicolor/128x128/apps" / f"lutris_{_component(slug)}.png"
-            yield from _candidate("Lutris", root, str(ident), title, exe, _icon(icon))
+            yield from _candidate("Lutris", root, str(ident), title, exe, _icon(icon),
+                                  storefront=LUTRIS_STORES.get(store, ""))
 
 
 def _lutris_settings(root: Path, config: Path) -> dict[str, str]:
@@ -515,21 +530,26 @@ def scan_launchers(home: Path, env: Mapping[str, str]) -> tuple[list[GameCandida
     return list(games.values()), warnings
 
 
-def shortcut_key(source: str, command: str) -> str:
+def shortcut_info(source: str, command: str) -> tuple[str, str]:
     """Extract stable IDs from known exports, without invoking the command."""
     try:
         args = shlex.split(command)
         for index, arg in enumerate(args):
             if source == "Heroic" and arg.startswith("heroic://launch?"):
                 query = parse_qs(urlsplit(arg).query, max_num_fields=32)
-                return _component(query.get("appName", [""])[0])
+                return (_component(query.get("appName", [""])[0]),
+                        HEROIC_STORES.get(query.get("runner", [""])[0], ""))
+            if source == "Heroic" and arg.startswith("heroic://launch/"):
+                parts = urlsplit(arg).path.strip("/").split("/")
+                if len(parts) == 2 and parts[0] in HEROIC_STORES:
+                    return _component(parts[1]), HEROIC_STORES[parts[0]]
             if source == "Lutris" and arg.startswith("lutris:rungameid/"):
-                return _component(arg.rsplit("/", 1)[-1])
+                return _component(arg.rsplit("/", 1)[-1]), ""
             if (source, arg) in {("Faugus", "--game"), ("Prism Launcher", "--launch")}:
-                return _component(args[index + 1])
+                return _component(args[index + 1]), ""
     except (ValueError, IndexError):
         pass
-    return ""
+    return "", ""
 
 
 def combine_shortcuts(shortcuts: list[GameCandidate], installed: list[GameCandidate]):
@@ -540,10 +560,13 @@ def combine_shortcuts(shortcuts: list[GameCandidate], installed: list[GameCandid
     merged = set()
     for shortcut in shortcuts:
         candidates = matches.get((shortcut.source, shortcut.context), [])
+        if shortcut.storefront:
+            candidates = [g for g in candidates if not g.storefront or g.storefront == shortcut.storefront]
         if len(candidates) == 1:
             game = candidates[0]
             merged.add(game.id)
             yield replace(shortcut, icon=shortcut.icon or game.icon,
+                          storefront=shortcut.storefront or game.storefront,
                           context_path=shortcut.context_path or game.context_path)
         else:
             yield shortcut

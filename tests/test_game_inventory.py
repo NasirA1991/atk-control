@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from atk_control.game_inventory import combine_shortcuts
+from atk_control.game_inventory import combine_shortcuts, shortcut_info
 from atk_control.game_library import scan_installed_games
 from atk_control.game_profiles import GameProfileStore
 
@@ -63,6 +63,47 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(store.library_revision, 1)
         self.assertEqual(store.game_count(), 14)
         self.assertEqual(before, self.db.read_bytes())
+
+    def test_one_record_per_installation_across_launcher_and_store_filters(self):
+        path = self.home / "profile.json"
+        store = GameProfileStore.load(path)
+        self.assertTrue(store.merge_scan(self.scan().games))
+        games = GameProfileStore.load(path).game_records()
+        heroic = [game for game in games if "Heroic" in game.categories]
+        self.assertEqual({game.categories for game in heroic},
+                         {("Heroic", "Epic Games Store"), ("Heroic", "GOG")})
+        epic = [game for game in games if "Epic Games Store" in game.categories]
+        self.assertEqual({game.source for game in epic}, {"Heroic", "Epic Games", "Legendary"})
+        self.assertEqual(len(epic), 3)
+        self.assertEqual(next(g for g in games if g.source == "Faugus").categories, ("Faugus",))
+        self.assertEqual(next(g for g in games if g.source == "Lutris").categories, ("Lutris",))
+
+    def test_lutris_optional_service_tags_preserve_existing_game_id(self):
+        store = GameProfileStore.load(self.home / "profile.json")
+        self.assertTrue(store.merge_scan(self.scan().games))
+        game_id = next(g.id for g in store.game_records() if g.source == "Lutris")
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("ALTER TABLE games RENAME COLUMN service TO legacy_service")
+            db.commit()
+            self.assertTrue(store.merge_scan(self.scan().games))
+            self.assertEqual(store.game(game_id).categories, ("Lutris",))
+            db.execute("ALTER TABLE games RENAME COLUMN legacy_service TO service")
+            for service, label in (("ubisoft", "Ubisoft Connect"), ("ea_app", "EA app"),
+                                   ("battlenet", "Battle.net"), ("egs", "Epic Games Store"),
+                                   ("gog", "GOG"), ("unknown", "")):
+                db.execute("UPDATE games SET service=?", (service,))
+                db.commit()
+                self.assertTrue(store.merge_scan(self.scan().games))
+                self.assertEqual(store.game(game_id).storefront, label)
+
+    def test_heroic_shortcuts_keep_stores_distinct(self):
+        self.assertEqual(shortcut_info("Heroic", "xdg-open heroic://launch/nile/ABC"),
+                         ("ABC", "Amazon Games"))
+        self.assertEqual(shortcut_info("Heroic", "heroic heroic://launch/gog/123"), ("123", "GOG"))
+        self.assertEqual(shortcut_info("Heroic", "heroic heroic://launch/sideload/123"), ("", ""))
+        game = next(g for g in self.scan().games if g.source == "Heroic" and g.storefront == "GOG")
+        shortcut = replace(game, id="other", context=game.provider_id, storefront="Epic Games Store")
+        self.assertEqual(list(combine_shortcuts([shortcut], [game])), [shortcut, game])
 
     def test_ambiguous_shortcut_keeps_separate_instances(self):
         exported = next(g for g in self.scan().games if g.source == "Lutris")

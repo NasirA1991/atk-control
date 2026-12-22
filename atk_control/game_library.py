@@ -582,9 +582,11 @@ def _scan_desktop_file(path: Path, directory: Path, desktop_id: str) -> GameCand
     if title is None or len(f"desktop:{desktop_id}".encode("utf-8")) > 200:
         return None
     from .game_files import shortcut_file
-    from .game_inventory import shortcut_key
+    from .game_inventory import shortcut_info
+    key, storefront = shortcut_info(source, exec_value)
     return GameCandidate(
-        context=shortcut_key(source, exec_value),
+        context=key,
+        storefront=storefront,
         context_path=shortcut_file(exec_value),
         id=f"desktop:{desktop_id}",
         title=title,
