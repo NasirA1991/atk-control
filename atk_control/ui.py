@@ -184,13 +184,13 @@ window {
     letter-spacing: 1.6px;
     opacity: 0.68;
 }
-.metric-button {
+.metric-button, menubutton.profile-picker > button {
     border-radius: 16px;
     padding: 16px;
     background-color: alpha(currentColor, 0.045);
     border: 1px solid alpha(currentColor, 0.07);
 }
-.metric-button:hover {
+.metric-button:hover, menubutton.profile-picker > button:hover {
     background-color: alpha(currentColor, 0.075);
     border-color: alpha(#ff6b3d, 0.35);
 }
@@ -790,7 +790,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._updating_tray_appearance = False
         self._tray_chooser: TrayStyleChooser | None = None
         self._last_page = initial_page or "overview"
-        self.metric_buttons: dict[str, Gtk.Button] = {}
+        self.metric_buttons: dict[str, Gtk.Button | Gtk.MenuButton] = {}
         self.metric_labels: dict[str, tuple[str, str]] = {}
         self._button_action_keys = BUTTON_ACTION_ORDER + ("custom",)
         self._last_state_signature: tuple[object, ...] | None = None
@@ -1477,7 +1477,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.metric_values: dict[str, Gtk.Label] = {}
         self.metric_dpi = self._metric("DPI", "—", "ACTIVE RESOLUTION", "dpi", "dpi")
         self.metric_polling = self._metric("POLLING", "—", "REPORT RATE", "performance", "polling")
-        self.metric_profile = self._metric("PROFILE", "—", "ONBOARD BANK", "device", "profile")
+        self.metric_profile = self._metric("ONBOARD PROFILE", "—", "SWITCH PROFILE", "", "profile")
         self.metric_values["profile"].set_ellipsize(Pango.EllipsizeMode.END)
         self.metric_values["profile"].set_max_width_chars(18)
         for widget in (self.metric_dpi, self.metric_polling, self.metric_profile):
@@ -1512,9 +1512,27 @@ class MainWindow(Adw.ApplicationWindow):
         return page
 
     def _metric(self, title: str, value: str, caption: str, page: str,
-                key: str) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("metric-button")
+                key: str) -> Gtk.Button | Gtk.MenuButton:
+        button: Gtk.Button | Gtk.MenuButton
+        if key == "profile":
+            button = Gtk.MenuButton()
+            button.add_css_class("profile-picker")
+            self.profile_picker = button
+            popover = Gtk.Popover()
+            options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            self.profile_options = []
+            for slot in range(1, PROFILE_COUNT + 1):
+                choice = Gtk.Button(label=default_profile_name(slot))
+                choice.add_css_class("flat")
+                choice.connect("clicked", lambda _, n=slot: self._pick_profile(n))
+                options.append(choice)
+                self.profile_options.append(choice)
+            popover.set_child(options)
+            button.set_popover(popover)
+        else:
+            button = Gtk.Button()
+            button.add_css_class("metric-button")
+            button.connect("clicked", lambda *_: self._select_page(page))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         box.append(self._label(title, "metric-label"))
         value_label = self._label(value, "metric-value")
@@ -1525,7 +1543,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.metric_buttons[key] = button
         self.metric_labels[key] = (title, caption)
         self._set_a11y_label(button, f"{title}: {value} {caption}")
-        button.connect("clicked", lambda *_: self._select_page(page))
         return button
 
     def _update_metric_a11y(self, key: str) -> None:
@@ -2590,6 +2607,15 @@ class MainWindow(Adw.ApplicationWindow):
         speed = self._light_speed() if speed is None else speed
         self.worker.submit("led", mode, brightness, speed, key="led")
 
+    def _pick_profile(self, number: int) -> None:
+        self.profile_picker.popdown()
+        state = self._state
+        if (self._connected and self.profile_picker.is_sensitive() and state is not None
+                and state.profile is not None and number != state.profile
+                and not state.read_only and not state.telemetry_only
+                and (not state.feature_access or state.can_write("profile"))):
+            self._profile_selected(number)
+
     def _profile_selected(self, number: int) -> None:
         if not self._loading:
             self.worker.submit("profile", number)
@@ -3002,6 +3028,8 @@ class MainWindow(Adw.ApplicationWindow):
     def on_link(self, connected: bool, error: str | None) -> None:
         self._cancel_deferred_edits()
         self._connected = connected
+        if not connected:
+            self.profile_picker.popdown()
         self._link_known = True
         fix = getattr(self, "empty_permission_button", None)
         if fix is not None:
@@ -3639,6 +3667,10 @@ class MainWindow(Adw.ApplicationWindow):
             choice = (
                 profile_choice_label(names, number) if names else f"Profile {number}"
             )
+            option = self.profile_options[number - 1]
+            option.set_label(f"✓  {choice}" if state.profile == number else choice)
+            option.set_sensitive(state.profile != number and self.profile_picker.get_sensitive())
+            self._set_a11y_label(option, f"{choice}, current profile" if state.profile == number else choice)
             button.set_tooltip_text(
                 f"Current profile: {choice}"
                 if state.profile == number else f"Switch to {choice}"

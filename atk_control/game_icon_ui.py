@@ -151,6 +151,7 @@ class GameAvatar:
         if size < 30:
             fallback_label.add_css_class("game-avatar-label-small")
         fallback_label.set_halign(Gtk.Align.CENTER)
+        fallback_label.set_vexpand(True)
         fallback_label.set_valign(Gtk.Align.CENTER)
         self._fallback.append(fallback_label)
         self._image = Gtk.Image()

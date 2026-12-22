@@ -19,8 +19,7 @@ from .state import MouseState
 
 SNAPSHOT_VERSION = 1
 PROFILE_SCOPE_NOTE = (
-    "Storage scope is unverified. These are last observed values, not a "
-    "per-profile settings map."
+    "Some settings may be shared across profiles. This preview shows the last values the mouse reported."
 )
 
 _SENSOR_MODE_LABELS = {

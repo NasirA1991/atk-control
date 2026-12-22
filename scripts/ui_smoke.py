@@ -406,6 +406,40 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
         assert page.library._rows[first].get_selected() == 1
+        assert page.library.launcher.get_visible()
+        page.library.launcher.set_selected(1)
+        assert list(page.library._rows) == ["steam:smoke:730"]
+        page.library.search.set_text("amber")
+        page.library._search_changed()
+        assert not page.library._rows
+        page.library.search.set_text("")
+        page.library._search_changed()
+        page.library.launcher.set_selected(0)
+        assert len(page.library._rows) == 3
+        assert page.library.launcher.get_selected() == 0
+        page.profiles.set_expanded(True)
+        assert len(page._profile_rows) == 4
+        page.profiles.set_expanded(False)
+        with patch.object(worker, "submit") as submit:
+            window._pick_profile(worker.state.profile)
+            submit.assert_not_called()
+            window._pick_profile(1)
+            submit.assert_called_once_with("profile", 1)
+        previous_names = service.names
+        assert service.save_names(("", "", "", ""))
+        page.refresh()
+        with patch.object(page, "offer_detection"):
+            page.library._rows[first].set_selected(3)
+            assert service.links()[first] == 3
+            assert page.library._rows[first].get_selected_item().get_string() == "Profile 3"
+            page._open_preview(3)
+            preview = page._preview_dialog
+            preview.name_entry.set_text("Strategy")
+            preview._save_name()
+            assert service.names[2] == "Strategy" and service.links()[first] == 3
+            page.library._rows[first].set_selected(1)
+        assert service.save_names(previous_names)
+        page.refresh()
         with patch.object(page, "offer_detection"):
             page.library._rows[first].set_selected(4)
             assert service.links()[first] == 4 and service.links()[second] == 1
@@ -436,7 +470,7 @@ def check_game_profiles(application: Adw.Application) -> None:
             with patch.object(service, "target_slot", return_value=3):
                 page.refresh()
                 assert not page.start_button.get_visible()
-                assert not page.session_card.get_visible()
+                assert page.session_card.get_visible() and not page.session_actions.get_visible()
                 assert page.detected_action.get_visible()
             page.refresh()
             assert page.start_button.get_visible()
@@ -518,6 +552,20 @@ def check_game_profiles(application: Adw.Application) -> None:
         page.library._turn(1)
         assert len(page.library._rows) == 16 - page.library.PAGE_SIZE
         page.library._turn(-1)
+        page.library.launcher.set_selected(1)
+        assert service.merge_scan([
+            GameCandidate("desktop:smoke:hero", "One game", "Heroic", "desktop", "hero",
+                          storefront="Epic Games Store")
+        ])
+        page.library.refresh()
+        assert page.library._selected_source() == "Steam"
+        for source in ("Heroic", "Epic Games Store"):
+            page.library.launcher.set_selected(page.library._sources.index(source) + 1)
+            assert list(page.library._rows) == ["desktop:smoke:hero"]
+            if source == "Heroic":
+                page.library._rows["desktop:smoke:hero"].set_selected(2)
+            assert page.library._rows["desktop:smoke:hero"].get_selected() == 2
+        page.library.launcher.set_selected(0)
 
         assert session_recovery.write_record(
             session_id="smoke-recovery",
@@ -537,6 +585,24 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert not page.recovery_card.get_visible()
         if controller is not None:
             controller.close()
+
+        # A new weak identity can be saved, then confirmed on reconnection,
+        # entirely from Game Profiles without naming a single slot.
+        weak = replace(worker.state, mid=250, rf_id="", via_receiver=True)
+        service.observe(weak, worker.device_info, generation=worker.generation + 1)
+        page.refresh()
+        assert page.mouse_actions.get_visible() and page.new_mouse.get_visible()
+        with patch.object(worker, "submit") as submit:
+            page.new_mouse.emit("clicked")
+            saved = service.active_id
+            assert saved and not page.mouse_actions.get_visible()
+            service.observe(weak, worker.device_info, generation=worker.generation + 2)
+            page.refresh()
+            assert service.active_id is None and page.use_mouse.get_visible()
+            page.use_mouse.emit("clicked")
+            assert service.active_id == saved
+            assert service.names == ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
+            submit.assert_not_called()
     finally:
         manager.close()
         window.destroy()

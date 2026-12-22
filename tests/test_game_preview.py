@@ -139,7 +139,7 @@ class PreviewFormattingTests(unittest.TestCase):
         self.assertEqual(format_age(100.0, now=160.0), "1 min ago")
         self.assertEqual(format_age(100.0, now=3700.0), "1 h ago")
         self.assertEqual(format_age(100.0, now=100 + 86400 * 2), "2 d ago")
-        self.assertIn("scope", PROFILE_SCOPE_NOTE.lower())
+        self.assertIn("shared across profiles", PROFILE_SCOPE_NOTE.lower())
 
 
 if __name__ == "__main__":
