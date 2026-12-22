@@ -232,7 +232,7 @@ class GameProfilesPage:
         card, body = self.window._card()
         target_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         target_row.set_valign(Gtk.Align.CENTER)
-        target_text = self.window._label("Session profile", "row-title")
+        target_text = self.window._label("Switch to", "row-title")
         target_text.set_hexpand(True)
         target_row.append(target_text)
         self.target_dropdown = Gtk.DropDown.new_from_strings(
@@ -251,15 +251,14 @@ class GameProfilesPage:
         target_row.append(target_actions)
         self.session_target = target_row
 
-        self.advanced = Gtk.Expander(label="GameMode settings")
-        self.advanced.set_margin_start(8)
-        self.advanced.set_margin_end(8)
         self.auto_switch = Gtk.Switch()
         self.auto_switch.set_valign(Gtk.Align.CENTER)
         self.auto_switch.connect("notify::active", self._auto_switch_changed)
-        self.advanced.set_child(self.window._setting_row(
-            "Switch with GameMode",
-            "Any app using GameMode can trigger this profile, even if it isn’t linked.",
+        self.gamemode_options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.gamemode_options.append(Gtk.Separator())
+        self.gamemode_options.append(self.window._setting_row(
+            "Start automatically with GameMode",
+            "Any app using GameMode can activate this profile, even outside your library.",
             self.auto_switch,
         ))
 
@@ -370,17 +369,21 @@ class GameProfilesPage:
         )
         self.session_detail = self.window._label("", "row-sub", wrap=True)
         body.append(self.session_target)
-        body.append(self.advanced)
         status = Gtk.Box(spacing=8)
         status.append(self.session_pill)
         status.append(self.session_status)
         status.set_visible(False)
         self.session_status_row = status
-        body.append(status)
-        body.append(self.session_detail)
+        session_row = Gtk.Box(spacing=12)
+        summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        summary.set_valign(Gtk.Align.CENTER)
+        summary.set_hexpand(True)
+        summary.append(status)
+        summary.append(self.session_detail)
+        session_row.append(summary)
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         actions.set_halign(Gtk.Align.END)
-        self.start_button = Gtk.Button(label="Start gaming session")
+        self.start_button = Gtk.Button(label="Start session")
         self.start_button.add_css_class("suggested-action")
         self.start_button.set_tooltip_text(
             "Switch to the selected profile for a manual session. End restores "
@@ -394,10 +397,13 @@ class GameProfilesPage:
         self.end_button.connect("clicked", lambda *_: self._end_manual())
         actions.append(self.start_button)
         actions.append(self.end_button)
-        body.append(actions)
+        actions.set_valign(Gtk.Align.CENTER)
+        session_row.append(actions)
+        body.append(session_row)
+        body.append(self.gamemode_options)
         self.session_actions = actions
         self.session_card = card
-        self.manual = Gtk.Expander(label="Manual session")
+        self.manual = Gtk.Expander(label="Temporary profile")
         self.manual.set_child(card)
         self.manual.add_css_class("game-options")
         self.options.append(self.manual)
@@ -644,7 +650,7 @@ class GameProfilesPage:
             "OFF",
             "offline",
             "",
-            "Ending a session restores your previous profile.",
+            "End the session to return to your previous profile.",
         )
 
     def _refresh_session(self, view) -> None:
@@ -719,9 +725,7 @@ class GameProfilesPage:
             and (view.auto_enabled or (can_identify and self.window.worker.can_switch_profiles))
         )
         self.auto_switch.set_sensitive(can_toggle and not linked)
-        self.advanced.set_visible(not linked)
-        if self.auto_switch.get_active():
-            self.advanced.set_expanded(True)
+        self.gamemode_options.set_visible(not linked and not self._target_locked(view))
         if view.auto_locked:
             toggle_tip = "End the active gaming session before changing automatic switching."
         elif self.service.active_id is None:
@@ -1057,7 +1061,7 @@ class GameProfilesPage:
             identity = self.service.identity
             if self.service.automation_enabled():
                 self.window.toast(
-                    "Turn off Switch with GameMode before enabling automatic game switching."
+                    "Turn off GameMode switching under Temporary profile first."
                 )
                 return
             if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):
@@ -1356,7 +1360,7 @@ class GameProfilesPage:
                 self.start_button.set_label(f"Start with {profile_name(names, target)}")
                 self.start_button.remove_css_class("suggested-action")
         else:
-            self.start_button.set_label("Start gaming session")
+            self.start_button.set_label("Start session")
             self.start_button.add_css_class("suggested-action")
 
         busy = self._target_locked(view)
@@ -1364,8 +1368,7 @@ class GameProfilesPage:
         self.session_target.set_visible(not busy)
         # Keep the session selector accessible even if the suggestion card
         # already offers the same action as Start.
-        idle_label = "Manual session and GameMode" if self.advanced.get_visible() else "Manual session"
-        self.manual.set_label("Current session" if busy else idle_label)
+        self.manual.set_label("Current session" if busy else "Temporary profile")
         show = busy or bool(view and (view.message or view.auto_start_scheduled)) or bool(
             hint and not self.detection_card.get_visible())
         if show != self._session_open:

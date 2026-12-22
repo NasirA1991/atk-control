@@ -72,6 +72,7 @@ SHOTS = (
     ("device.png", "device", 1080, 1120, "demo"),
     ("game-profiles.png", "game_profiles", 1080, 880, "game-profiles"),
     ("game-hint.png", "game_profiles", 1080, 880, "game-hint"),
+    ("game-temporary.png", "game_profiles", 1080, 880, "game-temporary"),
     ("game-active.png", "game_profiles", 1080, 880, "game-active"),
     ("preferences.png", "preferences", 1080, 1120, "demo"),
     ("no-mouse.png", "overview", 1080, 880, "no-mouse"),
@@ -277,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         worker = DemoWorker(lambda *_: None, lambda *_: None)
         service = (
             _profile_service(worker)
-            if mode in ("demo", "tray-chooser", "game-profiles", "game-hint", "game-active", "range")
+            if mode in ("demo", "tray-chooser", "game-profiles", "game-hint", "game-temporary", "game-active", "range")
             else None
         )
         window = MainWindow(worker, initial_page=page, profile_service=service)
@@ -287,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         app.add_window(window)
         window.present()
         manager = None
-        if mode in ("game-profiles", "game-hint", "game-active"):
+        if mode in ("game-profiles", "game-hint", "game-temporary", "game-active"):
             worker._state.polling_rate = 1000
             service.capture_snapshot(worker.state)
         if mode in ("demo", "tray-chooser"):
@@ -295,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
             window.on_state(worker.state, set(), worker.capabilities)
             if service is not None:
                 window.on_profiles_changed()
-        elif mode in ("game-profiles", "game-hint", "game-active"):
+        elif mode in ("game-profiles", "game-hint", "game-temporary", "game-active"):
             window.on_link(True, None)
             window.on_state(worker.state, set(), worker.capabilities)
             window.on_profiles_changed()
@@ -328,6 +329,8 @@ def main(argv: list[str] | None = None) -> int:
 
                 window.game_profiles_page._hints = DemoHints()
             window.on_game_detection_changed(detection_view)
+            if mode == "game-temporary":
+                window.game_profiles_page.manual.set_expanded(True)
             if mode == "game-active":
                 def start_session() -> bool:
                     if not manager.manual_start():

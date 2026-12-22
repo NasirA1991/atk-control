@@ -50,11 +50,12 @@ The scanner uses local metadata, including [Heroic shortcut runners](https://git
 
 ### Manual Start and End
 
-Expand **Manual session and GameMode**, choose **Session profile** and
-choose **Start gaming session**. It requests a guarded switch to the selected
-target. The page locks the target while the session is starting, active or restoring.
+For a one-off switch without linking a game, expand **Temporary profile**,
+choose a profile under **Switch to** and click **Start session**. The page locks the target while the session is starting, active or restoring.
 **End and restore** returns to the profile that was active when the session
 started.
+
+![Choosing a temporary profile](screenshots/game-temporary.png)
 
 ![Manual gaming session active](screenshots/game-active.png)
 
@@ -153,7 +154,7 @@ its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 ### Automatic GameMode switching — opt in, default off
 
-Under **Manual session and GameMode**, open **GameMode settings** and turn on **Switch with GameMode** if you want the selected target
+Under **Temporary profile**, turn on **Start automatically with GameMode** to use the selected profile
 during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
 when this setting is on and a writable mouse is connected.

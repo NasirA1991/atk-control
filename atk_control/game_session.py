@@ -512,7 +512,7 @@ class GameSessionManager:
             else:
                 self._session = None
             self._refresh_recovery()
-            self._message = "Mouse changed. Check your profile before continuing."
+            self._message = "Mouse connection changed. Check the selected profile before starting."
             self._auto_enabled = False
         if previous and rule and previous.source != rule.source:
             self._cancel_timer()

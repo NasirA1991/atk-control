@@ -462,6 +462,8 @@ def check_game_profiles(application: Adw.Application) -> None:
         page.library._search_changed()
         assert page.session_pill.get_text() == ("OFF" if flatpak else "IDLE")
         assert not page.session_status_row.get_visible()
+        assert page.manual.get_label() == "Temporary profile"
+        assert page.gamemode_options.get_visible()
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
         assert page.start_button.get_visible()
@@ -497,7 +499,7 @@ def check_game_profiles(application: Adw.Application) -> None:
                 enable.assert_not_called()
 
             assert page.include_files.get_visible()
-            assert not page.advanced.get_expanded()
+            assert page.gamemode_options.get_visible()
             page._detected_action_clicked()
             assert manager.view.phase == "active"
             assert manager.view.target == 3
@@ -544,6 +546,8 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.manual.get_expanded()
         assert page.session_pill.get_text() == "ACTIVE"
         assert not page.session_target.get_visible()
+        assert not page.gamemode_options.get_visible()
+        assert page.manual.get_label() == "Current session"
         assert page.current_caption.get_text() == "Return to"
         assert page.current_name.get_text() == "Competitive"
         assert page.target_name.get_text() == "Everyday"
