@@ -72,8 +72,9 @@ overwriting that choice.
 | Suggest profile | Choose **Use <profile>** to start a session. Choose **End and restore** when finished. |
 | Switch automatically | Confirm once per mouse. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
 
-**Steam** uses native Steam activity logs, including Proton titles when Steam
-reports their processes. A bounded tail (the last 1 MiB) of the activity log
+**Steam** detection in the native app checks the standard Steam log locations
+first, then Snap Steam. It watches the first log file it finds. This includes
+Proton titles when Steam reports their processes. A bounded tail (the last 1 MiB) of the activity log
 seeds the already-running baseline, so titles present in that tail are
 ignored as pre-existing. If the log is unavailable when detection starts,
 ATK Control falls back to systemd scopes, which can only suggest a profile.
@@ -133,8 +134,8 @@ before starting a session. Existing games at startup are ignored. Conflicting
 profiles prevent a new switch. An active session keeps its profile until all
 observed linked games close. If evidence is lost, review the interrupted session.
 If the Steam activity-log source was unavailable and the scope fallback is
-active, automatic linked-game switching is unavailable until the app restarts;
-the page labels that state **Suggestions only**.
+active, Steam links can only suggest profiles until the app restarts.
+A linked native executable can still switch profiles automatically.
 See the [manual test plan](GAME_PROFILES_TESTING.md).
 
 ### Other gaming tools

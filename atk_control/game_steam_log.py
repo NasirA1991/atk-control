@@ -80,6 +80,7 @@ def _native_roots(home: Path) -> list[Path]:
         home / ".local" / "share" / "Steam",
         home / ".steam" / "steam",
         home / ".steam" / "root",
+        home / "snap" / "steam" / "common" / ".local" / "share" / "Steam",
     ):
         try:
             resolved = candidate.resolve(strict=True)
@@ -95,7 +96,7 @@ def _native_roots(home: Path) -> list[Path]:
 def steam_log_candidates(
     *, home: Path | None = None, env: Mapping[str, str] | None = None
 ) -> tuple[Path, ...]:
-    """Return native host Steam log candidates.  No Flatpak host access."""
+    """Prefer native Steam logs over Snap logs. No Flatpak host access."""
     environment = os.environ if env is None else env
     if environment.get("FLATPAK_ID") or (home is None and Path("/.flatpak-info").is_file()):
         return ()
@@ -223,7 +224,7 @@ class SteamProcessLogObserver:
             if not self._candidates:
                 self._unavailable(
                     "Steam's host activity log is unavailable. "
-                    "Flatpak and sandboxed Steam are not read."
+                    "Flatpak Steam logs are not read."
                 )
                 return
             self._path = next((path for path in self._candidates if path.is_file()), None)

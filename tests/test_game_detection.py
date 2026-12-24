@@ -41,6 +41,7 @@ from atk_control.game_profiles import (  # noqa: E402
 )
 from atk_control.game_steam_log import (  # noqa: E402
     CONFIRM_SECONDS,
+    LOG_FILENAME,
     SteamProcessLogObserver,
     parse_activity_line,
     steam_log_candidates,
@@ -276,6 +277,23 @@ class SteamActivityTests(unittest.TestCase):
         ):
             self.assertIsNone(parse_activity_line(line))
 
+    def test_snap_log_follows_native_roots_and_deduplicates_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            snap = home / "snap/steam/common/.local/share/Steam"
+            native = home / ".local/share/Steam"
+            snap.mkdir(parents=True)
+            snap_log = snap / "logs" / LOG_FILENAME
+            self.assertEqual(steam_log_candidates(home=home, env={}), (snap_log,))
+            native.mkdir(parents=True)
+            (home / ".steam").mkdir()
+            (home / ".steam/steam").symlink_to(snap)
+            self.assertEqual(
+                steam_log_candidates(home=home, env={}),
+                (native / "logs" / LOG_FILENAME, snap_log),
+            )
+            self.assertEqual(steam_log_candidates(home=home, env={"FLATPAK_ID": "atk"}), ())
+
     def test_flatpak_has_no_native_steam_log(self) -> None:
         self.assertEqual(steam_log_candidates(env={"FLATPAK_ID": "atk"}), ())
 
@@ -294,6 +312,24 @@ class SteamProcessLogObserverTests(unittest.TestCase):
         loop.run()
         if source:
             GLib.source_remove(source)
+
+    def test_observer_uses_snap_when_native_log_is_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            (home / ".local/share/Steam").mkdir(parents=True)
+            log = home / "snap/steam/common/.local/share/Steam/logs" / LOG_FILENAME
+            log.parent.mkdir(parents=True)
+            log.touch()
+            events = []
+            observer = SteamProcessLogObserver(events.append)
+            with patch("atk_control.game_steam_log.steam_log_candidates",
+                       return_value=steam_log_candidates(home=home, env={})):
+                try:
+                    observer.start()
+                    self.assertEqual(observer._path, log)
+                    self.assertEqual(events[-1].state, TITLE_WATCHING)
+                finally:
+                    observer.stop()
 
     def test_missing_discovered_log_allows_scope_fallback(self) -> None:
         events = []
