@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from atk_control.game_inventory import combine_shortcuts, shortcut_info
 from atk_control.game_library import scan_installed_games
-from atk_control.game_profiles import GameProfileStore
+from atk_control.game_profiles import DeviceIdentity, GameProfileStore
 
 
 class InventoryTests(unittest.TestCase):
@@ -49,9 +49,15 @@ class InventoryTests(unittest.TestCase):
             "Lutris": 1, "Bottles": 1, "Minigalaxy": 2, "RetroArch": 2,
             "Prism Launcher": 1, "RPCS3": 2,
         })
-        shortcuts = [g for g in result.games if g.id.startswith("desktop:")]
-        self.assertEqual(len(shortcuts), 4)
-        for g in shortcuts:
+        shortcut_games = {
+            "Synthetic Epic Game",
+            "Synthetic Faugus Game",
+            "Synthetic Lutris Game",
+            "Synthetic Prism Instance",
+        }
+        self.assertFalse([g for g in result.games if g.id.startswith("desktop:")])
+        for title in shortcut_games:
+            g = next(game for game in result.games if game.title == title)
             self.assertTrue(g.icon)
             if g.source == "Prism Launcher":
                 self.assertFalse(g.context_path)
@@ -63,6 +69,41 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(store.library_revision, 1)
         self.assertEqual(store.game_count(), 14)
         self.assertEqual(before, self.db.read_bytes())
+
+    def test_shortcut_appearance_keeps_the_installed_id_and_profile_link(self) -> None:
+        shortcut = (
+            self.home / ".local/share/applications/synthetic-faugus-game.desktop"
+        )
+        saved = shortcut.read_text(encoding="utf-8")
+        shortcut.unlink()
+        before = self.scan()
+        installed = next(game for game in before.games if game.source == "Faugus")
+        self.assertTrue(installed.id.startswith("launcher:faugus:"))
+
+        store = GameProfileStore.load(self.home / "profile.json")
+        enrollment = store.create_enrollment(DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        ))
+        self.assertIsNotNone(enrollment)
+        assert enrollment is not None
+        self.assertTrue(store.merge_scan(before.games))
+        self.assertTrue(store.set_game_links(enrollment, 2, [installed.id]))
+
+        shortcut.write_text(saved, encoding="utf-8")
+        with_shortcut = self.scan()
+        self.assertEqual(
+            [game.id for game in with_shortcut.games if game.source == "Faugus"],
+            [installed.id],
+        )
+        self.assertTrue(store.merge_scan(with_shortcut.games))
+        self.assertEqual(store.links(enrollment), {installed.id: 2})
+        self.assertIsNone(store.game("desktop:synthetic-faugus-game.desktop"))
+
+        shortcut.unlink()
+        self.assertTrue(store.merge_scan(self.scan().games))
+        self.assertEqual(store.links(enrollment), {installed.id: 2})
+        self.assertFalse(store.game(installed.id).missing)
 
     def test_one_record_per_installation_across_launcher_and_store_filters(self):
         path = self.home / "profile.json"

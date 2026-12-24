@@ -30,7 +30,7 @@ command itself still uses the onboard number.
 3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **No profile** to unlink it.
 4. Choose **When a game starts** to control switching. Detection is optional.
 
-To change the active profile, click **Onboard profile** on **Overview**. Selecting a different number switches the mouse. Adjust DPI, buttons or performance there using the usual pages. Switch back to your everyday profile when finished.
+To change the active profile, click **Onboard profile** on **Overview**. Selecting a different profile switches the mouse. Adjust DPI, buttons or performance there using the usual pages. Switch back to your everyday profile when finished.
 
 To see a preview or rename a slot, expand **Onboard profiles** and select **View or rename**. An empty name restores the default label. Renaming keeps all game links. The active profile shows live readings. Other slots show the most recent readings available.
 
@@ -48,7 +48,7 @@ The scanner uses local metadata, including [Heroic shortcut runners](https://git
 
 ## Sessions
 
-### Manual Start and End
+### Temporary profile
 
 For a one-off switch without linking a game, expand **Temporary profile**,
 choose a profile under **Switch to** and click **Start session**. The page locks the target while the session is starting, active or restoring.
@@ -57,7 +57,7 @@ started.
 
 ![Choosing a temporary profile](screenshots/game-temporary.png)
 
-![Manual gaming session active](screenshots/game-active.png)
+![Temporary profile active](screenshots/game-active.png)
 
 A manual session is still available if you edit settings while it is active.
 **End and restore** remains your explicit return action. A manual profile
@@ -69,7 +69,7 @@ overwriting that choice.
 | When a game starts | What happens |
 | --- | --- |
 | Manual | Start and end sessions yourself. No linked game monitoring. |
-| Suggest profile | Select **Use** to start a session. Choose **End and restore** when finished. |
+| Suggest profile | Choose **Use <profile>** to start a session. Choose **End and restore** when finished. |
 | Switch automatically | Confirm once per mouse. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
 
 **Steam** uses native Steam activity logs, including Proton titles when Steam
@@ -90,10 +90,11 @@ Custom installations and unsupported metadata formats can be missed.
 Steam non-Steam shortcuts (`shortcuts.vdf`) are not imported. Malformed
 launcher metadata is skipped; the page does not show a per-entry warning.
 
-A launcher can list a game without revealing when it runs. If a row says
-**Choose a file to detect**, use its pencil button to select the game's
-executable or ROM. A shared launcher such as Java cannot identify a specific
-game. Use a manual session if the launcher hides the path.
+A launcher can list a game without revealing when it runs. Once detection is
+on and the game is linked to a profile, its row may say **Choose a game file**;
+use its pencil button to select the game's executable or ROM. A shared launcher
+such as Java cannot identify a specific game. Use a manual session if the
+launcher hides the path.
 
 Some selected files cannot be tied back to a process: AppImage bundles
 re-execute their mounted payload and shebang scripts run through an
@@ -146,7 +147,7 @@ or Nobara. If you previously allowed Steam only, choose **Include game files**.
 Earlier game-file users can choose **Include other games**.
 
 A linked game takes priority. A shared signal can come from another app or
-user, so check the selected profile before choosing **Use**. Choose **End and
+user, so check the selected profile before choosing **Use <profile>**. Choose **End and
 restore** when you finish. A shared suggestion never switches the mouse on
 its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
@@ -248,7 +249,7 @@ Game Profiles does not add a new hardware support tier. Local organization works
 for any mouse that can be enrolled locally. The switch button uses the same
 profile capability and firmware information shown on **Device** and in
 [the hardware guide](HARDWARE.md). No per-field storage scope has been proven
-on the current firmware; the preview says so.
+on the current firmware; the preview warns that some settings may be shared.
 
 ## Flatpak
 

@@ -228,6 +228,94 @@ class GameProfilesReadinessTests(unittest.TestCase):
                 GameProfilesPage._automatic_switching_warning(page), ""
             )
 
+    def test_conflict_action_clears_search_and_launcher_filter(self) -> None:
+        library = SimpleNamespace(launcher=Mock(), search=Mock())
+        page = SimpleNamespace(
+            _detected_action_kind="conflict",
+            library=library,
+        )
+        GameProfilesPage._detected_action_clicked(page)
+        library.launcher.set_selected.assert_called_once_with(0)
+        library.search.set_text.assert_called_once_with("")
+        library.search.grab_focus.assert_called_once_with()
+
+    def test_saved_mouse_selection_survives_a_label_refresh(self) -> None:
+        mouse_choice = Mock()
+        mouse_choice.get_selected.return_value = 1
+        candidates = [
+            SimpleNamespace(id="first", label="First mouse"),
+            SimpleNamespace(id="second", label="Second mouse"),
+        ]
+        service = SimpleNamespace(
+            view=SimpleNamespace(
+                candidates=candidates,
+                identity_available=True,
+                can_create=False,
+            ),
+            store=SimpleNamespace(writable=True),
+        )
+        page = SimpleNamespace(
+            service=service,
+            window=SimpleNamespace(_connected=True),
+            mouse_choice=mouse_choice,
+            _choices=(("first", "Old label"), ("second", "Old label")),
+            mouse_actions=Mock(),
+            use_mouse=Mock(),
+            new_mouse=Mock(),
+            offline_actions=Mock(),
+            offline_mouse_choice=Mock(),
+            offline_label=Mock(),
+            _offline_id=None,
+            _offline_choices=(),
+            _offline_updating=False,
+        )
+        GameProfilesPage._refresh_mouse_choice(page, None)
+        mouse_choice.set_model.assert_called_once()
+        mouse_choice.set_selected.assert_called_once_with(1)
+
+    def test_automatic_detection_refusal_explains_the_current_session_lock(self) -> None:
+        service = SimpleNamespace(
+            automation_enabled=lambda: True,
+            launch_mode=lambda: 0,
+            identity=None,
+        )
+        page = SimpleNamespace(
+            _detection_updating=False,
+            service=service,
+            launch_mode=Mock(),
+            window=SimpleNamespace(toast=Mock()),
+            _refresh_detection=Mock(),
+        )
+        page.launch_mode.get_sensitive.return_value = True
+        dropdown = Mock()
+        dropdown.get_selected.return_value = 2
+        GameProfilesPage._launch_mode_changed(page, dropdown, None)
+        page.window.toast.assert_called_once_with(
+            "End the current session, then turn off Start automatically "
+            "with GameMode under Temporary profile."
+        )
+
+    def test_idle_temporary_profile_copy_does_not_reference_a_missing_session(self) -> None:
+        view = SimpleNamespace(
+            phase="idle",
+            link=True,
+            source=None,
+            auto_enabled=False,
+            target=None,
+            auto_target=None,
+            observer_state="off",
+            auto_start_scheduled=False,
+        )
+        _pill, _css, _status, detail = GameProfilesPage._session_texts(
+            SimpleNamespace(),
+            view,
+            ("Competitive", "Everyday", "Adventure", "Creative"),
+        )
+        self.assertEqual(
+            detail,
+            "Start a session; End and restore returns when you finish.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

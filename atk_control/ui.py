@@ -348,6 +348,48 @@ window.soft-light, window.soft-light headerbar {
     font-weight: 600;
     opacity: 0.82;
 }
+.soft-light .brand-sub,
+.soft-light .sidebar-link,
+.soft-light .page-sub,
+.soft-light .eyebrow,
+.soft-light .hero-sub,
+.soft-light .metric-label,
+.soft-light .card-sub,
+.soft-light .row-sub,
+.soft-light .mini-label,
+.soft-light .footer-note,
+.soft-light .header-device {
+    opacity: 0.78;
+}
+.soft-light .nav-button {
+    color: alpha(currentColor, 0.85);
+}
+.soft-light .stage-index {
+    color: alpha(currentColor, 0.75);
+}
+.soft-light .status-pill.offline,
+.soft-light .hero-badge.offline {
+    color: alpha(currentColor, 0.78);
+}
+.high-contrast .brand-sub,
+.high-contrast .sidebar-link,
+.high-contrast .page-sub,
+.high-contrast .eyebrow,
+.high-contrast .hero-sub,
+.high-contrast .metric-label,
+.high-contrast .card-sub,
+.high-contrast .row-sub,
+.high-contrast .mini-label,
+.high-contrast .footer-note,
+.high-contrast .header-device {
+    opacity: 0.92;
+}
+.high-contrast .nav-button,
+.high-contrast .status-pill.offline,
+.high-contrast .hero-badge.offline,
+.high-contrast .stage-index {
+    color: currentColor;
+}
 .danger {
     color: @error_color;
 }
@@ -385,10 +427,11 @@ _TRAY_PREVIEW_STATE = MouseState(battery=TRAY_PREVIEW_BATTERY, charging=False)
 
 
 def _tray_sample_background(picture: Gtk.Picture, mode: str) -> None:
-    """Show monochrome artwork against its intended panel colour."""
+    """Show each tray style against the panel colour it targets."""
+    target = {"color": "light", "light": "light", "dark": "dark"}.get(mode)
     for name in ("light", "dark"):
         css = f"tray-sample-{name}"
-        if mode == name:
+        if name == target:
             picture.add_css_class(css)
         else:
             picture.remove_css_class(css)
@@ -929,6 +972,10 @@ class MainWindow(Adw.ApplicationWindow):
             style.disconnect(handler)
 
     def _update_palette(self, style: Adw.StyleManager, *_args) -> None:
+        if style.get_high_contrast():
+            self.add_css_class("high-contrast")
+        else:
+            self.remove_css_class("high-contrast")
         if style.get_dark() or style.get_high_contrast():
             self.remove_css_class("soft-light")
         else:
@@ -998,8 +1045,9 @@ class MainWindow(Adw.ApplicationWindow):
         elif portable:
             if include_fix and shutil.which("pkexec"):
                 portable_text = (
-                    "Use Fix permissions above. For manual installation, save the "
-                    "rule file below and run these commands from that folder:"
+                    "Use Fix permissions below for automatic installation. "
+                    "Otherwise save the rule file below and run these commands "
+                    "from that folder:"
                 )
             else:
                 portable_text = (
@@ -1010,7 +1058,7 @@ class MainWindow(Adw.ApplicationWindow):
             content.append(self._label(portable_text, "row-sub", wrap=True))
         elif rule_exists and include_fix and shutil.which("pkexec"):
             content.append(self._label(
-                "Use Fix permissions above, or run these commands in a terminal:",
+                "Use Fix permissions below, or run these commands in a terminal:",
                 "row-sub", wrap=True,
             ))
         elif rule_exists:
@@ -1365,7 +1413,6 @@ class MainWindow(Adw.ApplicationWindow):
         actions.set_halign(Gtk.Align.CENTER)
         fix = Gtk.Button(label="Fix permissions")
         fix.add_css_class("suggested-action")
-        fix.add_css_class("pill")
         fix.set_tooltip_text(
             "Install the udev rule so this user can open the mouse's hidraw device."
         )
@@ -3553,7 +3600,7 @@ class MainWindow(Adw.ApplicationWindow):
                        if state.stages and state.feature_access and can_change_count else None)
         self.add_stage_button.set_sensitive(
             writable and can_change_count and state.stage_count < 8 and not restriction)
-        self.add_stage_button.set_tooltip_text(restriction)
+        self.add_stage_button.set_tooltip_text(restriction or "Copy the last stage")
         self.remove_stage_button.set_sensitive(writable and can_change_count and state.stage_count > 1)
         step = 10 if caps.sensor.family == "ultra" and caps.sensor.max_dpi <= 42000 else 50
         for index, row in enumerate(self.dpi_rows):

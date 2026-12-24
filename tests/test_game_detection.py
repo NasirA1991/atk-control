@@ -754,6 +754,7 @@ class TitleDetectionControllerTests(unittest.TestCase):
         observer = self.observers[0]
         observer.emit(TITLE_WATCHING)
         observer.emit(TITLE_WATCHING, {"730"})
+        emitted = len(self.views)
         self.rule = TitleDetectionRule(
             enabled=True,
             automatic=True,
@@ -764,6 +765,8 @@ class TitleDetectionControllerTests(unittest.TestCase):
         self.assertEqual(len(self.observers), 1)
         self.assertTrue(observer.running)
         self.assertEqual(self.manager.view.match.slots, frozenset({2}))
+        self.assertTrue(self.manager.view.automatic)
+        self.assertGreater(len(self.views), emitted)
 
 
 class SteamScopePrivateBusTests(unittest.TestCase):

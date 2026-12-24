@@ -104,6 +104,7 @@ def check(window: MainWindow) -> None:
     assert not window.feature_rows["Wheel guard"][0].get_visible()
     assert not window.extras_note.get_visible()
     assert window.dash_motion_row.get_visible()
+    assert window.add_stage_button.get_tooltip_text() == "Copy the last stage"
     window._select_page("performance")
     assert window.range_card.get_visible()
     assert window.range_switch.get_sensitive()
@@ -164,6 +165,8 @@ def check(window: MainWindow) -> None:
         list(dict(config.TRAY_COLOR_MODES)).index("color")
     )
     assert not window.tray_status_row.get_sensitive()
+    assert window.tray_style_preview.has_css_class("tray-sample-light")
+    assert not window.tray_style_preview.has_css_class("tray-sample-dark")
 
     experimental = replace(state, support="experimental", protocol="v1",
                             read_only=False, telemetry_only=False)
@@ -250,6 +253,7 @@ def check(window: MainWindow) -> None:
     assert len(chooser.choices) == len(config.TRAY_STYLES)
     assert len(chooser.pictures) == len(config.TRAY_STYLES)
     assert all(picture.get_paintable().get_width() == 32 for picture in chooser.pictures)
+    assert all(picture.has_css_class("tray-sample-light") for picture in chooser.pictures)
     assert chooser.flow.get_selection_mode() == Gtk.SelectionMode.SINGLE
     assert chooser.flow.get_activate_on_single_click()
     assert all(child.get_focusable() for child in chooser.choices.values())
@@ -323,6 +327,9 @@ def check_game_profiles(application: Adw.Application) -> None:
     window.on_profiles_changed()
     window._select_page("device")
     names = [entry.get_text() for entry in window.profile_name_entries]
+    offline_page = window.game_profiles_page
+    original_active = service.active_id
+    assert offline_page is not None and original_active is not None
     with patch.object(worker, "waiting_for_mouse", True, create=True):
         service.disconnect()
         window.on_link(False, "Mouse asleep")
@@ -331,11 +338,20 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert window.profile_card.get_visible() and not window.profile_card.is_sensitive()
         assert names == [entry.get_text() for entry in window.profile_name_entries]
         assert window._state is None and window.notice.get_reveal_child()
+        assert offline_page.offline_actions.get_visible()
+        assert offline_page._management_id() == original_active
+        assert offline_page.library._rows[first].get_selected() == 1
+    offline_page.library._rows[first].set_selected(2)
+    assert service.store.links(original_active) == {first: 2, second: 1, "steam:smoke:730": 3}
+    assert offline_page.library._rows[first].get_selected_item().get_string() == "2 · Competitive"
+    offline_page.library._rows[first].set_selected(1)
     window.on_link(True, None)
     assert not window.profile_card.is_sensitive()
     service.observe(worker.state, worker.device_info, generation=worker.generation)
     window.on_state(worker.state, set(), caps=worker.capabilities)
     assert window.profile_card.is_sensitive() and window.profile_card.get_visible()
+    window.on_profiles_changed()
+    assert not offline_page.offline_actions.get_visible()
     window._select_page("game_profiles")
     manager = GameSessionManager(
         worker=worker,
@@ -477,6 +493,7 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert page.detected_title.get_text() == "Counter-Strike 2 is running"
             assert page.detected_icon.get_visible()
             assert page.detected_action.get_label() == "Use Adventure"
+            assert "Start a temporary session" in page.detected_detail.get_text()
             assert page._detected_target == 3
             assert page.start_button.get_label() == "Start with Everyday"
             with patch.object(service, "target_slot", return_value=3):

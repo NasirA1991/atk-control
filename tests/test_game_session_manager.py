@@ -8,7 +8,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from atk_control import session_recovery
-from atk_control.game_detection import TitleLink, match_title_links
+from atk_control.game_detection import (
+    TITLE_WATCHING,
+    TitleDetectionController,
+    TitleDetectionRule,
+    TitleLink,
+    TitleObservation,
+    match_title_links,
+)
 from atk_control.game_mode import (
     GAMEMODE_ACTIVE,
     GAMEMODE_INACTIVE,
@@ -77,6 +84,27 @@ class _Observer:
     def emit(self, state: str, *, version: int = 4, reason: str = "") -> None:
         if self.on_change is not None:
             self.on_change(GameModeObservation(state, version, reason))
+
+
+class _TitleObserver:
+    def __init__(self, callback) -> None:
+        self.callback = callback
+        self.running = False
+        self.started = 0
+        self.stopped = 0
+
+    def start(self) -> None:
+        self.started += 1
+        self.running = True
+
+    def stop(self) -> None:
+        self.stopped += 1
+        self.running = False
+
+    def emit(self, state: str, running=()) -> None:
+        self.callback(TitleObservation(
+            state, frozenset(running), eligible=frozenset(running)
+        ))
 
 
 class _Worker:
@@ -616,11 +644,13 @@ class GameSessionManagerTests(unittest.TestCase):
         self.assertFalse(self.manager.view.can_start_manual)
         self.assertFalse(self.manager.manual_start())
         self.enable_auto()
+        self.assertFalse(self.manager.view.auto_enabled)
+        self.assertEqual(self.observer.started, 0)
         self.observer.emit(GAMEMODE_INACTIVE)
         self.scheduler.advance(SETTLE_SECONDS)
         self.observer.emit(GAMEMODE_ACTIVE)
         self.scheduler.advance(START_DEBOUNCE_SECONDS)
-        self.assertEqual(self.manager.view.phase, "waiting")
+        self.assertEqual(self.manager.view.phase, "idle")
         self.assertEqual(self.worker.requests, [])
 
     def test_manual_intent_during_pending_start_clears_a_written_record(self) -> None:
@@ -631,6 +661,15 @@ class GameSessionManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.view.phase, "waiting")
         self.assertIsNone(self.manager.view.recovery)
         self.assertIsNone(session_recovery.load_record())
+
+    def test_manual_intent_racing_a_completed_start_preserves_review(self) -> None:
+        self.start_auto()
+        self.worker.on_manual_intent("polling")
+        self.worker.complete("applied", interference=True)
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNone(self.manager._session)
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertIsNotNone(session_recovery.load_record())
 
     def test_recovery_file_cannot_override_an_active_session(self) -> None:
         self.start_auto()
@@ -834,6 +873,49 @@ class GameSessionManagerTests(unittest.TestCase):
         self.finish_auto_start()
         self.manager.on_link(False)
         self.assertTrue(any("waiting for review" in note for note in self.notices))
+
+    def test_switching_from_suggestions_to_automatic_arms_the_next_launch(self) -> None:
+        title_rule = TitleDetectionRule(
+            enabled=True,
+            enrollment_id="e1",
+            links=(TitleLink("steam", "730", "Counter-Strike 2", 2),),
+        )
+        title_observers: list[_TitleObserver] = []
+
+        def title_factory(callback, _wanted):
+            observer = _TitleObserver(callback)
+            title_observers.append(observer)
+            return observer
+
+        detection = TitleDetectionController(
+            rule_provider=lambda: title_rule,
+            on_change=self.manager.on_titles,
+            observer_factories=(title_factory,),
+        )
+        detection.set_link(True)
+        detection.refresh_rule()
+        title_observers[0].emit(TITLE_WATCHING)
+
+        # The app switches the stored launch mode from Suggest to Automatic.
+        # The detection controller keeps its observer and must still notify the
+        # session manager so the next launch is armed.
+        self.rule = AutoRule("e1", True, 2, source="linked")
+        self.manager.refresh_rule()
+        title_rule = TitleDetectionRule(
+            enabled=True,
+            automatic=True,
+            enrollment_id="e1",
+            links=title_rule.links,
+        )
+        detection.refresh_rule()
+        self.assertEqual(len(title_observers), 1)
+        self.scheduler.advance(SETTLE_SECONDS)
+        self.assertEqual(self.manager.view.phase, "waiting")
+
+        title_observers[0].emit(TITLE_WATCHING, {"730"})
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.assertEqual(len(self.worker.requests), 1)
+        self.assertEqual(self.worker.requests[0].target, 2)
 
 
 if __name__ == "__main__":

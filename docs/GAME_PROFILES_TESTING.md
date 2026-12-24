@@ -50,15 +50,15 @@ These can be run without switching a physical profile.
 - [ ] Flatpak: **Scan for games** is unavailable; manual entries, file-picker icons
   and linking work without extra filesystem permission.
 - [ ] Preview each profile: the active one is live; another profile shows its
-  last snapshot with age and **SCOPE UNVERIFIED**. Nothing is written when you
-  open a preview.
+  last snapshot with age and the warning that some settings may be shared across
+  profiles. Nothing is written when you open a preview.
 - [ ] The page, tray and window follow a profile rename without a device write.
 
 ## B. Manual sessions — controlled writes
 
 Run only with the owner's approval.
 
-- [ ] Start from profile 1, select a target other than 1, use **Start gaming
+- [ ] Start from profile 1, select a target other than 1, use **Start
   session**. Confirm the mouse and UI report the target, the session is
   active, and the starting profile is recorded as 1.
 - [ ] While the manual session is active, change a normal setting in **DPI** or
@@ -75,7 +75,7 @@ Run only with the owner's approval.
 
 ## C. Steam launch observation — suggestions and linked automatic sessions
 
-Observation itself writes no mouse settings. Clicking **Use profile** starts an
+Observation itself writes no mouse settings. Choosing **Use <profile>** starts an
 approved manual session from section B, so treat that action as a write.
 Automatic linked-game switching writes on its own and needs the additional
 approval described at the end of this section.
@@ -162,12 +162,13 @@ approval described at the end of this section.
 Confirm GameMode portal version 4 and a working GameMode client first. The
 portal is shared; other applications can set it.
 
-- [ ] With automatic switching off, launch a GameMode session. Confirm no
-  profile switch and the session status stays off with the shared-signal
-  limitation explained.
-- [ ] Enable automatic switching with target != current. Launch a GameMode
-  client. After the 1-second start debounce and confirmed readback, confirm the
-  target is active. Open the app and verify the status and tray action.
+- [ ] With **Start automatically with GameMode** off, launch a GameMode session.
+  Confirm no profile switch and the session status stays off with the
+  shared-signal limitation explained.
+- [ ] Under **Temporary profile**, enable **Start automatically with GameMode**
+  with target != current. Launch a GameMode client. After the 1-second start
+  debounce and confirmed readback, confirm the target is active. Open the app
+  and verify the status and tray action.
 - [ ] While the same GameMode session is active, start a second GameMode client
   or overlapping game. Confirm the session continues rather than restarting.
 - [ ] End the final GameMode client. Confirm a 5-second wait, then readback of
@@ -221,8 +222,9 @@ portal is shared; other applications can set it.
 
 ## G. Field-level profile scope — research only
 
-The UI deliberately says **SCOPE UNVERIFIED** until this is proven. Do not
-imply proven per-profile storage in user docs or screenshots.
+The preview deliberately warns that some settings may be shared across
+profiles until this is proven. Do not imply proven per-profile storage in user
+docs or screenshots.
 
 - [ ] With owner approval, use two banks with distinct DPI, polling and button
   settings. Switch 1 -> 2 -> 1 and record which fields changed and which

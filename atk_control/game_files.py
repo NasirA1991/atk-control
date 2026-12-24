@@ -52,7 +52,25 @@ def game_file(path: str) -> bool:
                 and not name.startswith("python") and not name.endswith(".desktop"))
 
 
-@functools.lru_cache(maxsize=32768)
+def _archive_member(path: str) -> tuple[str, str] | None:
+    container, separator, member = path.partition("#")
+    if (
+        separator
+        and member
+        and Path(container).suffix.lower() in {".zip", ".7z"}
+    ):
+        return container, member
+    return None
+
+
+def game_path_exists(path: str) -> bool:
+    """Whether a selected file or an archive member's container exists."""
+    if Path(path).is_file():
+        return True
+    member = _archive_member(path)
+    return bool(member is not None and Path(member[0]).is_file())
+
+
 def unsupported_launch_form(path: str) -> bool:
     """Launch forms whose /proc executable is not the selected file.
 
@@ -62,6 +80,19 @@ def unsupported_launch_form(path: str) -> bool:
     """
     if Path(path).suffix.casefold() == ".appimage":
         return True
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return False
+    return _unsupported_launch_form_cached(
+        path,
+        (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+         stat.S_IFMT(info.st_mode)),
+    )
+
+
+@functools.lru_cache(maxsize=32768)
+def _unsupported_launch_form_cached(path: str, _signature: tuple) -> bool:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
     except OSError:
@@ -79,6 +110,9 @@ def unsupported_launch_form(path: str) -> bool:
 
 
 def detectable_file(path: str) -> bool:
+    member = _archive_member(path)
+    if member is not None and not Path(member[0]).is_file():
+        return False
     return game_file(path) and not unsupported_launch_form(path)
 
 
@@ -138,7 +172,11 @@ def running_files(
                     matched.add(entry.name)
                     for path in aliases:
                         found.add(path)
-                        if not suggestion_only(path):
+                        # An exact /proc/exe match is direct evidence that the
+                        # selected path is the running native executable.  A
+                        # ROM-like suffix must not downgrade that match; only
+                        # argument-based emulator/Wine evidence is a suggestion.
+                        if not path.casefold().endswith(".exe"):
                             native.add(path)
                 elif runner in runners:
                     with (directory / "cmdline").open("rb") as stream:

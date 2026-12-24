@@ -205,6 +205,11 @@ class DesktopLibraryTests(unittest.TestCase):
             icon="steam",
         )
         write_desktop(
+            self.first, "com.valvesoftware.Steam.desktop", title="Steam",
+            exec_value="/usr/bin/flatpak run --command=steam com.valvesoftware.Steam",
+            icon="com.valvesoftware.Steam",
+        )
+        write_desktop(
             self.first, "com.heroicgameslauncher.hgl.desktop", title="Heroic Games Launcher",
             exec_value="heroic", categories="Game;",
             icon="com.heroicgameslauncher.hgl",

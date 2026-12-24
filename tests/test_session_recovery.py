@@ -82,6 +82,37 @@ class SessionRecoveryTests(unittest.TestCase):
             ))
         self.assertTrue(session_recovery.recovery_error())
 
+    def test_record_write_syncs_its_parent_directory(self) -> None:
+        opened: list[tuple[object, int, int]] = []
+        synced: list[int] = []
+        real_open = os.open
+        real_fsync = os.fsync
+
+        def track_open(target, flags, *args, **kwargs):
+            fd = real_open(target, flags, *args, **kwargs)
+            opened.append((target, flags, fd))
+            return fd
+
+        def track_fsync(fd):
+            synced.append(fd)
+            real_fsync(fd)
+
+        with (
+            patch("atk_control.session_recovery.os.open", side_effect=track_open),
+            patch("atk_control.session_recovery.os.fsync", side_effect=track_fsync),
+        ):
+            self.assertTrue(session_recovery.write_record(
+                session_id="durable",
+                enrollment_id=None,
+                source="manual",
+                baseline=1,
+                target=2,
+                generation=0,
+            ))
+        directory_fds = [fd for _target, flags, fd in opened if flags & os.O_DIRECTORY]
+        self.assertTrue(directory_fds)
+        self.assertIn(directory_fds[0], synced)
+
 
 if __name__ == "__main__":
     unittest.main()

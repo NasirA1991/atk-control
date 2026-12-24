@@ -553,7 +553,7 @@ def shortcut_info(source: str, command: str) -> tuple[str, str]:
 
 
 def combine_shortcuts(shortcuts: list[GameCandidate], installed: list[GameCandidate]):
-    """Preserve shortcut IDs already used in links. Skip ambiguous joins."""
+    """Resolve unique shortcut aliases to the installed game's stable ID."""
     matches: dict[tuple[str, str], list[GameCandidate]] = {}
     for game in installed:
         matches.setdefault((game.source, game.provider_id), []).append(game)
@@ -565,9 +565,13 @@ def combine_shortcuts(shortcuts: list[GameCandidate], installed: list[GameCandid
         if len(candidates) == 1:
             game = candidates[0]
             merged.add(game.id)
-            yield replace(shortcut, icon=shortcut.icon or game.icon,
-                          storefront=shortcut.storefront or game.storefront,
-                          context_path=shortcut.context_path or game.context_path)
+            yield replace(
+                game,
+                title=shortcut.title or game.title,
+                icon=shortcut.icon or game.icon,
+                storefront=shortcut.storefront or game.storefront,
+                context_path=shortcut.context_path or game.context_path,
+            )
         else:
             yield shortcut
     yield from (game for game in installed if game.id not in merged)

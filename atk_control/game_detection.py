@@ -654,6 +654,7 @@ class TitleDetectionView:
     match: TitleMatch
     link: bool
     eligible: frozenset[str] = frozenset()
+    automatic: bool = False
 
 
 TITLE_OFF = "off"
@@ -715,6 +716,7 @@ class TitleDetectionController:
             match=self._match,
             link=self._link,
             eligible=self._eligible,
+            automatic=self._rule.automatic,
         )
 
     def close(self) -> None:

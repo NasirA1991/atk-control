@@ -38,7 +38,7 @@ TRAY_STYLES = [
 ]
 DEFAULT_TRAY_STYLE = "hex"
 TRAY_COLOR_MODES = [
-    ("color", "Colour"),
+    ("color", "Colour (dark panels)"),
     ("light", "Light monochrome (dark panels)"),
     ("dark", "Dark monochrome (light panels)"),
 ]

@@ -30,15 +30,15 @@ and simulated Steam launch suggestion use demo data. No physical mouse is
 opened by the screenshot generators. The detection card is a synthetic
 observation view; it never writes the mouse.
 
-| Game Profiles | Manual session active |
+| Game Profiles | Temporary profile |
 | --- | --- |
-| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with local names, linked games, a simulated running Steam title and the launch preference"> | <img src="screenshots/game-active.png" width="430" alt="Manual gaming session active with End and restore"> |
-| **Game library** | **Profile settings preview** |
-| <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and an optional name"> |
-| **Manual game entry** | **Previous session review** |
-| <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> |
-| **Recovery confirmation** | |
-| <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> | |
+| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with the When a game starts control, linked games and a simulated running Steam title"> | <img src="screenshots/game-temporary.png" width="430" alt="Temporary profile expanded with Switch to, Start session and Start automatically with GameMode"> |
+| **Temporary profile active** | **Game library** |
+| <img src="screenshots/game-active.png" width="430" alt="Temporary profile active with Return to and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
+| **Profile settings preview** | **Manual game entry** |
+| <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and an optional name"> | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> |
+| **Previous session review** | **Recovery confirmation** |
+| <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> | <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> |
 | **Shared activity hint** | |
 | <img src="screenshots/game-hint.png" width="430" alt="Demo showing an optional Competitive profile suggestion from shared gaming activity"> | |
 

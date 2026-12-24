@@ -1627,7 +1627,20 @@ class GameProfileService:
         """Change one link in one atomic store update. Zero means unassigned."""
         if not enrollment or enrollment != self._active or type(slot) is not int:
             return False
-        links = self.links()
+        return self.assign_game_for(enrollment, game_id, slot)
+
+    def assign_game_for(self, enrollment_id: str, game_id: str, slot: int) -> bool:
+        """Assign local links for one saved mouse, including offline editing."""
+        if (
+            not enrollment_id
+            or type(slot) is not int
+            or not self.store.writable
+            or enrollment_id not in self.store.enrollments
+        ):
+            return False
+        if self._active is not None and enrollment_id != self._active:
+            return False
+        links = self.store.links(enrollment_id)
         current = links.get(game_id, 0)
         if not 0 <= slot <= PROFILE_COUNT or self.game(game_id) is None:
             return False
@@ -1637,7 +1650,9 @@ class GameProfileService:
         ids = [key for key, value in links.items() if value == target and key != game_id]
         if slot:
             ids.append(game_id)
-        return self.set_game_links(target, ids)
+        saved = self.store.set_game_links(enrollment_id, target, ids)
+        self._publish(notify=True)
+        return saved
 
     def set_game_links(self, slot: int, game_ids: Sequence[str]) -> bool:
         if self._active is None:

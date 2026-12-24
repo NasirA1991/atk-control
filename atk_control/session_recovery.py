@@ -111,6 +111,14 @@ def write_record(
                 os.fsync(handle.fileno())
             os.replace(temporary, target_path)
             temporary = None
+            try:
+                directory_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError:
+                pass
         finally:
             if temporary is not None:
                 try:

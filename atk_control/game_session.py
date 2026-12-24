@@ -495,6 +495,7 @@ class GameSessionManager:
             and rule.source in AUTO_SOURCES
             and rule.enrollment_id
             and 1 <= rule.target <= 4
+            and getattr(self.worker, "can_switch_profiles", False)
         )
         previous = self._rule
         if previous is not None and (
@@ -1032,6 +1033,33 @@ class GameSessionManager:
         self._pending = None
         self._refresh_recovery()
         if pending.abandoned_by_manual:
+            if (
+                getattr(outcome, "interference", False)
+                and getattr(outcome, "write_attempted", False)
+            ):
+                # The manual revision arrived after the worker's final guard
+                # and the profile may now be switched. A manual action still
+                # wins and no automatic return is owned, but keep the record
+                # for review instead of treating the write as never attempted.
+                self._session = None
+                if self._source_state == GAMEMODE_ACTIVE:
+                    self._handled_active = True
+                    self._suppress_until_inactive = True
+                if self._recovery is not None or self._recovery_unreadable:
+                    self._phase = PHASE_REVIEW
+                    self._message = (
+                        "A manual change raced the profile switch. Inspect the "
+                        "current profile and the previous-session record."
+                    )
+                    self._notify_notice(self._message)
+                else:
+                    self._message = (
+                        "A manual change raced the profile switch; inspect the "
+                        "current profile."
+                    )
+                    self._settle_idle_phase()
+                self._notify()
+                return
             self._clear_record(pending.session_id)
             self._refresh_recovery()
             self._session = None

@@ -3,7 +3,7 @@
 The snapshot is a cache of the last observed active bank.  It is never used to
 write settings.  Field-level scope (per profile, shared or unverified) has not
 been established for the supported models, so the UI must keep the unverified
-warning until owner hardware tests exist.
+storage-scope warning until owner hardware tests exist.
 """
 
 from __future__ import annotations

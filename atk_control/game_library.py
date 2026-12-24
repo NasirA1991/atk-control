@@ -64,6 +64,7 @@ _STEAM_TOOL_NAME_RE = re.compile(
 
 _LAUNCHER_DESKTOP_IDS = {
     "steam",
+    "com.valvesoftware.steam",
     "net.lutris.lutris",
     "com.heroicgameslauncher.hgl",
     "io.github.faugus.faugus-launcher",

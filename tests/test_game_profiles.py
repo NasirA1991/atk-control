@@ -693,6 +693,23 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(service.links(), {})
         self.assertEqual(self.service().store.links(first), {a: 4})
 
+    def test_offline_local_links_use_an_explicit_saved_mouse(self):
+        service = self.service()
+        service.observe(state_for(), info_for("USB-1"), generation=1)
+        first = service.active_id
+        assert first is not None
+        game = service.add_manual_game("One")
+        self.assertTrue(service.save_names(["Everyday", "", "", ""]) and game)
+        service.disconnect()
+        self.assertIsNone(service.active_id)
+        self.assertFalse(service.assign_game(game, 2, first))
+        self.assertTrue(service.assign_game_for(first, game, 2))
+        self.assertEqual(service.store.links(first), {game: 2})
+        self.assertEqual(service.links(), {})
+        self.assertEqual(service.names, default_profile_names())
+        self.assertFalse(service.assign_game_for("missing", game, 3))
+        self.assertFalse(service.assign_game_for(first, game, 5))
+
     def test_strong_mouse_is_auto_enrolled_and_names_persist(self) -> None:
         service = self.service()
         callbacks: list[bool] = []

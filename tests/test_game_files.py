@@ -17,6 +17,7 @@ from atk_control.game_detection import (
 from atk_control.game_files import (
     GameObserver,
     detectable_file,
+    game_path_exists,
     running_files,
     shortcut_file,
     unsupported_launch_form,
@@ -48,6 +49,14 @@ class FileDetectionTests(unittest.TestCase):
             self.assertTrue(unsupported_launch_form(str(appimage)))
             self.assertFalse(detectable_file(str(appimage)))
 
+    def test_launch_form_classification_refreshes_when_the_file_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run-game"
+            path.write_text("#!/bin/sh\nexec /games/Game\n", encoding="utf-8")
+            self.assertTrue(unsupported_launch_form(str(path)))
+            path.write_bytes(b"\x7fELF\x02\x01\x01" + b"\x00" * 16)
+            self.assertFalse(unsupported_launch_form(str(path)))
+
     def test_shortcuts_reject_generic_launchers(self):
         for command in ("lutris lutris:rungameid/1", "/usr/bin/flatpak run app",
                         "/bin/sh -c '/games/Foo'", "wine C:/foo.exe", '"bad',
@@ -64,6 +73,7 @@ class FileDetectionTests(unittest.TestCase):
                 ("/games/native", []),
                 ("/games/test.exe", []),
                 ("/games/a.gba", []),
+                ("/games/NativeGame.bin", []),
                 ("/usr/bin/wine64-preloader", [r"Z:\games\test.exe"]),
                 ("/usr/bin/retroarch", ["/games/a.gba"]),
                 ("/usr/bin/other", ["/games/other"]),
@@ -75,10 +85,33 @@ class FileDetectionTests(unittest.TestCase):
                 (root / "cmdline").write_bytes(b"".join(a.encode() + b"\0" for a in args))
             hits, eligible = running_files(frozenset({
                 "/games/native", "/games/test.exe", "/games/a.gba", "/games/other",
-                "/games/fake/native", "/games/b.gba",
+                "/games/NativeGame.bin", "/games/fake/native", "/games/b.gba",
             }), proc)
-            self.assertEqual(hits, {"/games/native", "/games/test.exe", "/games/a.gba"})
-            self.assertEqual(eligible, {"/games/native"})
+            self.assertEqual(
+                hits,
+                {
+                    "/games/native",
+                    "/games/test.exe",
+                    "/games/a.gba",
+                    "/games/NativeGame.bin",
+                },
+            )
+            self.assertEqual(
+                eligible,
+                {"/games/native", "/games/a.gba", "/games/NativeGame.bin"},
+            )
+
+    def test_archive_members_validate_their_container(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bundle.zip").write_bytes(b"PK")
+            (root / "real.gba").write_bytes(b"ROM")
+            self.assertTrue(game_path_exists(str(root / "real.gba")))
+            self.assertTrue(game_path_exists(str(root / "bundle.zip#game.gba")))
+            self.assertFalse(game_path_exists(str(root / "lost.zip#game.gba")))
+            self.assertFalse(game_path_exists(str(root / "missing.gba")))
+            self.assertTrue(detectable_file(str(root / "bundle.zip#game.gba")))
+            self.assertFalse(detectable_file(str(root / "lost.zip#game.gba")))
 
     def test_common_emulator_formats_and_process_names(self):
         with tempfile.TemporaryDirectory() as directory:
