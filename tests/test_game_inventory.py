@@ -70,6 +70,27 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(store.game_count(), 14)
         self.assertEqual(before, self.db.read_bytes())
 
+    def test_rescan_preserves_conflicting_shortcut_and_launcher_assignments(self):
+        installed = next(game for game in self.scan().games if game.source == "Faugus")
+        legacy = replace(installed, id="desktop:synthetic-faugus-game.desktop",
+                         provider="desktop", context=installed.provider_id)
+        path = self.home / "profile.json"
+        store = GameProfileStore.load(path)
+        key = store.create_enrollment(DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="AA BB CC",
+        ))
+        assert key is not None
+        self.assertTrue(store.merge_scan([legacy, installed]))
+        self.assertTrue(store.set_game_links(key, 2, [legacy.id]))
+        self.assertTrue(store.set_game_links(key, 3, [installed.id]))
+        for complete in (False, True):
+            self.assertTrue(store.merge_scan([installed], complete=complete))
+            store = GameProfileStore.load(path)
+            self.assertEqual(store.links(key), {legacy.id: 2, installed.id: 3})
+            self.assertEqual(store.game(legacy.id).missing, complete)
+            self.assertFalse(store.game(installed.id).missing)
+
     def test_shortcut_appearance_keeps_the_installed_id_and_profile_link(self) -> None:
         shortcut = (
             self.home / ".local/share/applications/synthetic-faugus-game.desktop"
