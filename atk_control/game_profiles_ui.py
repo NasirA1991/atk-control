@@ -204,7 +204,7 @@ class GameProfilesPage:
         self.use_mouse.set_visible(bool(choices))
         self.new_mouse.set_visible(view.can_create)
         self.new_mouse.set_label("Save as new mouse" if choices else "Use this mouse")
-        offline = ()
+        offline: tuple[tuple[str, str], ...] = ()
         if not self.window._connected:
             offline = tuple(
                 (summary.id, summary.label)
@@ -1173,8 +1173,9 @@ class GameProfilesPage:
             identity = self.service.identity
             if self.service.automation_enabled():
                 self.window.toast(
-                    "End the current session, then turn off Start automatically "
-                    "with GameMode under Temporary profile."
+                    "End the current session, then turn off GameMode switching."
+                    if self._target_locked(self._session_view())
+                    else "Turn off “Start automatically with GameMode” under Temporary profile."
                 )
                 return
             if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):

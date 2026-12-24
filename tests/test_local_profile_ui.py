@@ -282,6 +282,8 @@ class GameProfilesReadinessTests(unittest.TestCase):
         page = SimpleNamespace(
             _detection_updating=False,
             service=service,
+            _target_locked=GameProfilesPage._target_locked,
+            _session_view=Mock(return_value=None),
             launch_mode=Mock(),
             window=SimpleNamespace(toast=Mock()),
             _refresh_detection=Mock(),
@@ -291,8 +293,13 @@ class GameProfilesReadinessTests(unittest.TestCase):
         dropdown.get_selected.return_value = 2
         GameProfilesPage._launch_mode_changed(page, dropdown, None)
         page.window.toast.assert_called_once_with(
-            "End the current session, then turn off Start automatically "
-            "with GameMode under Temporary profile."
+            "Turn off “Start automatically with GameMode” under Temporary profile."
+        )
+        page.window.toast.reset_mock()
+        page._session_view.return_value = SimpleNamespace(source="manual", phase="active")
+        GameProfilesPage._launch_mode_changed(page, dropdown, None)
+        page.window.toast.assert_called_once_with(
+            "End the current session, then turn off GameMode switching."
         )
 
     def test_idle_temporary_profile_copy_does_not_reference_a_missing_session(self) -> None:
