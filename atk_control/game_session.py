@@ -288,6 +288,13 @@ class GameSessionManager:
             return
         if self._clock() < self._profile_grace_until:
             return
+        # The app has already resolved this snapshot's mouse. A replacement
+        # on the same receiver can report a different profile without a link
+        # event. Reconcile its pairing before discarding the recovery record.
+        self._load_rule(pairing_only=True)
+        if self._session is not session:
+            self._notify()
+            return
         if profile == session.baseline:
             self._message = (
                 f"The starting profile ({self._profile(session.baseline)}) was "
@@ -481,7 +488,7 @@ class GameSessionManager:
             return
 
     # -- rule and source management ----------------------------------------
-    def _load_rule(self) -> None:
+    def _load_rule(self, *, pairing_only: bool = False) -> None:
         try:
             rule = self._rule_provider()
         except Exception:
@@ -489,6 +496,13 @@ class GameSessionManager:
             rule = None
         if not isinstance(rule, AutoRule):
             rule = None
+        previous = self._rule
+        pairing_changed = previous is not None and (
+            rule is None or previous.enrollment_id != rule.enrollment_id
+            or previous.identity != rule.identity
+        )
+        if pairing_only and not pairing_changed:
+            return
         enabled = bool(
             rule is not None
             and rule.enabled
@@ -497,11 +511,7 @@ class GameSessionManager:
             and 1 <= rule.target <= 4
             and getattr(self.worker, "can_switch_profiles", False)
         )
-        previous = self._rule
-        if previous is not None and (
-            rule is None or previous.enrollment_id != rule.enrollment_id
-            or previous.identity != rule.identity
-        ):
+        if pairing_changed:
             # Re-pairing need not disconnect the USB dongle. Never transfer
             # an active session or a pending debounce to the next mouse.
             self._cancel_timer()

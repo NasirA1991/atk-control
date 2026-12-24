@@ -23,6 +23,7 @@ from atk_control.game_mode import (
     GAMEMODE_UNKNOWN,
     GameModeObservation,
 )
+from atk_control.game_profiles import DeviceIdentity
 from atk_control.game_session import (
     END_DEBOUNCE_SECONDS,
     SETTLE_SECONDS,
@@ -816,6 +817,41 @@ class GameSessionManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.view.phase, "review")
         self.assertIsNotNone(self.manager.view.recovery)
         self.assertFalse(self.manager.view.can_end)
+
+    def test_replacement_profile_drift_preserves_recovery_on_same_receiver(self):
+        def rule(rf_id):
+            identity = DeviceIdentity("v1", 1, 2, 3, 4, "receiver", 2, rf_id=rf_id)
+            return AutoRule("e1", True, 2, identity=identity)
+
+        self.rule = rule("AA BB CC")
+        self.manager.refresh_rule()
+        self.arm_auto()
+        self.observer.emit(GAMEMODE_ACTIVE)
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.finish_auto_start()
+        record = session_recovery.load_record()
+        self.assertIsNotNone(record)
+        self.scheduler.advance(5)
+        # observe() resolves the new mouse before on_state(), even if its
+        # enrollment and USB generation have not changed.
+        self.rule = rule("DD EE FF")
+        self.manager.on_state(SimpleNamespace(profile=3))
+        self.manager.refresh_rule()
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertEqual(session_recovery.load_record(), record)
+        self.assertEqual(self.worker.requests, [])
+
+    def test_unconfirmed_mouse_drift_does_not_clear_manual_session_record(self):
+        self.assertTrue(self.manager.manual_start())
+        self.worker.complete("applied")
+        self.manager.on_state(SimpleNamespace(profile=2))
+        self.rule = None
+        self.manager.on_state(SimpleNamespace(profile=3))
+        self.manager.refresh_rule()
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(session_recovery.load_record())
+        self.assertFalse(self.manager.restore_recovery())
+        self.assertEqual(self.worker.requests, [])
 
     def test_profile_drift_is_not_misread_as_a_generation_change(self) -> None:
         self.assertTrue(self.manager.manual_start())
