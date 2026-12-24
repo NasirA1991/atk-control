@@ -41,6 +41,8 @@ DEFAULT_AUTOMATION_SOURCE = "gamemode"
 AUTOMATION_SOURCES = ("gamemode",)
 _DIGEST_LENGTH = 64
 _SALT_LENGTH = 32
+_ASCII_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_ID_FORBIDDEN_RE = re.compile(r"[\r\n\t\x00]")
 _LOAD_ERROR = "Could not read local profile data. It was left unchanged."
 _NEWER_ERROR = "Local profile data is from a newer ATK Control version."
 _UNSET = object()
@@ -406,7 +408,12 @@ def _game_text(value: object, limit: int, *, required: bool) -> str:
         raise ValueError("Game library data is invalid.")
     if len(text) > limit:
         raise ValueError("Game library data is invalid.")
-    if any(unicodedata.category(char) in {"Cc", "Cs", "Cf"} for char in text):
+    # ASCII has only C0 and DEL controls. Keep Unicode format and surrogate checks.
+    if text.isascii():
+        invalid = _ASCII_CONTROL_RE.search(text) is not None
+    else:
+        invalid = any(unicodedata.category(char) in {"Cc", "Cs", "Cf"} for char in text)
+    if invalid:
         raise ValueError("Game library data is invalid.")
     return text
 
@@ -416,7 +423,7 @@ def _valid_game_id(value: object) -> bool:
         isinstance(value, str)
         and 0 < len(value.encode("utf-8")) <= 200
         and value == value.strip()
-        and not any(char in "\r\n\t\x00" for char in value)
+        and _ID_FORBIDDEN_RE.search(value) is None
     )
 
 

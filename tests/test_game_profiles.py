@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import stat
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,6 +13,8 @@ from atk_control.game_profiles import (
     GameCandidate,
     GameProfileService,
     GameProfileStore,
+    _game_text,
+    _valid_game_id,
     default_profile_names,
     effective_target_slot,
     identity_from_device,
@@ -254,6 +257,19 @@ class StoreTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp.cleanup()
+
+    def test_game_text_preserves_unicode_rules_and_ascii_controls(self) -> None:
+        for char in [*map(chr, range(128)), "é", "神", "\x85", "\u200b", "\ud800"]:
+            text = f"A{char}B"
+            with self.subTest(char=repr(char)):
+                if unicodedata.category(char) in {"Cc", "Cs", "Cf"}:
+                    with self.assertRaises(ValueError):
+                        _game_text(text, 20, required=True)
+                else:
+                    self.assertEqual(_game_text(text, 20, required=True), text)
+                if char.isascii():
+                    self.assertEqual(_valid_game_id(text), char not in "\r\n\t\x00")
+        self.assertEqual(_game_text(" Cafe\u0301 ", 4, required=True), "Café")
 
     def test_missing_file_is_empty_and_creates_no_file(self) -> None:
         store = GameProfileStore.load(self.path)
