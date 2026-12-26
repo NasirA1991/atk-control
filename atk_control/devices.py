@@ -377,9 +377,10 @@ V2_MODELS: tuple[Model, ...] = (
     # HUB rules out split-axis DPI, performance and rotation modes and a
     # 0 ms debounce.  The entry assumes the same 0xFF05 framing and
     # class-0 default-button records as the 2,8 R1 NK.  The owner's 0.10.3
-    # polling test showed a receiver change lasting across a reconnect, but
-    # a cable change reverting after replugging, so this stays experimental
-    # until cable persistence and the other writes are confirmed.
+    # test and the reporter's ATK Hub test both showed a receiver change
+    # lasting across a reconnect, but a cable change reverting after
+    # replugging, so this stays experimental until the remaining writes are
+    # confirmed.
     Model(2, 9, "VXE R1 S NK", "VXE", "PAW3311", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=True,
@@ -388,8 +389,8 @@ V2_MODELS: tuple[Model, ...] = (
           normalizes_default_buttons=True,
           evidence="Issue #36 reports, firmware 1.0.12, 1K receiver "
                    "373b:1216 (dongle 1.0.16) and USB cable 373b:124d, "
-                   "2026-12-26; owner 0.10.3 polling test: receiver "
-                   "persisted, cable reverted after reconnect."),
+                   "2026-12-26; owner 0.10.3 and reporter ATK Hub tests: "
+                   "receiver persisted, cable reverted after reconnect."),
 )
 V2_MODEL_BY_CIDMID: dict[tuple[int, int], Model] = {
     (model.cid, model.mid): model for model in V2_MODELS
