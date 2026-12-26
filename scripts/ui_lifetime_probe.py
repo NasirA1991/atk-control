@@ -278,7 +278,15 @@ class Probe:
 
     def run_scan(self) -> bool:
         if self.scans >= 3:
-            self.schedule(150, self.finish)
+            games = [
+                GameCandidate(f"steam:probe:{n}", f"Scroll test {n}", "Steam", "steam", str(n))
+                for n in range(1000, 1500)
+            ]
+            if not self.service.merge_scan(games):
+                self.failures.append("could not seed scroll test")
+                return self.finish()
+            self.page.refresh()
+            self.schedule(250, self.scroll_to_last)
             return False
         self.scans += 1
         self.page.library._scan_games()
@@ -291,6 +299,30 @@ class Probe:
             return False
         self.schedule(50, self.run_scan)
         return False
+
+    def scroll_to_last(self) -> bool:
+        library = self.page.library
+        if not 0 < len(library._rows) < 100:
+            self.failures.append("expected a bounded set of populated game rows")
+        adjustment = library.viewport.get_vadjustment()
+        adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
+        self.schedule(300, self.check_last)
+        return False
+
+    def check_last(self) -> bool:
+        library = self.page.library
+        key = "steam:probe:1499"
+        if key not in library._rows:
+            self.failures.append("last game was unreachable")
+            return self.finish()
+        with patch.object(self.page, "offer_detection"):
+            library._rows[key].set_selected(3)
+        library.search.set_text("Scroll test 1499")
+        library._search_changed()
+        if (list(library._rows) != [key] or library._rows[key].get_selected() != 3
+                or self.service.links().get(key) != 3):
+            self.failures.append("scrolled assignment changed after filtering")
+        return self.finish()
 
     def finish(self) -> bool:
         if self._scan_patch is not None:

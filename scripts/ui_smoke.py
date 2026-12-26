@@ -94,7 +94,13 @@ def check(window: MainWindow) -> None:
     window.on_state(extras, set(), None)
     assert window.feature_rows["Wheel guard"][1].get_text() == "30 ms"
     assert window.feature_rows["DPI toggle"][1].get_text() == "Off"
-    assert "DPI lighting" not in window.feature_rows
+    assert window.feature_rows["DPI lighting"][1].get_text() == "Unavailable"
+    assert window.device_values["Model"].get_text() == extras.connected_name
+    assert window.device_values["Connection"].get_text() == extras.link_label
+    assert window.feature_rows["Sensor rotation"][0].get_visible()
+    for controller in window.angle_scale.observe_controllers():
+        if isinstance(controller, Gtk.EventControllerScroll):
+            assert controller.get_propagation_phase() == Gtk.PropagationPhase.NONE
     window.on_state(replace(extras, polling_rate=1000, polling_observed=False), set(), None)
     assert "Not reported" in window.feature_rows["Polling rate"][1].get_text()
     window.on_state(replace(extras, polling_rate=1000, polling_observed=True), set(), None)
@@ -632,10 +638,9 @@ def check_game_profiles(application: Adw.Application) -> None:
         for index in range(13):
             assert service.add_manual_game(f"Extra {index}")
         page.refresh()
-        assert len(page.library._rows) == page.library.PAGE_SIZE
-        page.library._turn(1)
-        assert len(page.library._rows) == 16 - page.library.PAGE_SIZE
-        page.library._turn(-1)
+        assert page.library.model.get_n_items() == 16
+        assert page.library.listbox.get_model().get_n_items() == 16
+        assert page.library.viewport.get_visible()
         page.library.launcher.set_selected(1)
         assert service.merge_scan([
             GameCandidate("desktop:smoke:hero", "One game", "Heroic", "desktop", "hero",

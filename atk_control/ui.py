@@ -1964,6 +1964,11 @@ class MainWindow(Adw.ApplicationWindow):
         )
         angle_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.angle_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -30, 30, 1)
+        # GtkScale normally consumes wheel events and changes the angle.
+        # Let the enclosing scroller handle them, including while focused.
+        for controller in self.angle_scale.observe_controllers():
+            if isinstance(controller, Gtk.EventControllerScroll):
+                controller.set_propagation_phase(Gtk.PropagationPhase.NONE)
         self.angle_scale.set_hexpand(True)
         self.angle_scale.set_draw_value(False)
         self._set_a11y_label(self.angle_scale, "Sensor rotation in degrees")
@@ -2167,7 +2172,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.feature_separator = Gtk.Separator()
         feature_body.append(self.feature_separator)
         self.feature_rows: dict[str, tuple[Gtk.Box, Gtk.Label]] = {}
-        for title in ("Polling rate", "Wheel guard", "DPI toggle", "Fast trigger"):
+        for title in ("Polling rate", "DPI stages", "Button mapping", "Sensor rotation",
+                      "DPI lighting", "Wheel guard", "DPI toggle", "Fast trigger"):
             row = Gtk.Box(spacing=12)
             name = self._label(title, "row-title")
             name.set_hexpand(True)
@@ -2201,15 +2207,9 @@ class MainWindow(Adw.ApplicationWindow):
         support_actions.append(save_support)
         support_actions.append(open_support)
         support_body.append(support_actions)
-        details, body = self._card()
-        hardware = Gtk.Expander(label="Hardware details")
-        hardware.add_css_class("game-options")
-        body.append(hardware)
-        fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        fields.set_margin_top(10)
-        hardware.set_child(fields)
+        details, body = self._card("Hardware")
         self.device_values: dict[str, Gtk.Label] = {}
-        for label in ("Sensor", "USB", "CID / MID", "Receiver ID", "Device revision"):
+        for label in ("Model", "Sensor", "Connection", "USB", "CID / MID", "Receiver", "Device revision"):
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             row.append(self._label(label, "row-title"))
             value = self._label("—", "device-value")
@@ -2217,7 +2217,7 @@ class MainWindow(Adw.ApplicationWindow):
             value.set_halign(Gtk.Align.END)
             row.append(value)
             value.set_selectable(True)
-            fields.append(row)
+            body.append(row)
             self.device_values[label] = value
         root.append(details)
 
@@ -3701,8 +3701,29 @@ class MainWindow(Adw.ApplicationWindow):
         if not state.telemetry_only:
             rate = f"{state.polling_rate:,} Hz" if state.polling_observed else "Not reported"
             if state.via_receiver and not state.wired and state.receiver_pid:
-                rate += f" · up to {self._caps().link_ceiling:,} Hz"
+                ceiling = self._caps().link_ceiling
+                if state.polling_observed and state.polling_rate == ceiling:
+                    rate += " · Maximum"
+                else:
+                    rate += f" · up to {ceiling:,} Hz"
             values["Polling rate"] = rate
+            locked = state.read_only or state.telemetry_only
+            if state.stages:
+                mode = "Read-only" if locked or not state.dpi_writable else (
+                    "Adjustable" if state.supports_stage_count else "Fixed count"
+                )
+                values["DPI stages"] = f"{len(state.stages)} · {mode}"
+            if state.buttons:
+                mode = "Read-only" if locked or not state.supports_button_remap else "Remappable"
+                values["Button mapping"] = f"{len(state.buttons)} buttons · {mode}"
+            if state.supports_angle and state.angle_degrees is not None:
+                angle = f"{state.angle_degrees}°"
+                values["Sensor rotation"] = angle if state.angle_enabled else f"Off · saved {angle}"
+            if state.supports_lighting:
+                writable = state.can_write("lighting") if state.feature_access else not locked
+                values["DPI lighting"] = "Available" if writable else "Read-only"
+            for title in ("DPI stages", "Button mapping", "Sensor rotation", "DPI lighting"):
+                values.setdefault(title, "Unavailable")
         if state.wheel_guard_ms is not None:
             values["Wheel guard"] = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "Off"
         if state.dpi_toggle_enabled is not None:
@@ -3714,12 +3735,14 @@ class MainWindow(Adw.ApplicationWindow):
             row.set_visible(title in values)
             value.set_text(values.get(title, ""))
         self.extras_note.set_visible(any(k in values for k in ("Wheel guard", "DPI toggle", "Fast trigger")))
+        self.device_values["Model"].set_text(state.connected_name)
         self.device_values["Sensor"].set_text(state.sensor or "—")
+        self.device_values["Connection"].set_text(state.link_label)
         self.device_values["USB"].set_text(f"{state.vendor_id:04x}:{state.product_id:04x}")
         self.device_values["CID / MID"].set_text(state.identity)
-        receiver = self.device_values["Receiver ID"]
-        receiver.get_parent().set_visible(bool(state.receiver_pid and not state.wired))
-        receiver.set_text(f"0x{state.receiver_pid:04x}" if state.receiver_pid else "")
+        self.device_values["Receiver"].set_text(
+            f"{state.receiver_name} (0x{state.receiver_pid:04x})" if state.receiver_pid else "—"
+        )
         self.device_values["Device revision"].set_text(state.usb_bcd or "—")
         self.firmware_value.set_text(state.firmware or "Not reported")
         dongle = state.dongle_firmware

@@ -2022,10 +2022,8 @@ class ProfilePreviewDialog(_SignalHost):
         self.dialog.close()
 
 
-class GameList(_SignalHost):
+class GameList:
     """One searchable library with bounded row creation and immediate local links."""
-
-    PAGE_SIZE = 12
 
     def __init__(self, page: GameProfilesPage) -> None:
         self.page = page
@@ -2033,7 +2031,6 @@ class GameList(_SignalHost):
         assert page.service is not None
         self.service = page.service
         self.store = self.service.store
-        self._track_connections()
         self._closed = False
         self._scanning = False
         self._scan_available = not config.in_flatpak()
@@ -2043,7 +2040,12 @@ class GameList(_SignalHost):
         self._signature: tuple | None = None
         self._rows_signature: tuple | None = None
         self._all_games: tuple[GameRecord, ...] = ()
-        self._offset = 0
+        self._matches: tuple[GameRecord, ...] = ()
+        self._plans: dict[str, tuple[str, bool]] = {}
+        self._links: dict[str, int] = {}
+        self._followers: set[str] = set()
+        self._pending_rows: dict[Gtk.Box, GameRecord] = {}
+        self._fill_source = 0
         self._updating = False
         self._rows: dict[str, Gtk.DropDown] = {}
         self._file_hints: dict[str, tuple[Gtk.Label, str]] = {}
@@ -2083,20 +2085,22 @@ class GameList(_SignalHost):
         content.append(self.status_label)
         self.empty_label = self.window._label("", "row-sub", wrap=True)
         content.append(self.empty_label)
-        self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        # Only the rows near the viewport need widgets, icons and file checks.
+        self.model = Gtk.StringList.new([])
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("bind", self._bind_row)
+        factory.connect("unbind", self._unbind_row)
+        self.listbox = Gtk.ListView(model=Gtk.NoSelection.new(self.model), factory=factory)
         self.listbox.add_css_class("boxed-list")
+        self.listbox.set_show_separators(True)
         self.window._set_a11y_label(self.listbox, "Game library")
-        content.append(self.listbox)
-        self.pager = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.pager.set_halign(Gtk.Align.CENTER)
-        self.position = self.window._label("", "row-sub")
-        self.back = Gtk.Button(label="Previous")
-        self.next = Gtk.Button(label="Next")
-        self.back.connect("clicked", lambda *_: self._turn(-1))
-        self.next.connect("clicked", lambda *_: self._turn(1))
-        for widget in (self.back, self.position, self.next):
-            self.pager.append(widget)
-        content.append(self.pager)
+        self.viewport = Gtk.ScrolledWindow()
+        self.viewport.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.viewport.set_max_content_height(420)
+        self.viewport.set_propagate_natural_height(True)
+        self.viewport.set_vexpand(False)
+        self.viewport.set_child(self.listbox)
+        content.append(self.viewport)
 
     def _selected_source(self) -> str | None:
         index = self.launcher.get_selected()
@@ -2121,18 +2125,12 @@ class GameList(_SignalHost):
                 self.launcher.set_selected(sources.index(previous) + 1)
             else:
                 self.launcher.set_selected(0)
-                self._offset = 0
         finally:
             self._updating = False
 
     def _search_changed(self, *_args) -> None:
-        self._offset = 0
         self.refresh()
-
-    def _turn(self, step: int) -> None:
-        self._offset += step * self.PAGE_SIZE
-        self.refresh()
-        self.search.grab_focus()
+        self.viewport.get_vadjustment().set_value(0)
 
     def _locked(self) -> bool:
         view = self.page._session_view()
@@ -2148,61 +2146,49 @@ class GameList(_SignalHost):
         self._update_buttons()
         active = self.page._management_id()
         names = self.page._display_names()
-        links = self.page._management_links(active)
+        self._links = self.page._management_links(active)
         default = self.store.game_default(active)
-        followers = self.store.followers(active) if default else set()
+        self._followers = self.store.followers(active) if default else set()
         query = self.search.get_text().strip().casefold()
         source = self._selected_source()
         locked = self._locked()
-        signature = (self._revision, active, default, names, self._offset, query, source, locked,
+        signature = (self._revision, active, default, names, query, source, locked,
                      self.store.writable, self._scan_available)
         if signature != self._signature:
             self._signature = signature
             games = [g for g in self._all_games if (not source or source in g.categories)
                      and (not query or query in g.title.casefold() or any(query in label.casefold() for label in g.categories))]
             total = len(games)
-            self._offset = max(0, min(self._offset, ((total - 1) // self.PAGE_SIZE) * self.PAGE_SIZE))
-            end = min(self._offset + self.PAGE_SIZE, total)
             self.title.set_text(f"Games · {total}" if self._all_games else "Games")
-            self.position.set_text(f"{self._offset + 1}–{end} of {total}")
-            self.pager.set_visible(total > self.PAGE_SIZE)
-            self.back.set_sensitive(self._offset > 0)
-            self.next.set_sensitive(end < total)
             self.search.set_visible(bool(self._all_games or query))
             self.empty_label.set_visible(not total)
-            self.listbox.set_visible(bool(total))
+            self.viewport.set_min_content_height(min(6, total) * 60)
+            self.viewport.set_visible(bool(total))
             self.empty_label.set_text(
                 "No matching games." if query else
                 EMPTY_LIBRARY_HINT if self._scan_available else
                 "Add a game to get started. This installation cannot scan host games."
             )
-            # Keep only the visible page. Include derived file warnings so
-            # a missing file still invalidates a row after a search or scan.
-            page = tuple(games[self._offset:end])
-            plans = tuple(self._row_plan(game) for game in page)
-            rows_signature = (page, plans, tuple(names), active, default, self.store.writable, locked)
-            if rows_signature != self._rows_signature:
-                # Rebuild only when the displayed rows actually changed;
-                # identical data keeps the existing widgets (focus, selection
-                # and scroll position survive) and skips icon requests.
+            matches = tuple(games)
+            rows_signature = (matches, tuple(names), active, default, self.store.writable, locked)
+            # A rescan can change file availability without changing stored paths.
+            if rows_signature != self._rows_signature or any(
+                self._row_plan(game) != self._plans[game.id]
+                for game in matches if game.id in self._plans and game.context_path
+            ):
                 self._rows_signature = rows_signature
-                self._disconnect_connections()
-                self._rows.clear()
-                self._file_hints.clear()
-                for child in list(self.listbox):
-                    self.listbox.remove(child)
-                for game, plan in zip(page, plans):
-                    self._append_row(game, active, names, plan)
+                self._matches = matches
+                self.model.splice(0, self.model.get_n_items(), [game.id for game in matches])
         detecting = bool(self.service.launch_mode()) and self._scan_available
         for key, (label, source) in self._file_hints.items():
-            hint = " · Choose a game file" if detecting and key in links else ""
+            hint = " · Choose a game file" if detecting and key in self._links else ""
             if label.get_text() != source + hint:
                 label.set_text(source + hint)
                 label.set_tooltip_text(source + hint)
         self._updating = True
         try:
             for key, dropdown in self._rows.items():
-                selected = PROFILE_COUNT + 1 if key in followers else links.get(key, 0)
+                selected = self._selection(key)
                 if dropdown.get_selected() != selected:
                     dropdown.set_selected(selected)
         finally:
@@ -2211,8 +2197,7 @@ class GameList(_SignalHost):
     def _row_plan(self, game) -> tuple[str, bool]:
         """Subtitle text and file-hint flag for one row.
 
-        This is the backend data work of a row (category labels and local
-        file checks); widget construction in _append_row consumes the plan.
+        File checks run when GTK binds a game to a row.
         """
         source = " · ".join(game.categories)
         needs_file = False
@@ -2231,13 +2216,65 @@ class GameList(_SignalHost):
             source += " · Not found in last scan"
         return source, needs_file
 
-    def _append_row(self, game, active, names, plan):
-        row = Gtk.ListBoxRow(activatable=False)
+    def _selection(self, key: str) -> int:
+        return PROFILE_COUNT + 1 if key in self._followers else self._links.get(key, 0)
+
+    def _unbind_row(self, _factory, item):
+        line = item.get_child()
+        if line is None:
+            return
+        if line.pending_map:
+            line.disconnect(line.pending_map)
+            self._pending_rows.pop(line, None)
+            item.set_child(None)
+            return
+        key, dropdown, edit, select_id, edit_id = line.binding
+        dropdown.disconnect(select_id)
+        edit.disconnect(edit_id)
+        if self._rows.get(key) is dropdown:
+            self._rows.pop(key)
+            self._file_hints.pop(key, None)
+            self._plans.pop(key, None)
+        item.set_child(None)
+
+    def _bind_row(self, _factory, item):
+        game = self._matches[item.get_position()]
+        item.set_activatable(False)
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         line.set_margin_top(9)
         line.set_margin_bottom(9)
         line.set_margin_start(14)
         line.set_margin_end(10)
+        line.pending_map = 0
+        # GTK prepares about 200 items ahead of scrolling. Keep those as
+        # empty boxes until shown, avoiding offscreen dropdowns and file I/O.
+        if len(self._matches) > 24:
+            line.set_size_request(-1, 36)
+            line.pending_map = line.connect("map", self._queue_row, game)
+        else:
+            self._populate_row(line, game)
+        item.set_child(line)
+
+    def _queue_row(self, line, game):
+        # The initial map precedes allocation and includes offscreen items.
+        self._pending_rows[line] = game
+        if not self._fill_source:
+            self._fill_source = GLib.idle_add(self._fill_visible)
+
+    def _fill_visible(self) -> bool:
+        self._fill_source = 0
+        pending, self._pending_rows = self._pending_rows, {}
+        for line, game in pending.items():
+            if line.get_mapped():
+                self._populate_row(line, game)
+        return False
+
+    def _populate_row(self, line, game):
+        if line.pending_map:
+            line.disconnect(line.pending_map)
+            line.pending_map = 0
+        active = self.page._management_id()
+        names = self.page._display_names()
         line.append(GameAvatar(game.title, game.id, game.icon, size=36, loader=self._icon_loader).widget)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_hexpand(True)
@@ -2245,12 +2282,14 @@ class GameList(_SignalHost):
         title.set_ellipsize(Pango.EllipsizeMode.END)
         title.set_tooltip_text(game.title)
         text.append(title)
-        source, needs_file = plan
-        subtitle = self.window._label(source, "row-sub")
+        source, needs_file = self._plans[game.id] = self._row_plan(game)
+        hint = (" · Choose a game file" if needs_file and not game.missing and self._scan_available
+                and game.id in self._links and self.service.launch_mode() else "")
+        subtitle = self.window._label(source + hint, "row-sub")
         if needs_file and not game.missing:
             self._file_hints[game.id] = (subtitle, source)
         subtitle.set_ellipsize(Pango.EllipsizeMode.END)
-        subtitle.set_tooltip_text(source)
+        subtitle.set_tooltip_text(source + hint)
         text.append(subtitle)
         line.append(text)
         labels = [
@@ -2265,8 +2304,9 @@ class GameList(_SignalHost):
         dropdown.set_sensitive(bool(active and self.store.writable and not self._locked()))
         self.window._set_a11y_label(dropdown, f"Profile for {game.title}")
         self._rows[game.id] = dropdown
-        self._connect(dropdown, "notify::selected",
-                      lambda button, *_: self._assign(button, game.id, active))
+        dropdown.set_selected(self._selection(game.id))
+        select_id = dropdown.connect("notify::selected",
+                                     lambda button, *_: self._assign(button, game.id, active))
         line.append(dropdown)
         edit = Gtk.Button.new_from_icon_name("document-edit-symbolic")
         edit.set_valign(Gtk.Align.CENTER)
@@ -2274,10 +2314,9 @@ class GameList(_SignalHost):
         edit.set_sensitive(self.store.writable and not self._locked())
         edit.set_tooltip_text(f"Edit {game.title}")
         self.window._set_a11y_label(edit, f"Edit {game.title}")
-        self._connect(edit, "clicked", lambda *_: self._open_editor(game.id))
+        edit_id = edit.connect("clicked", lambda *_: self._open_editor(game.id))
         line.append(edit)
-        row.set_child(line)
-        self.listbox.append(row)
+        line.binding = game.id, dropdown, edit, select_id, edit_id
 
     def _assign(self, dropdown, key, active):
         if self._updating or self._closed or self._rows.get(key) is not dropdown:
@@ -2369,7 +2408,12 @@ class GameList(_SignalHost):
 
     def close(self) -> None:
         self._closed = True
-        self._disconnect_connections()
+        if self._fill_source:
+            GLib.source_remove(self._fill_source)
+            self._fill_source = 0
+        self._pending_rows.clear()
+        self.listbox.set_model(None)
+        self.listbox.set_factory(None)
         if self._editor:
             self._editor.close()
 
