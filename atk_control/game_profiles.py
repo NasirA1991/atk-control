@@ -629,22 +629,31 @@ def _validate_enrollment(raw: object) -> dict[str, Any]:
     }
 
 
-def _validate_game_map(raw: object) -> dict[str, dict[str, Any]]:
+def _validate_game_map(
+    raw: object, known: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise ValueError("Game library is invalid.")
     if len(raw) > MAX_GAMES:
         raise ValueError("Game library is too large.")
+    if raw is known:
+        return raw
     games: dict[str, dict[str, Any]] = {}
     for game_id, record in raw.items():
+        if known is not None and game_id in known and record is known[game_id]:
+            games[game_id] = record
+            continue
         if not _valid_game_id(game_id):
             raise ValueError("Game library is invalid.")
         games[game_id] = _validate_game_record(game_id, record)
     return games
 
 
-def _validate_document(raw: object) -> dict[str, Any]:
+def _validate_document(
+    raw: object, known_games: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("Local profile data has an unexpected format.")
     version = raw.get("version")
@@ -673,7 +682,7 @@ def _validate_document(raw: object) -> dict[str, Any]:
         ):
             raise ValueError("Enrollment data is invalid.")
         enrollments[enrollment_id] = _validate_enrollment(record)
-    games = _validate_game_map(raw.get("games"))
+    games = _validate_game_map(raw.get("games"), known_games)
     for enrollment in enrollments.values():
         if any(game_id not in games for game_id in enrollment["links"]):
             raise ValueError("Game links are invalid.")
@@ -794,11 +803,23 @@ class GameProfileStore:
     def games(self) -> dict[str, dict[str, Any]]:
         return copy.deepcopy(self._data["games"])
 
+    def _candidate(self, *, edit_games: bool = False) -> dict[str, Any]:
+        """Copy mutable enrollment data, sharing only validated game records.
+
+        Game edits must replace entire records so the live store remains
+        unchanged until the atomic write succeeds. File loads never reuse data.
+        """
+        candidate = self._data.copy()
+        candidate["enrollments"] = copy.deepcopy(self._data["enrollments"])
+        if edit_games:
+            candidate["games"] = self._data["games"].copy()
+        return candidate
+
     def _commit(self, candidate: dict[str, Any]) -> bool:
         if not self.writable:
             return False
         try:
-            validated = _validate_document(candidate)
+            validated = _validate_document(candidate, self._data["games"])
             encoded = (
                 json.dumps(validated, indent=2, ensure_ascii=False) + "\n"
             ).encode("utf-8")
@@ -908,7 +929,7 @@ class GameProfileStore:
         enrollment_id = uuid.uuid4().hex
         while enrollment_id in records:
             enrollment_id = uuid.uuid4().hex
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         candidate["enrollments"][enrollment_id] = {
             "created": float(time.time() if now is None else now),
             "strong": strong_key,
@@ -937,7 +958,7 @@ class GameProfileStore:
         if tuple(self._data["enrollments"][enrollment_id]["names"]) == tuple(names):
             self.error = None
             return True
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         candidate["enrollments"][enrollment_id]["names"] = names
         return self._commit(candidate)
 
@@ -989,7 +1010,8 @@ class GameProfileStore:
         if not self.writable:
             return False
         now = float(time.time() if scanned_at is None else scanned_at)
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate(edit_games=True)
+        linked = {key for entry in candidate["enrollments"].values() for key in entry["links"]}
         seen: set[str] = set()
         for item in candidates:
             try:
@@ -1021,24 +1043,25 @@ class GameProfileStore:
                 continue
             if existing.get("manual"):
                 continue
+            updated = existing.copy()
             if not existing["title_custom"]:
-                existing["title"] = normalized["title"]
+                updated["title"] = normalized["title"]
             if not existing["icon_custom"]:
-                existing["icon"] = normalized["icon"]
-            if not existing.get("context_custom", False) and not any(
-                game_id in entry["links"] for entry in candidate["enrollments"].values()
-            ):
-                existing["context_path"] = normalized["context_path"]
-            existing["missing"] = False
-            existing["source"] = normalized["source"]
-            existing["storefront"] = normalized["storefront"]
-            existing["provider"] = normalized["provider"]
-            existing["provider_id"] = normalized["provider_id"]
-            existing["context"] = normalized["context"]
+                updated["icon"] = normalized["icon"]
+            if not existing.get("context_custom", False) and game_id not in linked:
+                updated["context_path"] = normalized["context_path"]
+            updated["missing"] = False
+            updated["source"] = normalized["source"]
+            updated["storefront"] = normalized["storefront"]
+            updated["provider"] = normalized["provider"]
+            updated["provider_id"] = normalized["provider_id"]
+            updated["context"] = normalized["context"]
+            if updated != existing:
+                candidate["games"][game_id] = updated
         if complete:
             for game_id, record in candidate["games"].items():
-                if game_id not in seen and not record.get("manual"):
-                    record["missing"] = True
+                if game_id not in seen and not record.get("manual") and not record["missing"]:
+                    candidate["games"][game_id] = {**record, "missing": True}
         candidate["library_scanned"] = now
         if len(candidate["games"]) > MAX_GAMES:
             self.error = "Too many games for the local profile file."
@@ -1083,7 +1106,7 @@ class GameProfileStore:
             "missing": False,
             "added": float(time.time() if now is None else now),
         }
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate(edit_games=True)
         candidate["games"][game_id] = _validate_game_record(game_id, record)
         if not self._commit(candidate):
             return None
@@ -1102,8 +1125,9 @@ class GameProfileStore:
         if game_id not in self._data["games"]:
             self.error = "That game is no longer in the local library."
             return False
-        candidate = copy.deepcopy(self._data)
-        record = candidate["games"][game_id]
+        candidate = self._candidate(edit_games=True)
+        record = candidate["games"][game_id].copy()
+        candidate["games"][game_id] = record
         try:
             if title is not None:
                 record["title"] = _game_text(title, 200, required=True)
@@ -1130,7 +1154,7 @@ class GameProfileStore:
         if game_id not in self._data["games"]:
             self.error = "That game is no longer in the local library."
             return False
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate(edit_games=True)
         del candidate["games"][game_id]
         for enrollment in candidate["enrollments"].values():
             enrollment["links"].pop(game_id, None)
@@ -1154,7 +1178,7 @@ class GameProfileStore:
         ):
             self.error = "A linked game is no longer in the local library."
             return False
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         links = candidate["enrollments"][enrollment_id]["links"]
         for game_id in list(links):
             if links[game_id] == slot and game_id not in desired:
@@ -1179,7 +1203,7 @@ class GameProfileStore:
         if enrollment_id not in self._data["enrollments"]:
             self.error = "That local mouse is not available."
             return False
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         automation = candidate["enrollments"][enrollment_id]["automation"]
         try:
             if enabled is not _UNSET:
@@ -1238,7 +1262,7 @@ class GameProfileStore:
             return False
         if type(mode) is not int or mode not in (0, 1, 2):
             return False
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         record = candidate["enrollments"][enrollment_id]
         settings = record["detection"]
         if mode and consent is not True and not (settings.get("files") or settings.get("enabled")):
@@ -1278,7 +1302,7 @@ class GameProfileStore:
         ):
             self.error = None
             return True
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         candidate["enrollments"][enrollment_id]["detection"]["enabled"] = enabled
         if consent is not _UNSET:
             candidate["enrollments"][enrollment_id]["detection"]["consent"] = consent
@@ -1324,7 +1348,7 @@ class GameProfileStore:
             if current_without_time == new_without_time:
                 self.error = None
                 return True
-        candidate = copy.deepcopy(self._data)
+        candidate = self._candidate()
         candidate["enrollments"][enrollment_id]["snapshots"][str(state.profile)] = snapshot
         return self._commit(candidate)
 

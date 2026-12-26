@@ -974,5 +974,175 @@ class ServiceTests(unittest.TestCase):
         )
 
 
+class CopyOnWriteCommitTests(unittest.TestCase):
+    """The commit path reuses validated records copy-on-write.
+
+    These tests pin the invariants that make that safe: a failed or rejected
+    commit leaves games, links, snapshots and revisions exactly as before,
+    and untouched library data is never rewritten by unrelated edits.
+    """
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "game-profiles.json"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def _seed(self) -> tuple[GameProfileStore, str, GameCandidate, GameCandidate]:
+        store = GameProfileStore.load(self.path)
+        enrollment = store.create_enrollment(state_identity())
+        assert enrollment is not None
+        one = GameCandidate("steam:ctx:100", "One", "Steam", "steam", "100", "ctx")
+        two = GameCandidate("steam:ctx:200", "Two", "Steam", "steam", "200", "ctx",
+                            context_path="/games/two")
+        self.assertTrue(store.merge_scan([one, two], scanned_at=100.0), store.error)
+        return store, enrollment, one, two
+
+    def test_failed_write_rolls_back_games_links_and_revision(self) -> None:
+        store, enrollment, one, two = self._seed()
+        before_bytes = self.path.read_bytes()
+        before_doc = store.data
+        revision = store.library_revision
+        with mock.patch(
+            "atk_control.game_profiles._atomic_write_json",
+            side_effect=OSError("disk full"),
+        ):
+            self.assertFalse(store.merge_scan(
+                [one, GameCandidate(two.id, "Changed", "Steam", "steam", "200", "ctx")],
+                scanned_at=200.0,
+            ))
+        self.assertEqual(self.path.read_bytes(), before_bytes)
+        self.assertEqual(store.library_revision, revision)
+        self.assertEqual(store.data, before_doc)
+        self.assertEqual(store.game(two.id).title, "Two")
+        with mock.patch(
+            "atk_control.game_profiles._atomic_write_json",
+            side_effect=OSError("disk full"),
+        ):
+            self.assertFalse(store.edit_game(one.id, title="Nope"))
+        self.assertEqual(store.game(one.id).title, "One")
+        with mock.patch(
+            "atk_control.game_profiles._atomic_write_json",
+            side_effect=OSError("disk full"),
+        ):
+            self.assertFalse(store.set_game_links(enrollment, 2, [one.id]))
+        self.assertEqual(store.links(enrollment), {})
+        self.assertEqual(store.data, before_doc)
+
+    def test_rejected_candidate_keeps_the_whole_batch_out(self) -> None:
+        store, enrollment, one, two = self._seed()
+        before_bytes = self.path.read_bytes()
+        revision = store.library_revision
+        self.assertFalse(store.merge_scan(
+            [one,
+             GameCandidate("steam:ctx:300", "Three", "Steam", "steam", "300", "ctx"),
+             GameCandidate("steam:ctx:400", "Four", "Steam", "nope", "400", "ctx")],
+            scanned_at=200.0,
+        ))
+        self.assertIn("invalid data", store.error or "")
+        self.assertEqual(self.path.read_bytes(), before_bytes)
+        self.assertEqual(store.library_revision, revision)
+        self.assertIsNone(store.game("steam:ctx:300"))
+        self.assertIsNone(store.game("steam:ctx:400"))
+
+    def test_unchanged_rescan_keeps_revision_and_values(self) -> None:
+        store, enrollment, one, two = self._seed()
+        self.assertTrue(store.set_game_links(enrollment, 2, [two.id]))
+        revision = store.library_revision
+        for scanned_at in (200.0, 300.0):
+            self.assertTrue(store.merge_scan([one, two], scanned_at=scanned_at))
+            self.assertEqual(store.library_revision, revision)
+        self.assertFalse(store.game(one.id).missing)
+        self.assertFalse(store.game(two.id).missing)
+        self.assertEqual(store.game(two.id).context_path, "/games/two")
+        self.assertEqual(store.links(enrollment), {two.id: 2})
+
+    def test_single_changed_item_bumps_revision_exactly_once(self) -> None:
+        store, enrollment, one, two = self._seed()
+        revision = store.library_revision
+        renamed = GameCandidate(one.id, "One Renamed", "Steam", "steam", "100", "ctx")
+        self.assertTrue(store.merge_scan([renamed, two], scanned_at=200.0))
+        self.assertEqual(store.library_revision, revision + 1)
+        self.assertEqual(store.game(one.id).title, "One Renamed")
+        self.assertEqual(store.game(two.id).title, "Two")
+
+    def test_non_library_edits_never_bump_the_library_revision(self) -> None:
+        store, enrollment, one, two = self._seed()
+        revision = store.library_revision
+        self.assertTrue(store.set_game_links(enrollment, 2, [one.id]))
+        self.assertEqual(store.library_revision, revision)
+        self.assertTrue(store.set_automation(enrollment, target=3))
+        self.assertEqual(store.library_revision, revision)
+        self.assertTrue(store.capture_snapshot(enrollment, state_for(), now=150.0))
+        self.assertEqual(store.library_revision, revision)
+        self.assertTrue(store.set_names(enrollment, ["A", "B", "C", "D"]))
+        self.assertEqual(store.library_revision, revision)
+        self.assertTrue(store.edit_game(one.id, title="Custom"))
+        self.assertEqual(store.library_revision, revision + 1)
+        manual = store.add_manual_game("Manual")
+        self.assertEqual(store.library_revision, revision + 2)
+        self.assertTrue(store.remove_game(manual))
+        self.assertEqual(store.library_revision, revision + 3)
+
+    def test_context_refresh_respects_links_from_every_enrollment(self) -> None:
+        store = GameProfileStore.load(self.path)
+        first = store.create_enrollment(state_identity())
+        assert first is not None
+        second = store.create_enrollment(DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="DD EE FF",
+        ))
+        assert second is not None
+        item = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item",
+                             context_path="/games/old")
+        self.assertTrue(store.merge_scan([item], scanned_at=100.0, complete=False))
+        self.assertTrue(store.set_game_links(second, 3, [item.id]))
+        newer = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item",
+                              context_path="/games/new")
+        self.assertTrue(store.merge_scan([newer], scanned_at=200.0, complete=False))
+        self.assertEqual(store.game(item.id).context_path, "/games/old")
+        self.assertTrue(store.set_game_links(second, 3, []))
+        self.assertTrue(store.merge_scan([newer], scanned_at=300.0, complete=False))
+        self.assertEqual(store.game(item.id).context_path, "/games/new")
+
+    def test_removal_drops_links_of_every_enrollment(self) -> None:
+        store = GameProfileStore.load(self.path)
+        first = store.create_enrollment(state_identity())
+        assert first is not None
+        second = store.create_enrollment(DeviceIdentity(
+            protocol="v1", vendor_id=1, product_id=2, cid=3, mid=4,
+            link="receiver", receiver_pid=2, rf_id="DD EE FF",
+        ))
+        assert second is not None
+        item = GameCandidate("steam:ctx:100", "One", "Steam", "steam", "100", "ctx")
+        self.assertTrue(store.merge_scan([item], scanned_at=100.0, complete=False))
+        self.assertTrue(store.set_game_links(first, 2, [item.id]))
+        self.assertTrue(store.set_game_links(second, 4, [item.id]))
+        self.assertTrue(store.remove_game(item.id))
+        self.assertEqual(store.links(first), {})
+        self.assertEqual(store.links(second), {})
+        self.assertTrue(store.merge_scan([item], scanned_at=200.0, complete=False))
+        self.assertEqual(store.links(first), {})
+        self.assertEqual(store.links(second), {})
+
+    def test_returned_records_and_snapshots_are_copies(self) -> None:
+        store, enrollment, one, two = self._seed()
+        themed = GameCandidate(one.id, "One", "Steam", "steam", "100", "ctx",
+                               icon={"kind": "theme", "value": "steam_icon"})
+        self.assertTrue(store.merge_scan([themed], scanned_at=200.0, complete=False))
+        record = store.game(one.id)
+        assert record is not None and record.icon is not None
+        record.icon["value"] = "mutated"
+        self.assertEqual(store.game(one.id).icon, {"kind": "theme", "value": "steam_icon"})
+        snapshot = store.snapshot(enrollment, 2)
+        self.assertIsNone(snapshot)
+        self.assertTrue(store.capture_snapshot(enrollment, state_for(), now=150.0))
+        snapshot = store.snapshot(enrollment, 2)
+        assert snapshot is not None
+        snapshot["values"]["dpi"] = 1
+        self.assertEqual(store.snapshot(enrollment, 2)["values"]["dpi"], 800)
+
+
 if __name__ == "__main__":
     unittest.main()
