@@ -16,12 +16,6 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import config  # noqa: E402
-from .game_detection import (  # noqa: E402
-    TitleDetectionController,
-    TitleDetectionRule,
-    TitleLink,
-)
-from .game_files import GameObserver  # noqa: E402
 from .game_profiles import (  # noqa: E402
     GameProfileService,
     GameProfileStore,
@@ -36,6 +30,7 @@ from .state import MouseState  # noqa: E402
 from .worker import DemoWorker, DeviceWorker  # noqa: E402
 
 if TYPE_CHECKING:
+    from .game_detection import TitleDetectionController, TitleDetectionRule
     from .tray import Tray
     from .ui import MainWindow
 
@@ -118,6 +113,13 @@ class AtkApplication(Adw.Application):
                 logger.exception("game-session controller unavailable")
                 self.game_session = None
             if not self.demo and not config.in_flatpak():
+                # The title-detection observer chain is only reachable in this
+                # branch, so import it here instead of at module load: demo and
+                # Flatpak sessions never construct it and should not pay the
+                # import cost on the first-window path.
+                from .game_detection import TitleDetectionController
+                from .game_files import GameObserver
+
                 try:
                     self.game_detection = TitleDetectionController(
                         rule_provider=self._game_detection_rule,
@@ -371,6 +373,8 @@ class AtkApplication(Adw.Application):
 
     def _game_detection_rule(self) -> TitleDetectionRule:
         """Return the active enrollment's opt-in and linked games."""
+        from .game_detection import TitleDetectionRule, TitleLink
+
         service = self._profile_service()
         if (
             service is None
