@@ -428,6 +428,21 @@ class Controller:
         except ProtocolError:
             return None
 
+    def _confirmed_stage_count(self) -> int:
+        """Verify the current layout before a stage-count write."""
+        system = self.transport.read_eeprom(ADDR_SYSTEM, 10)
+        if len(system) < 4:
+            raise ProtocolError("Incomplete system row; cannot verify the DPI stage layout")
+        count = decode_pair(system[2], system[3])
+        if count is None:
+            raise ProtocolError("The mouse did not report a valid DPI stage count")
+        _check_target(self)
+        if count != self.state.stage_count:
+            raise StaleSession(
+                "DPI stage layout changed. Refresh before editing stages."
+            )
+        return count
+
     def _confirm_profile(self) -> int | None:
         """Retry an incomplete profile read, never a profile switch.
 
@@ -1118,6 +1133,7 @@ class Controller:
 
     def add_stage(self) -> int:
         self._require_dpi_writable()
+        self._confirmed_stage_count()
         self._require(self.state.stage_count < 8, "This mouse already has eight DPI stages")
         count = self.state.stage_count
         new_index = count
@@ -1177,6 +1193,7 @@ class Controller:
         return self.state.stage_count
 
     def remove_last_stage(self) -> int:
+        self._confirmed_stage_count()
         self._require(self.state.stage_count > 1, "At least one DPI stage is required")
         new_count = self.state.stage_count - 1
         active = min(self.state.active_stage, new_count - 1)
@@ -1269,10 +1286,9 @@ class Controller:
             self.state = replace(self.state, profile=current).without_feature_access()
             return
         other = 2 if current == 1 else 1
-        switched = False
+        # A lost acknowledgement can still mean the first switch succeeded.
         try:
             self.transport.set_profile(other - 1)
-            switched = True
             time.sleep(0.18)
             _check_target(self, check_profile=False)
             temporary = self._confirm_profile()
@@ -1295,24 +1311,22 @@ class Controller:
                 )
             self._require(confirmed == current,
                           "The mouse did not return to its profile after saving")
-            switched = False
         except StaleSession:
             # Another bank or mouse may now be selected. A blind restoration
             # could change settings on the wrong target.
             raise
         except Exception:
-            if switched:
-                logger.exception("profile commit interrupted; restoring profile %d", current)
-                try:
-                    _check_target(self, check_profile=False)
-                    bank = self._confirm_profile()
-                    _check_receiver(self)
-                    if bank == other:
-                        self.transport.set_profile(current - 1)
-                except StaleSession:
-                    raise
-                except Exception:
-                    logger.exception("could not restore profile %d after failed commit", current)
+            logger.exception("profile commit interrupted; restoring profile %d", current)
+            try:
+                _check_target(self, check_profile=False)
+                bank = self._confirm_profile()
+                _check_receiver(self)
+                if bank == other:
+                    self.transport.set_profile(current - 1)
+            except StaleSession:
+                raise
+            except Exception:
+                logger.exception("could not restore profile %d after failed commit", current)
             raise
 
 
@@ -1901,6 +1915,8 @@ class V2Controller:
     def set_active_stage(self, index: int) -> int:
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
+        self._reload_dpi()
+        _check_target(self)
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         x, y = self.state.stages[index]
         self._require(index < len(self.state.stage_colors), "Missing DPI stage colour")
@@ -1957,6 +1973,8 @@ class V2Controller:
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
         self._require_dpi_writable()
+        self._reload_dpi()
+        _check_target(self)
         self._require(0 <= index < self.state.stage_count, "DPI stage out of range")
         y = x if y is None else y
         self._require(index < len(self.state.stage_colors), "Missing DPI stage colour")
@@ -1969,6 +1987,8 @@ class V2Controller:
     def set_stage_color(self, index: int, color: str) -> str:
         self._require(not self.read_only, "DPI colours are read-only on this mouse")
         self._require_dpi_writable()
+        self._reload_dpi()
+        _check_target(self)
         self._require(
             self.state.supports_stage_colors,
             "This mouse does not expose stage colours",

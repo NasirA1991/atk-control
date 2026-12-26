@@ -1763,6 +1763,12 @@ def _set_led(controller: Controller, mode: int, brightness: int, speed: int) -> 
     controller.set_led_mode(int(mode), int(brightness), int(speed))
 
 
+def _probe_range(controller: Controller | V2Controller) -> bool:
+    if isinstance(controller, V2Controller):
+        raise ProtocolError("Ultra Long Range detection requires a V1 mouse")
+    return controller.probe_features(strict=False)
+
+
 OPERATIONS: dict[str, Callable[..., Any]] = {
     "polling": lambda c, hz: c.set_polling(int(hz)),
     "active_stage": lambda c, index: c.set_active_stage(int(index)),
@@ -1787,7 +1793,7 @@ OPERATIONS: dict[str, Callable[..., Any]] = {
     "led": _set_led,
     "profile": lambda c, profile: c.set_profile(int(profile)),
     "ultra_long_range": lambda c, enabled: c.set_ultra_long_range(bool(enabled)),
-    "probe_ultra_long_range": lambda c: c.probe_features(strict=False),
+    "probe_ultra_long_range": _probe_range,
 }
 
 

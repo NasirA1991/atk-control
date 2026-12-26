@@ -71,6 +71,14 @@ V2_CMD_READ_DONGLE_VERSION = 0x88
 V2_CMD_READ_ONLINE = 0x81
 V2_CMD_READ_FEATURES = 0xB1
 
+# Retry only known reads. A timed-out write may already have reached the
+# mouse, and a shared receiver may have changed targets before the retry.
+_V2_RETRYABLE_READS = frozenset({
+    V2_CMD_READ_CONFIG, V2_CMD_READ_CHARGING, V2_CMD_READ_MEMORY,
+    V2_CMD_READ_IDENTITY, V2_CMD_READ_FIRMWARE, V2_BATTERY_CMD,
+    V2_CMD_READ_DONGLE_VERSION, V2_CMD_READ_ONLINE, V2_CMD_READ_FEATURES,
+})
+
 CMD_READ_EEPROM = 0x08
 CMD_WRITE_EEPROM = 0x07
 CMD_BATTERY = 0x04
@@ -925,7 +933,11 @@ class CompxTransport:
         frame[5] = profile
         frame[15] = 0
         frame[15] = checksum(bytes(frame[:15]))
-        self._exchange(bytes(frame), lambda reply: reply[0] == CMD_SET_PROFILE and reply[1] == 0)
+        self._exchange(
+            bytes(frame),
+            lambda reply: reply[0] == CMD_SET_PROFILE and reply[1] == 0,
+            retries=1,
+        )
 
     def receiver_online(self) -> dict | None:
         try:
@@ -976,7 +988,8 @@ class V2Transport(CompxTransport):
         if target is None:
             target = V2_TARGET_MOUSE if self.wireless else V2_TARGET_DONGLE
         last: ProtocolError | None = None
-        for _attempt in range(3):
+        attempts = 3 if command in _V2_RETRYABLE_READS else 1
+        for _attempt in range(attempts):
             self.drain(0.01)
             self._write_report(
                 build_v2_frame(command, param_length, command_length,
