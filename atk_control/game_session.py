@@ -20,7 +20,7 @@ from .game_mode import (
     GameModeObservation,
     GameModeObserver,
 )
-from .game_profiles import DeviceIdentity
+from .game_profiles import DeviceIdentity, identity_from_device
 
 gi.require_version("GLib", "2.0")
 from gi.repository import GLib  # noqa: E402
@@ -502,7 +502,15 @@ class GameSessionManager:
             or previous.identity != rule.identity
         )
         if pairing_only and not pairing_changed:
-            return
+            # A queued profile update can arrive before the app resolves
+            # a new pairing already visible in the worker's cached state.
+            state = getattr(self.worker, "state", None)
+            if rule is None or rule.identity is None or state is None:
+                return
+            if identity_from_device(state, getattr(self.worker, "device_info", None)) == rule.identity:
+                return
+            rule = None
+            pairing_changed = True
         enabled = bool(
             rule is not None
             and rule.enabled

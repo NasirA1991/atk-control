@@ -31,6 +31,7 @@ from atk_control.game_session import (
     AutoRule,
     GameSessionManager,
 )
+from atk_control.state import MouseState
 from atk_control.worker import AutomationOutcome, DeviceWorker
 
 
@@ -839,6 +840,22 @@ class GameSessionManagerTests(unittest.TestCase):
         self.manager.refresh_rule()
         self.assertEqual(self.manager.view.phase, "review")
         self.assertEqual(session_recovery.load_record(), record)
+        self.assertEqual(self.worker.requests, [])
+
+    def test_worker_pairing_can_change_before_the_rule_refreshes(self):
+        identity = DeviceIdentity("v1", 1, 2, 3, 4, "receiver", 2, rf_id="AA BB CC")
+        self.rule = AutoRule("e1", False, 2, identity=identity)
+        self.manager.refresh_rule()
+        self.assertTrue(self.manager.manual_start())
+        self.worker.complete("applied")
+        self.scheduler.advance(5)
+        state = MouseState(vendor_id=1, product_id=2, cid=3, mid=4,
+                           via_receiver=True, receiver_pid=2, rf_id="DD EE FF", profile=3)
+        self.worker.state = state
+        self.manager.on_state(state)
+        self.manager.refresh_rule()
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(session_recovery.load_record())
         self.assertEqual(self.worker.requests, [])
 
     def test_unconfirmed_mouse_drift_does_not_clear_manual_session_record(self):

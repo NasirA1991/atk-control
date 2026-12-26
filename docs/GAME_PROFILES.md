@@ -57,7 +57,7 @@ started.
 
 ![Choosing a temporary profile](screenshots/game-temporary.png)
 
-![Temporary profile active](screenshots/game-active.png)
+![Current session](screenshots/game-active.png)
 
 A manual session is still available if you edit settings while it is active.
 **End and restore** remains your explicit return action. A manual profile

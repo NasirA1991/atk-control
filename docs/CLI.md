@@ -162,7 +162,7 @@ The command first reads the feature and then sends the direct Compx V1 setter.
 It verifies the acknowledgement and readback. HUB does not pair this setter with
 a profile-save command, so the app does not perform an inferred profile bounce.
 Eligible verified and experimental local profiles are writable; recognised
-profiles, the four HUB exclusions and all seven local Bitmouse V2 profiles are
+profiles, the five local V1 HUB exclusions and all seven local Bitmouse V2 profiles are
 not. The current read is available through `atkctl caps --probe`.
 
 ### Buttons

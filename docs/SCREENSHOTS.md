@@ -19,7 +19,7 @@ configuration and DemoWorker.
 | **Preferences** | **Waiting for a mouse** |
 | <img src="screenshots/preferences.png" width="430" alt="Preferences page with tray icon and appearance, startup, battery alerts, refresh controls and links"> | <img src="screenshots/no-mouse.png" width="430" alt="Connect your ATK/VXE mouse screen with retry, save support report and request support buttons"> |
 | **Lighting** | **Tray styles** |
-| <img src="screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="screenshots/tray-styles.png" width="430" alt="Fifteen tray styles including hex, bars, percentage, signature and capsule gauges"> |
+| <img src="screenshots/lighting.png" width="430" alt="Lighting page with DPI indicator controls"> | <img src="screenshots/tray-styles.png" width="430" alt="Fifteen tray styles including hex, bars, number, signature and capsule gauges"> |
 
 <sub>Demo data; labels and controls vary by model and firmware. The tray item stays available while waiting for a mouse.</sub>
 
@@ -33,8 +33,8 @@ observation view; it never writes the mouse.
 | Game Profiles | Temporary profile |
 | --- | --- |
 | <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with the When a game starts control, linked games and a simulated running Steam title"> | <img src="screenshots/game-temporary.png" width="430" alt="Temporary profile expanded with Switch to, Start session and Start automatically with GameMode"> |
-| **Temporary profile active** | **Game library** |
-| <img src="screenshots/game-active.png" width="430" alt="Temporary profile active with Return to and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
+| **Current session** | **Game library** |
+| <img src="screenshots/game-active.png" width="430" alt="Current session with Return to and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
 | **Profile settings preview** | **Manual game entry** |
 | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and an optional name"> | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> |
 | **Previous session review** | **Recovery confirmation** |

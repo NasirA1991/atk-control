@@ -114,11 +114,11 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 | **Device · Check the mouse and receiver** | **Preferences · Set up battery alerts** |
 | ![Connected hardware and support report controls](docs/screenshots/device.png) | ![Preferences with tray icon and appearance, startup, battery alerts, refresh controls and links](docs/screenshots/preferences.png) |
 | **Connection help · Find a missing mouse** | **Tray · Choose how to show battery life** |
-| ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, percentage, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
+| ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, number, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
 | **Game Profiles · Choose a profile per game** | **Preview last observed settings** |
 | <img src="docs/screenshots/game-library.png" width="430" alt="Game list with Steam, Heroic, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with last-seen settings and a note that some settings may be shared"> |
-| **Temporary profile active** | **Previous session recovery** |
-| <img src="docs/screenshots/game-active.png" width="430" alt="Temporary profile active with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
+| **Current session** | **Previous session recovery** |
+| <img src="docs/screenshots/game-active.png" width="430" alt="Current session with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
 
 **Ultra Long Range Mode** is available in **Performance** on eligible Compx V1
 mice. See the [wireless range screenshot](docs/screenshots/ultra-long-range.png)
