@@ -16,7 +16,7 @@ Check **Device → Hardware** for the sensor and the **CID / MID** pair. These a
 
 For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. **R1 S NK** also has several identities: only `2,9` (PAW3311) is verified, while the others are read-only. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
 
-The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 58 local profiles. The other 173 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
+The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 60 local profiles. The other 171 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
 
 ## Verified
 
@@ -75,7 +75,7 @@ For locally profiled Bitmouse V2 devices, `atkctl caps --probe` can query advert
 - SE, 3311 and 3315 sensors keep X and Y linked. Bitmouse (FF05) has fixed stage count and no rotation control.
 - Use USB or the paired receiver for configuration. Bluetooth configuration is unavailable.
 - Sensor modes include Basic, Competitive and Competitive MAX where supported. Competitive MAX 13K is display-only.
-- A lift-off reading such as **level 6 (unmapped)** has no confirmed distance. The app locks this setting to preserve the original value.
+- On Bitmouse V2, a lift-off reading such as **level 6 (unmapped)** has no confirmed distance. The app locks this setting to preserve the original value.
 - Changing a custom button assignment or restoring defaults can erase a shortcut or macro. ATK Control cannot recreate it.
 - Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control also lacks configuration import/export, receiver pairing and factory reset.
 - Game Profiles names and links never enter the mouse. The page cannot prove per-field profile storage across banks, so it warns that some preview settings may be shared.

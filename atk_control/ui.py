@@ -2704,6 +2704,16 @@ class MainWindow(Adw.ApplicationWindow):
         if not self._loading:
             self.worker.submit("lift_off", code)
 
+    def _lod_selected(self, dropdown: Gtk.DropDown, _param) -> None:
+        if self._loading or self._lod_dropdown is None or self._state is None:
+            return
+        if dropdown is not self._lod_dropdown:
+            return
+        index = dropdown.get_selected()
+        choices = self._caps().lift_off_choices
+        if self._state.can_write("lift_off") and 0 <= index < len(choices):
+            self._set_lod(choices[index][0])
+
     def _debounce_selected(self) -> None:
         if self._loading or self._state is None:
             return
@@ -3518,21 +3528,37 @@ class MainWindow(Adw.ApplicationWindow):
         if getattr(self, "_lod_choices_signature", None) != choices:
             for child in list(self.lod_buttons_box):
                 self.lod_buttons_box.remove(child)
-            for code, millimetres in choices:
-                button = Gtk.Button(label=f"{millimetres:g} mm")
-                button.add_css_class("pill")
-                button.connect("clicked", lambda _b, value=code: self._set_lod(value))
-                self.lod_buttons_box.append(button)
+            self._lod_dropdown = None
+            if len(choices) > 3:
+                dropdown = Gtk.DropDown.new_from_strings([f"{mm:g} mm" for _, mm in choices])
+                self._set_a11y_label(dropdown, "Lift-off distance")
+                dropdown.connect("notify::selected", self._lod_selected)
+                self.lod_buttons_box.append(dropdown)
+                self._lod_dropdown = dropdown
+            else:
+                for code, millimetres in choices:
+                    button = Gtk.Button(label=f"{millimetres:g} mm")
+                    button.add_css_class("pill")
+                    button.connect("clicked", lambda _b, value=code: self._set_lod(value))
+                    self.lod_buttons_box.append(button)
             self._lod_choices_signature = choices
-        for button, (code, millimetres) in zip(
-            list(self.lod_buttons_box), choices
-        ):
-            self._set_active(button, state.lod_code == code)
-            self._set_a11y_label(
-                button,
-                f"{millimetres:g} mm lift-off"
-                + (", active" if state.lod_code == code else ""),
-            )
+        if self._lod_dropdown is not None:
+            selected = next((i for i, (code, _) in enumerate(choices) if code == state.lod_code),
+                            Gtk.INVALID_LIST_POSITION)
+            # Gtk.DropDown can retain its previous item for an invalid index.
+            self._lod_dropdown.set_visible(selected != Gtk.INVALID_LIST_POSITION)
+            if selected != Gtk.INVALID_LIST_POSITION:
+                self._lod_dropdown.set_selected(selected)
+        else:
+            for button, (code, millimetres) in zip(
+                list(self.lod_buttons_box), choices
+            ):
+                self._set_active(button, state.lod_code == code)
+                self._set_a11y_label(
+                    button,
+                    f"{millimetres:g} mm lift-off"
+                    + (", active" if state.lod_code == code else ""),
+                )
         known_codes = [code for code, _mm in caps.lift_off_choices]
         self.lod_note.set_visible(state.lod_code is not None and state.lod_code not in known_codes)
         if state.lod_code is not None and state.lod_code not in known_codes:

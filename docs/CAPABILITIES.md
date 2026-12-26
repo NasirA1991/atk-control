@@ -6,11 +6,11 @@ For this ATK Control build. Start with [Find my mouse](devices.csv) or run `atkc
 
 | Family | Named by HUB | Existing local profiles | Additional read-only names | Generic labels skipped |
 | --- | ---: | ---: | ---: | ---: |
-| Compx | 161 | 51 | 110 | 6 |
-| Bitmouse | 70 | 7 | 63 | 17 |
-| Total | 231 | 58 | 173 | 23 |
+| Compx | 161 | 52 | 109 | 6 |
+| Bitmouse | 70 | 8 | 62 | 17 |
+| Total | 231 | 60 | 171 | 23 |
 
-The 58 local profiles include eight verified, 23 experimental and 27 read-only variants. The 173 additional matches show the HUB label and sensor metadata. They do not have a reviewed codec. These are HUB filter names, not an owner-verification level: the Compx HUB inventory uses FF04 filters, while this app's V1 transport is the FF02 report-8 collection. A Compx name is therefore a label when a V1 identity matches, not evidence of FF02 reachability. The USB descriptor still has to expose a supported interface. A search result does not guarantee the mouse will connect. Two devices with the same product name can use different protocols.
+The 60 local profiles include eight verified, 23 experimental and 29 read-only variants. The 171 additional matches show the HUB label and sensor metadata. They do not have a reviewed codec. These are HUB filter names, not an owner-verification level: the Compx HUB inventory uses FF04 filters, while this app's V1 transport is the FF02 report-8 collection. A Compx name is therefore a label when a V1 identity matches, not evidence of FF02 reachability. The USB descriptor still has to expose a supported interface. A search result does not guarantee the mouse will connect. Two devices with the same product name can use different protocols.
 
 ## Access rules
 
@@ -59,11 +59,11 @@ write check and the raw frames.
 
 - **Eligibility.** The resolver requires a supported V1 transport, a matching
   HUB identity, a local model profile and an explicit HUB `FarDistance` value
-  that is not false. The feature is enabled for 45 local Compx profiles (4
-  verified, 18 experimental and 23 recognised). Five V1 profiles are explicitly
+  that is not false. The feature is enabled for 47 local Compx profiles (4
+  verified, 18 experimental and 25 recognised). Five V1 profiles are explicitly
   excluded: VXE R1 NK `2,67`, VXE V3 `2,72`, VXE V3 Pro `2,73`, ATK X1 SE NK
   `2,77` and ATK A9 Plus NearLink `2,83`. Recognised profiles remain read-only.
-- **Bitmouse V2 stays disabled.** All seven local V2 profiles explicitly set
+- **Bitmouse V2 stays disabled.** All eight local V2 profiles explicitly set
   `FarDistance: false`. Its `0x16`/`0x17` commands mean debounce and memory
   read, and its separate memory-75/command-`0x1b` range path has no B1 feature
   bit or local profile. [Research](audit/ultra-range.md) treats it as a

@@ -4,7 +4,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 
 ## Compx
 
-167 identities, 50 in ATK Control, 117 unlisted.
+167 identities, 52 in ATK Control, 115 unlisted.
 
 | CID,MID | HUB model | USB | Sensor | Explicit on | Explicit off | ATK Control |
 |---|---|---|---|---|---|---|
@@ -14,7 +14,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 1,5 | ATK Y9 Ultimate | 373b:11cf | PAW3950Ultra | — | DpiRgb | Unlisted |
 | 1,6 | ATK A9 ULTRA MAX 2.0 | 373b:11dd | PAW3395Ultra | noZeroKeyDebounce | DpiRgb | Unlisted |
 | 1,7 | ATK F1 EXTREME 2.0 | 373b:11e3 | PAW3950Ultra | — | BottomButton, DpiRgb | Unlisted |
-| 1,8 | ATK F1 Ultimate 2.0 | 373b:11e4 | PAW3950Ultra | — | BottomButton, DpiRgb | Unlisted |
+| 1,8 | ATK F1 Ultimate 2.0 | 373b:11e4 | PAW3950Ultra | — | BottomButton, DpiRgb | ATK F1 Ultimate 2.0 (recognised) |
 | 1,9 | ATK X1 EXTREME 2.0 | 373b:11e5 | PAW3950Ultra | — | BottomButton | Unlisted |
 | 1,10 | ATK X1 Ultimate 2.0 | 373b:11e7 | PAW3950Ultra | — | BottomButton | Unlisted |
 | 1,11 | ATK X1 Ultra Max 2.0 | 373b:11ec | PAW3395Ultra | BottomButton | — | Unlisted |
@@ -50,7 +50,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 1,49 | ATK Ghost Ultimate + | 373b:128b | PAW3955MASTER | — | — | Unlisted |
 | 1,50 | ATK U2 Ultimate 2.0 + | 373b:128c | PAW3955MASTER | — | — | Unlisted |
 | 1,51 | ATK U2 Mini 2.0 + | 373b:128d | PAW3955MASTER | — | — | Unlisted |
-| 1,52 | ATK A9 Mini + | 373b:128e | PAW3955MASTER | — | DpiRgb | Unlisted |
+| 1,52 | ATK A9 Mini + | 373b:128e | PAW3955MASTER | — | DpiRgb | ATK A9 Mini+ (recognised) |
 | 1,53 | ATK A9 Ultimate + | 373b:1292 | PAW3955MASTER | — | DpiRgb | Unlisted |
 | 1,54 | ATK A9 Air + | 373b:1293 | PAW3955MASTER | — | DpiRgb | Unlisted |
 | 1,55 | ATK PHANTOM ULTIMATE | 373b:1296 | PAW3955MASTER | DpiToggle | BottomButton, DpiRgb | Unlisted |
@@ -178,7 +178,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 
 ## Bitmouse
 
-87 identities, 7 in ATK Control, 80 unlisted.
+87 identities, 8 in ATK Control, 79 unlisted.
 
 | CID,MID | HUB model | USB | Sensor | Explicit on | Explicit off | ATK Control |
 |---|---|---|---|---|---|---|

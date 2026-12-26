@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect settings on the **ATK F1 Ultimate 2.0** and **ATK A9 Mini+** on compatible Compx connections. Both are read-only.
+- Corrected lift-off distances for supported Compx PAW3950 Ultra and PAW3955 Master mice. The scale runs from 0.7 to 1.7 mm in 0.1 mm steps.
 - **Game Profiles (Beta)** lets you link games to onboard mouse profiles. Filter by launcher or store, or add a game manually.
 - Switch onboard profiles from **Overview**. Profile names are optional.
 - On native installs, choose whether ATK Control suggests a profile or switches automatically for supported games. Flatpak supports manual switching and optional GameMode switching.

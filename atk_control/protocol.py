@@ -90,6 +90,7 @@ CMD_SET_FAR_DISTANCE = 0x16
 ADDR_SYSTEM = 0x0000
 ADDR_LIFT_OFF = 0x000A
 ADDR_DPI_BASE = 0x000C
+ADDR_MASTER_DPI_BASE = 0x1B00
 ADDR_STAGE_COLOR_BASE = 0x002C
 ADDR_DPI_LIGHT = 0x004C
 ADDR_ADVANCED = 0x00A9
@@ -404,6 +405,15 @@ def pack_dpi_stage(x: int, y: int, family: str = "step50") -> bytes:
     mode = ((yn & 0x0F) << 4) | (xn & 0x0F)
     total = (xb + yb + mode) & 0xFF
     return bytes((xb, yb, mode, (CHECKSUM_TOTAL - total) & 0xFF))
+
+
+def unpack_master_dpi_stage(data: bytes) -> tuple[int, int] | None:
+    """Decode a six-byte A9 Mini+ stage. Unknown flag bits invalidate the row."""
+    if len(data) != 6 or sum(data) & 0xFF != CHECKSUM_TOTAL or data[4] & ~0x11:
+        return None
+    x = (int.from_bytes(data[:2], "little") + 1) * (2 if data[4] & 1 else 1)
+    y = (int.from_bytes(data[2:4], "little") + 1) * (2 if data[4] & 0x10 else 1)
+    return x, y
 
 
 def unpack_dpi_stage(data: bytes, family: str = "step50") -> tuple[int, int] | None:

@@ -59,6 +59,8 @@ Check the exact **mouse identity, sensor and connection** against the [hardware 
 | R1 NK, 2,8 | 1K connection. The observed configuration had four used stages despite eight storage slots. No lighting or rotation. |
 | R1 NK, 2,67 | 1K connection. Lighting and stage colours are available. Rotation is absent. |
 | R1 S NK, 2,9 | 1K connection. PAW3311. No lighting, stage colours, rotation, performance mode or 0 ms debounce. |
+| F1 Ultimate 2.0 (Compx 1,8) and A9 Mini+ (Compx 1,52) | Read-only. Compare every stage and the active DPI with HUB. Verify that settings stay locked. Bitmouse 1,8 is a different mouse. |
+| Compx PAW3950 Ultra and PAW3955 Master | Compare the current raw lift-off code and distance with HUB before testing edits. Level 6 should display 1.2 mm. Record model and firmware with any discrepancy. |
 | A9 Pro Max 2.0 | Sensor varies by identity. Confirm the stage values and receiver firmware independently. |
 | R1 SE+ | Distinguish the PAW3395SE revisions from the HyperCore 26K version before comparing options. |
 

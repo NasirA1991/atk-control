@@ -120,6 +120,16 @@ class DpiTests(unittest.TestCase):
             packed = protocol.pack_dpi_stage(dpi, dpi, "step50")
             self.assertEqual(protocol.unpack_dpi_stage(packed, "step50"), (dpi, dpi))
 
+    def test_master_stage_is_little_endian_with_independent_doubling(self) -> None:
+        for flags, expected in ((0, (400, 800)), (1, (800, 800)),
+                                (16, (400, 1600)), (17, (800, 1600)), (2, None)):
+            payload = bytes.fromhex("8f 01 1f 03") + bytes([flags])
+            row = payload + bytes([(0x55 - sum(payload)) & 255])
+            self.assertEqual(protocol.unpack_master_dpi_stage(row), expected)
+            self.assertIsNone(protocol.unpack_master_dpi_stage(row[:-1]))
+            self.assertIsNone(protocol.unpack_master_dpi_stage(row + b"\x00"))
+            self.assertIsNone(protocol.unpack_master_dpi_stage(bytes([0]) + row[1:]))
+
     def test_known_800_stage(self) -> None:
         self.assertEqual(
             protocol.pack_dpi_stage(800, 800, "step50").hex(" "),

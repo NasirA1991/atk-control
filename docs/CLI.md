@@ -149,6 +149,9 @@ Stage numbers start at 1. Sensor limits determine valid DPI steps. The `0xFF05` 
 | `atkctl angle 5` | Rotation in degrees, from −30 to 30 where available |
 | `atkctl angle 0 --off` | Store zero degrees and disable rotation |
 
+On supported Compx PAW3950 Ultra and PAW3955 Master mice, use a distance from
+0.7 to 1.7 mm in 0.1 mm steps, for example `atkctl lod 1.2`. The older
+`atkctl lod 2` is outside this range and will be rejected on these models.
 In-range distances snap to the nearest supported choice. The app rejects out-of-range values and locks unmapped lift-off levels. Rotation requires a readable angle row and any applicable firmware minimum. Competitive MAX 13K can be read but cannot be selected.
 
 ### Wireless
@@ -162,7 +165,7 @@ The command first reads the feature and then sends the direct Compx V1 setter.
 It verifies the acknowledgement and readback. HUB does not pair this setter with
 a profile-save command, so the app does not perform an inferred profile bounce.
 Eligible verified and experimental local profiles are writable; recognised
-profiles, the five local V1 HUB exclusions and all seven local Bitmouse V2 profiles are
+profiles, the five local V1 HUB exclusions and all eight local Bitmouse V2 profiles are
 not. The current read is available through `atkctl caps --probe`.
 
 ### Buttons

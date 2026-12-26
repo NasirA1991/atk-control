@@ -292,8 +292,15 @@ class Controller:
         family = self.caps.sensor.family
         stages: list[tuple[int, int]] = []
         for index in range(max(1, min(count, 8))):
-            raw = self._read_with_retries(ADDR_DPI_BASE + index * 4, 4)
-            stage = unpack_dpi_stage(raw, family)
+            if family == "master6":
+                raw = self._read_with_retries(protocol.ADDR_MASTER_DPI_BASE + index * 6, 6)
+                stage = protocol.unpack_master_dpi_stage(raw)
+                sensor = self.caps.sensor
+                if stage is None or not all(sensor.min_dpi <= dpi <= sensor.max_dpi for dpi in stage):
+                    raise ProtocolError(f"Invalid Master DPI stage {index + 1}")
+            else:
+                raw = self._read_with_retries(ADDR_DPI_BASE + index * 4, 4)
+                stage = unpack_dpi_stage(raw, family)
             if stage is None:
                 raise ProtocolError(f"DPI stage {index + 1} failed its checksum")
             stages.append(stage)
@@ -528,7 +535,7 @@ class Controller:
         before = self._read_profile() if self.model else None
         # A read-only inspection profile must preserve working telemetry
         # even when a new firmware does not implement these settings rows.
-        inspect_only = bool(self.model and self.model.read_only and (cid, mid) == (2, 77))
+        inspect_only = bool(self.model and self.model.read_only and (cid, mid) in ((2, 77), (1, 8), (1, 52)))
         system = (self._read_with_retries(ADDR_SYSTEM, 10) if self.model and not inspect_only
                   else self._read_optional(ADDR_SYSTEM, 10) or b"")
         polling, count, active = self._decode_system(system)
@@ -614,7 +621,7 @@ class Controller:
             code = decode_pair(lift[0], lift[1])
             if code is not None:
                 state.lod_code = code
-                state.lod_mm = lod_mm(code)
+                state.lod_mm = self.caps.lift_off_mm(code)
 
         angle, angle_enabled = self._read_angle()
         if angle is not None and self.model is not None and self.model.angle_supported:
@@ -903,10 +910,11 @@ class Controller:
         self.transport.write_eeprom(ADDR_LIFT_OFF, pack_pair(code))
         time.sleep(0.03)
         raw = self.transport.read_eeprom(ADDR_LIFT_OFF, 2)
+        self._require(len(raw) == 2, "Incomplete lift-off readback")
         actual = decode_pair(raw[0], raw[1])
         self._require(actual == code, "The mouse did not retain the lift-off setting")
         self.state.lod_code = code
-        self.state.lod_mm = lod_mm(code)
+        self.state.lod_mm = self.caps.lift_off_mm(code)
         return code
 
     def _write_advanced_pair(self, offset: int, value: int, label: str) -> int:

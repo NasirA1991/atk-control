@@ -168,6 +168,26 @@ def check(window: MainWindow) -> None:
     assert window.tray_style_preview.has_css_class("tray-sample-light")
     assert not window.tray_style_preview.has_css_class("tray-sample-dark")
 
+    fine = replace(state, protocol="v1", cid=1, mid=3, sensor="PAW3950Ultra",
+                   lod_code=6, lod_mm=1.2, feature_access={**state.feature_access, "lift_off": "writable"})
+    with patch.object(window.worker, "submit") as submit:
+        window.on_state(fine, set(), None)
+        dropdown = window._lod_dropdown
+        assert dropdown.get_selected() == 5
+        assert dropdown.get_model().get_n_items() == 11
+        submit.assert_not_called()
+        dropdown.set_selected(10)
+        submit.assert_called_once_with("lift_off", 11)
+        submit.reset_mock()
+        window.on_state(replace(fine, lod_code=12, lod_mm=None), set(), None)
+        assert not dropdown.get_visible()
+        assert window.lod_note.get_visible()
+        window.on_state(fine, set(), None)
+        assert dropdown.get_visible() and dropdown.get_selected() == 5
+        window.on_state(state, set(), None)
+        assert window._lod_dropdown is None
+        submit.assert_not_called()
+
     experimental = replace(state, support="experimental", protocol="v1",
                             read_only=False, telemetry_only=False)
     window.on_state(experimental, set(), None)

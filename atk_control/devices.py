@@ -30,6 +30,7 @@ SENSORS: dict[str, Sensor] = {
     "PAW3395SE": Sensor("PAW3395SE", "step50", 100, 18000),
     "PAW3950": Sensor("PAW3950", "step50", 50, 36000),
     "PAW3950Ultra": Sensor("PAW3950Ultra", "ultra", 10, 42000),
+    "PAW3955MASTER": Sensor("PAW3955MASTER", "master6", 50, 40000),
     "PAW3955": Sensor("PAW3955", "step50", 50, 50000),
     "PAW3950DM": Sensor("PAW3950DM", "step50", 50, 36000),
     "PAW3395Ultra": Sensor("PAW3395Ultra", "step50", 100, 30000),
@@ -103,7 +104,7 @@ class Model:
         cannot catch a wrong one: the A9 Ultimate shipped writing every DPI
         value five times too low until its sensor was identified.
         """
-        return self.sensor in SENSORS
+        return self.sensor in SENSORS and self.sensor_profile.family != "master6"
 
 
 # The MAD R family and common VXE R1 variants.  Values are deliberately
@@ -195,7 +196,7 @@ MODELS: tuple[Model, ...] = (
                    "read back and restored; 0.9.1 sensor/DPI and lift-off read "
                    "path confirmed; owner reported settings persisted across "
                    "reconnect on both links, 2026-11-16 (issue #11). "
-                   "Lift-off code 6 remains unmapped."),
+                   "Lift-off code 6 observed, no scale write test."),
     # ATK HUB 3.2.37 maps 1,37 to the PAW3950Ultra 0xFF02 Tri-Mode variant.
     # The owner's 373b:11fe receiver report shows four ultra-encoded DPI
     # stages, the shared settings layout and six standard button records.
@@ -212,14 +213,14 @@ MODELS: tuple[Model, ...] = (
     # tower dongle.  The stage records decode under the PAW3950Ultra encoding
     # (400/800/1600/3200, not the 2000-16000 the step-50 table gives), and the
     # retail specification lists a PAW3950 Ultra.  Polling 1000 Hz, lift-off
-    # level 6 (unmapped), debounce 1 ms, Motion Sync on, ripple off, sleep
+    # level 6 (1.2 mm), debounce 1 ms, Motion Sync on, ripple off, sleep
     # 60 s, rotation off, lighting and the six standard button records.  No
     # performance mode.  The receiver is shared, so the identity is the key.
     Model(2, 115, "ATK A9 NB Ultra", "ATK", "PAW3950Ultra", 8000,
           button_remap=True, support=SUPPORT_EXPERIMENTAL),
     # ATK F1 V3 Ultimate+ (CID/MID 1,62) on the 373b:1278 8K dongle-L.  The
     # owner's raw report (issue #19, firmware 1.21) shows a complete 0xFF02
-    # settings surface: polling 8000 Hz, five DPI stages, lift-off 2.0 mm,
+    # settings surface: polling 8000 Hz, five DPI stages, lift-off code 2,
     # debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation 0/on,
     # lighting and the standard button records.  The stage bytes (07/0f/1f/3f)
     # decode as 400/800/1600/3200 under the step-50 table, matching the
@@ -238,6 +239,14 @@ MODELS: tuple[Model, ...] = (
 # hardware test.  USB IDs are intentionally omitted for shared receivers; the
 # mouse identity (CID/MID) is the reliable key.
 EXPERIMENTAL_MODELS: tuple[Model, ...] = (
+    # OpenMouse identifies the Compx variant and agrees on four-byte Ultra
+    # stages. CID/MID 1,8 on Bitmouse is a different device (ZERO +).
+    Model(1, 8, "ATK F1 Ultimate 2.0", "ATK", "PAW3950Ultra",
+          bottom_button=False, dpi_lighting=False, stage_colors=False,
+          support=SUPPORT_RECOGNISED),
+    # A9 Mini+ only. The F1 V3's existing owner capture uses four-byte rows.
+    Model(1, 52, "ATK A9 Mini+", "ATK", "PAW3955MASTER",
+          dpi_lighting=False, stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 36, "ATK F1 Pro", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 37, "ATK F1 Pro Max", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 38, "ATK X1 Pro", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
@@ -450,6 +459,9 @@ def fallback_name(usb_name: str) -> str:
     return name
 
 
+_FINE_LIFT_OFF = tuple((level, (level + 6) / 10) for level in range(1, 12))
+
+
 @dataclass
 class Capabilities:
     name: str
@@ -471,6 +483,9 @@ class Capabilities:
     bottom_button: bool
     dpi_options: list[int]
     link_ceiling: int = 1000
+
+    def lift_off_mm(self, code: int | None) -> float | None:
+        return next((mm for level, mm in self.lift_off_choices if level == code), None)
 
 
 def capabilities_for(
@@ -494,10 +509,13 @@ def capabilities_for(
         ceiling = 1000
     polling = [hz for _code, hz in POLLING_CODES if hz <= ceiling]
 
-    # The vendor UI exposes 1 mm / 2 mm for the current ATK/VXE mice; PAW3950
-    # and PAW3950DM additionally expose a 0.7 mm option (code 3).
+    # Only curated Compx models use HUB's SilenceHeightUltimate scale.
+    # Bitmouse shares sensor names but uses a separate offset index.
     choices = [(1, 1.0), (2, 2.0)]
-    if sensor.name in ("PAW3950", "PAW3950DM"):
+    if (model is not None and sensor.name in ("PAW3950Ultra", "PAW3955", "PAW3955MASTER")
+            and MODEL_BY_CIDMID.get((model.cid, model.mid)) == model):
+        choices = list(_FINE_LIFT_OFF)
+    elif sensor.name in ("PAW3950", "PAW3950DM"):
         choices.insert(0, (3, 0.7))
     name = model.name if model else fallback_name(usb_name)
     brand = model.brand if model else ("VXE" if "vxe" in usb_name.lower() else "ATK")

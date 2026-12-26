@@ -39,8 +39,8 @@ Status terms:
 ## Ultra Long Range Mode
 
 - Implemented for local Compx V1 profiles through the shared capability
-  resolver: 45 candidates (4 verified, 18 experimental, 23 recognised), five
-  explicit HUB exclusions (`2,67`, `2,72`, `2,73`, `2,77`, `2,83`), and all seven local
+  resolver: 47 candidates (4 verified, 18 experimental, 25 recognised), five
+  explicit HUB exclusions (`2,67`, `2,72`, `2,73`, `2,77`, `2,83`), and all eight local
   Bitmouse V2 profiles disabled.
 - The read-only probe is opt-in (`atkctl caps --probe` or opening the GTK
   Performance page). It is absent from startup, live, battery and hidden/tray
@@ -83,7 +83,7 @@ Status terms:
 | Turn around | Bitmouse B1 bit 16; command `0xBA` | **Safe read-only implementation possible**; needs a real capture |
 | Frame sync | Bitmouse B1 bit 128; command `0xBE` | **Safe read-only implementation possible**; keep distinct from Motion Sync |
 | Angle snapping | No separate local protocol; HUB exposes sensor rotation and straight-line controls | **Insufficient evidence** as a distinct control |
-| Ultra Long Range Mode | HUB `FarDistance`; Compx commands `0x16`/`0x17`; Bitmouse memory 75 and command `0x1b` | **Implemented and verified** on MAD R+ (read, setter acknowledgement, readback, HUB display, restored off). Resolver covers 45 local V1 candidates; five explicit V1 exclusions and all seven local V2 profiles stay unavailable |
+| Ultra Long Range Mode | HUB `FarDistance`; Compx commands `0x16`/`0x17`; Bitmouse memory 75 and command `0x1b` | **Implemented and verified** on MAD R+ (read, setter acknowledgement, readback, HUB display, restored off). Resolver covers 47 local V1 candidates; five explicit V1 exclusions and all eight local V2 profiles stay unavailable |
 | Receiver lighting | HUB `noDongleRGB` metadata and receiver paths | **Vendor implementation identified**; no local receiver-lighting control |
 | Battery and charging | Compx and Bitmouse battery/charging reads | **Implemented and verified** where the device reports values; unknown samples stay unknown |
 | Button remapping and factory reset | Compx and Bitmouse button records; HUB button maps | **Implemented, limited verification**; the left-click lockout and restore-defaults paths are guarded, while macros and custom shortcut restoration are out of scope |
@@ -97,8 +97,8 @@ Status terms:
 
 ## Protocol and inventory scope
 
-- The 58 local profiles all match a HUB Compx or Bitmouse CID/MID. There are
-  231 named HUB identities, including 173 additional read-only names. The 23
+- The 60 local profiles all match a HUB Compx or Bitmouse CID/MID. There are
+  231 named HUB identities, including 171 additional read-only names. The 23
   generic `Mouse` rows and auxiliary upgrade data are not new identities.
 - HUB's Compx filters use FF04 (usage page `65284`). ATK Control's V1 transport
   uses the FF02 report-8 collection, so an FF04 name is not proof that a V1

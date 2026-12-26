@@ -47,7 +47,52 @@ class IdentityTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError):
                         getattr(ctl, method)()
                 self.assertFalse(ctl.transport.mock_calls)
-        self.assertEqual(extra, 173)
+        self.assertEqual(extra, 171)
+
+    def test_f1_ultimate_20_inspects_only_valid_compx_settings(self):
+        ctl = session("v1", (1, 8))
+        ctl.transport.mem[12:16] = protocol.pack_dpi_stage(400, 400, "ultra")
+        state = ctl.read_full()
+        self.assertEqual(state.model_name, "ATK F1 Ultimate 2.0")
+        self.assertEqual(state.stages[0], (400, 400))
+        self.assertFalse(state.telemetry_only)
+        self.assertTrue(state.read_only)
+        self.assertNotIn("writable", state.feature_access.values())
+        with self.assertRaises(ProtocolError):
+            ctl.set_lift_off_code(4)
+        self.assertFalse(ctl.transport.writes)
+        ctl.transport.mem[15] ^= 1
+        state = ctl.read_full()
+        self.assertTrue(state.telemetry_only)
+        self.assertEqual(state.battery, 76)
+        self.assertFalse(state.stages)
+        other = session("v2", (1, 8)).read_full()
+        self.assertTrue(other.telemetry_only)
+        self.assertIn("ZERO", other.model_name)
+
+    def test_a9_mini_plus_reads_master_rows_only_on_compx_1_52(self):
+        ctl = session("v1", (1, 52))
+        mem = ctl.transport.mem
+        for index, dpi in enumerate((400, 800, 1600, 3200)):
+            data = (dpi - 1).to_bytes(2, "little") * 2 + b"\x00"
+            addr = 0x1B00 + index * 6
+            mem[addr:addr + 6] = data + bytes([(0x55 - sum(data)) & 255])
+        state = ctl.read_full()
+        self.assertEqual(state.model_name, "ATK A9 Mini+")
+        self.assertTrue(state.read_only)
+        self.assertFalse(state.telemetry_only)
+        self.assertEqual(state.stages, [(400, 400), (800, 800), (1600, 1600), (3200, 3200)])
+        self.assertEqual(state.dpi, 1600)
+        self.assertNotIn("writable", state.feature_access.values())
+        with self.assertRaises(ProtocolError):
+            ctl.set_stage_dpi(0, 800)
+        self.assertFalse(ctl.transport.writes)
+        mem[0x1B05] ^= 1
+        state = ctl.read_full()
+        self.assertTrue(state.telemetry_only)
+        self.assertFalse(state.stages)
+        self.assertEqual(state.battery, 76)
+        self.assertTrue(session("v1", (1, 31)).read_full().telemetry_only)
 
     def test_duplicate_ids_are_family_specific(self):
         self.assertNotEqual(session("v1", (2, 8)).read_full().model_name,
@@ -321,7 +366,7 @@ class UltraLongRangeTests(unittest.TestCase):
                 expected = hub[2].get("FarDistance") is not False
                 self.assertEqual(available, expected)
                 (allowed if available else excluded).append((model.cid, model.mid))
-        self.assertEqual(len(allowed), 45)
+        self.assertEqual(len(allowed), 47)
         self.assertEqual(set(excluded), {(2, 67), (2, 72), (2, 73), (2, 77), (2, 83)})
         self.assertIn((2, 54), allowed)
         self.assertIn((1, 3), allowed)
@@ -574,6 +619,57 @@ class UltraLongRangeTests(unittest.TestCase):
 
 
 class SurfaceTests(unittest.TestCase):
+    def test_compx_fine_scale_roundtrip(self):
+        for identity in ((1, 3), (1, 62)):
+            ctl = session("v1", identity)
+            ctl.transport.mem[10:12] = pack_pair(6)
+            self.assertEqual(ctl.read_full().lod_mm, 1.2)
+            self.assertFalse(ctl.transport.writes)
+            for code in range(1, 12):
+                with self.subTest(identity=identity, code=code):
+                    mm = (code + 6) / 10
+                    self.assertEqual(ctl.caps.lift_off_choices[code - 1], (code, mm))
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        cli._set_lod(ctl, str(mm))
+                    self.assertEqual(ctl.transport.mem[10:12], pack_pair(code))
+                    self.assertEqual(ctl.state.lod_mm, mm)
+                    self.assertEqual(ctl.read_full().lod_mm, mm)
+
+    def test_fine_scale_rejects_invalid_targets_and_bad_readback(self):
+        ctl = session("v1", (1, 3))
+        ctl.read_full()
+        with self.assertRaises(ProtocolError):
+            cli._set_lod(ctl, "2")
+        with self.assertRaises(ProtocolError):
+            ctl.set_lift_off_code(12)
+        self.assertFalse(ctl.transport.writes)
+        for raw in (pack_pair(3), b"\x06", b"\x06\x00"):
+            ctl = session("v1", (1, 3))
+            ctl.read_full()
+            with patch.object(ctl.transport, "read_eeprom", return_value=raw):
+                with self.assertRaises(ProtocolError):
+                    ctl.set_lift_off_code(6)
+            self.assertNotEqual(ctl.state.lod_mm, 1.2)
+
+    def test_stable_live_poll_does_not_reread_lift_off_or_stages(self):
+        for identity in ((1, 3), (1, 8), (1, 62)):
+            ctl = session("v1", identity)
+            ctl.read_full()
+            with patch.object(ctl.transport, "read_eeprom", wraps=ctl.transport.read_eeprom) as read:
+                ctl.read_live()
+                read.assert_called_once_with(protocol.ADDR_SYSTEM, 10)
+            self.assertFalse(ctl.transport.writes)
+
+    def test_compx_fine_scale_unknown_and_corrupt_values_stay_locked(self):
+        for raw in (pack_pair(0), pack_pair(12), bytes((6, 0))):
+            ctl = session("v1", (1, 3))
+            ctl.transport.mem[10:12] = raw
+            state = ctl.read_full()
+            self.assertIsNone(state.lod_mm)
+            with self.assertRaises(ProtocolError):
+                ctl.set_lift_off_code(4)
+            self.assertFalse(ctl.transport.writes)
+
     def test_unmapped_lift_off_level_cannot_be_overwritten(self):
         ctl = session("v2")
         ctl.transport.config[5] = 5

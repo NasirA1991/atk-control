@@ -291,9 +291,35 @@ sensor comes from ATK HUB's model table (see the reference cross-check above),
 which lists `1,3` as an Ultimate-tier mouse; the table calls that entry
 "ATK Ghost Ultimate" while the USB product string says "ATK A9 Ultimate".
 
-One value still does not match the older map: lift-off reads `6`, outside the
-known 1 mm / 2 mm / 0.7 mm codes, so the UI warns that the stored value is
-unmapped and locks lift-off changes.
+### Compx fine lift-off scale
+
+ATK HUB Web 3.2.38 [selects the fine scale](https://bpcdn.atkgear.com/hub-v3/production/3.2.38/static/SensorOffsetStage-DX8ZkGLT.js)
+for PAW3950Ultra and PAW3955MASTER. Its [lift-off control](https://bpcdn.atkgear.com/hub-v3/production/3.2.38/static/useDevice-BxUJL1w1.js)
+maps levels 1–11 to 0.7–1.7 mm. The [OpenMouse driver](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/hid.ts)
+also uses the checked pair at `0x000a`. ATK Control applies the scale only to
+curated V1 profiles with these sensors. Level 6 means 1.2 mm. Levels outside
+this range stay locked. Existing identity, profile and readback checks apply.
+Tests exercise all eleven levels with a simulated transport. Real hardware
+confirmation of the scale is pending. V2 keeps its own offset interpretation.
+
+### F1 Ultimate 2.0 inspection
+
+The [OpenMouse model list](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/products.ts)
+and HUB agree on Compx `1,8` and PAW3950Ultra. ATK Control uses the existing
+four-byte Ultra decoder for read-only inspection. Invalid system or stage data
+falls back to telemetry. Bitmouse `1,8` identifies an ATK ZERO + instead.
+
+### A9 Mini+ inspection
+
+Compx `1,52` matches the A9 Mini+ identified by both HUB and OpenMouse.
+The [HUB 3.2.38 controller](https://bpcdn.atkgear.com/hub-v3/production/3.2.38/static/filter-D1n9PaaP.js)
+and [OpenMouse codec](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/atk/index.ts)
+use six bytes per stage starting at `0x1b00`. The two little-endian axes store
+DPI minus one before optional doubling (flag bits 0 and 4). The six bytes
+must sum to `0x55` modulo 256. Unknown flags, invalid checksums or values
+outside 50–40000 DPI cause telemetry fallback. No stage writes are enabled.
+The similarly named `1,31` stays telemetry-only. The F1 V3 Ultimate+ uses
+its existing observed four-byte layout pending a separate hardware comparison.
 
 The wired link also proves the 1 kHz cable cap is only a default: the mouse
 itself reported 4000 Hz, so the wired ceiling is now
@@ -309,8 +335,8 @@ dongle, [issue #11](https://github.com/NasirA1991/atk-control/issues/11)):
   `10–42000` DPI range;
 - polling `8000 → 4000 → 8000 Hz` was written, read back and restored;
 - the owner reported settings changes surviving a reconnect on both links;
-- lift-off code `6` is still unmapped; the displayed `2.0 mm` after a write is
-  code `2`, not a mapping for the vendor's code `6`.
+- the older app displayed code `2` as 2.0 mm. The fine scale maps that code
+  to 0.8 mm and the original code `6` to 1.2 mm.
 
 ### Other 0xFF02 identities
 
@@ -443,7 +469,7 @@ These reports describe specific firmware and connections. See the [device list](
 
 CID/MID `1,37`, firmware `3.03`, `0xFF02`, 8K NANO receiver `373b:11fe`.
 
-ATK HUB 3.2.37 maps this exact identity to a PAW3950Ultra. The raw stage records are `27 27 00 07`, `4f 4f 00 b7`, `9f 9f 00 17` and `3f 3f 44 93`. They decode as 400/800/1600/3200 DPI under the ultra encoding; the generic step-50 fallback incorrectly reported 2000/4000/8000/16000. The report has four stages, six standard button records, a readable sensor-mode and rotation row, 8 ms debounce, Motion Sync on, 60 s sleep and lift-off level `6` (unmapped). ATK HUB marks this variant with `noZeroKeyDebounce` and disables DPI RGB, so ATK Control omits 0 ms debounce and hides lighting and stage colours.
+ATK HUB 3.2.37 maps this exact identity to a PAW3950Ultra. The raw stage records are `27 27 00 07`, `4f 4f 00 b7`, `9f 9f 00 17` and `3f 3f 44 93`. They decode as 400/800/1600/3200 DPI under the ultra encoding; the generic step-50 fallback incorrectly reported 2000/4000/8000/16000. The report has four stages, six standard button records, a readable sensor-mode and rotation row, 8 ms debounce, Motion Sync on, 60 s sleep and lift-off level `6` (1.2 mm). ATK HUB marks this variant with `noZeroKeyDebounce` and disables DPI RGB, so ATK Control omits 0 ms debounce and hides lighting and stage colours.
 
 On the receiver, reversible writes with read-back succeeded for polling (1000 to 500 to 1000 and 1000 to 8000 to 1000 Hz), stage 3 DPI (1600 to 1700 to 1600, plus separate X/Y values 1700/1800), active stage 2 to 3 to 2, stage count 4 to 5 to 4, button 4 (Back to Forward to Back) and the factory button reset, debounce, Motion Sync, sleep, ripple, straight-line correction, Basic/Competitive sensor mode, rotation (including 5 degrees) and profile 1 to 2 to 1. All tested values returned to their originals.
 
@@ -461,7 +487,7 @@ The owner in [issue #17](https://github.com/NasirA1991/atk-control/issues/17) co
 
 CID/MID `1,62`, firmware `1.21`, `0xFF02`, 8K dongle `373b:1278`.
 
-The report shows polling 8000 Hz, five stages (400/800/1600/3200/3200, active stage 2), lift-off 2.0 mm, debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation `0` / on, performance mode and the six standard button records. Polling up to 8 kHz, lift-off, debounce, Motion Sync, ripple, sleep, rotation, lighting, Basic/Competitive performance mode, profiles, DPI and stage colours are writable.
+The report shows polling 8000 Hz, five stages (400/800/1600/3200/3200, active stage 2), lift-off code 2 (0.8 mm on the fine scale, originally reported as 2.0 mm), debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation `0` / on, performance mode and the six standard button records. Polling up to 8 kHz, lift-off, debounce, Motion Sync, ripple, sleep, rotation, lighting, Basic/Competitive performance mode, profiles, DPI and stage colours are writable.
 
 The later raw report decodes the stage bytes (`07`/`0f`/`1f`/`3f`) as 400/800/1600/3200 under the step-50 table, matching the PAW3955 Master specification.
 

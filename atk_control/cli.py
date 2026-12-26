@@ -648,7 +648,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("add-stage", help="add a DPI stage (copies the last stage)")
     sub.add_parser("remove-stage", help="remove the last DPI stage")
 
-    p = sub.add_parser("lod", help="set lift-off distance in millimetres (1 or 2)")
+    p = sub.add_parser("lod", help="set lift-off distance in millimetres (model dependent)")
     p.add_argument("value")
 
     p = sub.add_parser("debounce", help="set button debounce in milliseconds")

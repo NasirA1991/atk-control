@@ -14,7 +14,7 @@ ATK A9 Mini,Read-only (HUB identity),PAW3950Ultra,"1, 28",0xFF02
 ATK A9 Mini,Read-only (HUB identity),PAW3950Ultra,"1, 16",0xFF05
 ATK A9 Mini SPRIGATITO Edition,Read-only (HUB identity),PAW3955MASTER,"1, 91",0xFF02
 ATK A9 Mini+,Read-only (HUB identity),PAW3955MASTER,"1, 31",0xFF02
-ATK A9 Mini+,Read-only (HUB identity),PAW3955MASTER,"1, 52",0xFF02
+ATK A9 Mini+,Read-only,PAW3955MASTER,"1, 52",0xFF02
 ATK A9 Mini+,Read-only (HUB identity),PAW3955MASTER,"1, 4",0xFF05
 ATK A9 NB,Read-only (HUB identity),PAW3395SE,"2, 120",0xFF02
 ATK A9 NB Ultra,Experimental,PAW3950Ultra,"2, 115",0xFF02
@@ -77,7 +77,7 @@ ATK F1 LEVIATAN 2.0,Read-only (HUB identity),PAW3950Ultra,"1, 13",0xFF02
 ATK F1 Pro,Read-only,PAW3950,"2, 36",0xFF02
 ATK F1 Pro Max,Read-only,PAW3950,"2, 37",0xFF02
 ATK F1 Ultimate,Read-only,PAW3950Ultra,"2, 42",0xFF02
-ATK F1 Ultimate 2.0,Read-only (HUB identity),PAW3950Ultra,"1, 8",0xFF02
+ATK F1 Ultimate 2.0,Read-only,PAW3950Ultra,"1, 8",0xFF02
 ATK F1 Ultimate 2.0+,Read-only (HUB identity),PAW3955MASTER,"1, 59",0xFF02
 ATK F1 Ultra,Read-only,PAW3950Ultra,"2, 45",0xFF02
 ATK F1 Ultra Max 2.0,Read-only (HUB identity),PAW3395Ultra,"1, 12",0xFF02
