@@ -254,7 +254,7 @@ class ModelTests(unittest.TestCase):
         # model from the USB ID alone.
         self.assertIsNone(devices.model_for(None, None, 0x373B, 0x10C9))
 
-    def test_vxe_r1_s_nk_is_an_experimental_v2_identity(self) -> None:
+    def test_vxe_r1_s_nk_is_a_verified_v2_identity(self) -> None:
         for product_id, product_name in (
             (0x1216, "ATK NK mouse NANO dongle"),
             (0x124D, "ATK VXE R1 S NK"),
@@ -268,7 +268,7 @@ class ModelTests(unittest.TestCase):
                 self.assertEqual(model.name, "VXE R1 S NK")
                 self.assertEqual(model.brand, "VXE")
                 self.assertEqual(model.sensor, "PAW3311")
-                self.assertEqual(model.support, devices.SUPPORT_EXPERIMENTAL)
+                self.assertEqual(model.support, devices.SUPPORT_VERIFIED)
                 self.assertFalse(model.read_only)
                 self.assertEqual(model.max_polling, 1000)
                 self.assertTrue(model.button_remap)
