@@ -637,11 +637,17 @@ def check_game_profiles(application: Adw.Application) -> None:
         ])
         page.library.refresh()
         assert page.library._selected_source() == "Steam"
+        # Switching filters that display the same game must preserve the
+        # dropdown, its signal connection and the saved selection.
+        hero_row = None
         for source in ("Heroic", "Epic Games Store"):
             page.library.launcher.set_selected(page.library._sources.index(source) + 1)
             assert list(page.library._rows) == ["desktop:smoke:hero"]
             if source == "Heroic":
-                page.library._rows["desktop:smoke:hero"].set_selected(2)
+                hero_row = page.library._rows["desktop:smoke:hero"]
+                hero_row.set_selected(2)
+            else:
+                assert page.library._rows["desktop:smoke:hero"] is hero_row
             assert page.library._rows["desktop:smoke:hero"].get_selected() == 2
         page.library.launcher.set_selected(0)
 

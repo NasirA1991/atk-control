@@ -1838,6 +1838,7 @@ class GameList(_SignalHost):
         self._editor: GameEditorDialog | None = None
         self._revision = -1
         self._signature: tuple | None = None
+        self._rows_signature: tuple | None = None
         self._all_games: tuple[GameRecord, ...] = ()
         self._offset = 0
         self._updating = False
@@ -1947,7 +1948,8 @@ class GameList(_SignalHost):
         links = self.page._management_links(active)
         query = self.search.get_text().strip().casefold()
         source = self._selected_source()
-        signature = (self._revision, active, names, self._offset, query, source, self._locked(),
+        locked = self._locked()
+        signature = (self._revision, active, names, self._offset, query, source, locked,
                      self.store.writable, self._scan_available)
         if signature != self._signature:
             self._signature = signature
@@ -1969,13 +1971,23 @@ class GameList(_SignalHost):
                 "Scan your library or add an executable or ROM." if self._scan_available else
                 "Add a game to get started. This installation cannot scan host games."
             )
-            self._disconnect_connections()
-            self._rows.clear()
-            self._file_hints.clear()
-            for child in list(self.listbox):
-                self.listbox.remove(child)
-            for game in games[self._offset:end]:
-                self._append_row(game, active, names)
+            # Keep only the visible page. Include derived file warnings so
+            # a missing file still invalidates a row after a search or scan.
+            page = tuple(games[self._offset:end])
+            plans = tuple(self._row_plan(game) for game in page)
+            rows_signature = (page, plans, tuple(names), active, self.store.writable, locked)
+            if rows_signature != self._rows_signature:
+                # Rebuild only when the displayed rows actually changed;
+                # identical data keeps the existing widgets (focus, selection
+                # and scroll position survive) and skips icon requests.
+                self._rows_signature = rows_signature
+                self._disconnect_connections()
+                self._rows.clear()
+                self._file_hints.clear()
+                for child in list(self.listbox):
+                    self.listbox.remove(child)
+                for game, plan in zip(page, plans):
+                    self._append_row(game, active, names, plan)
         detecting = bool(self.service.launch_mode()) and self._scan_available
         for key, (label, source) in self._file_hints.items():
             hint = " · Choose a game file" if detecting and key in links else ""
@@ -1985,24 +1997,18 @@ class GameList(_SignalHost):
         self._updating = True
         try:
             for key, dropdown in self._rows.items():
-                dropdown.set_selected(links.get(key, 0))
+                selected = links.get(key, 0)
+                if dropdown.get_selected() != selected:
+                    dropdown.set_selected(selected)
         finally:
             self._updating = False
 
-    def _append_row(self, game, active, names):
-        row = Gtk.ListBoxRow(activatable=False)
-        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        line.set_margin_top(9)
-        line.set_margin_bottom(9)
-        line.set_margin_start(14)
-        line.set_margin_end(10)
-        line.append(GameAvatar(game.title, game.id, game.icon, size=36, loader=self._icon_loader).widget)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        text.set_hexpand(True)
-        title = self.window._label(game.title, "row-title")
-        title.set_ellipsize(Pango.EllipsizeMode.END)
-        title.set_tooltip_text(game.title)
-        text.append(title)
+    def _row_plan(self, game) -> tuple[str, bool]:
+        """Subtitle text and file-hint flag for one row.
+
+        This is the backend data work of a row (category labels and local
+        file checks); widget construction in _append_row consumes the plan.
+        """
         source = " · ".join(game.categories)
         needs_file = False
         if not self._scan_available and game.source != "Manual":
@@ -2018,6 +2024,23 @@ class GameList(_SignalHost):
             source += " · Suggestions only"
         if game.missing:
             source += " · Not found in last scan"
+        return source, needs_file
+
+    def _append_row(self, game, active, names, plan):
+        row = Gtk.ListBoxRow(activatable=False)
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        line.set_margin_top(9)
+        line.set_margin_bottom(9)
+        line.set_margin_start(14)
+        line.set_margin_end(10)
+        line.append(GameAvatar(game.title, game.id, game.icon, size=36, loader=self._icon_loader).widget)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.set_hexpand(True)
+        title = self.window._label(game.title, "row-title")
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_tooltip_text(game.title)
+        text.append(title)
+        source, needs_file = plan
         subtitle = self.window._label(source, "row-sub")
         if needs_file and not game.missing:
             self._file_hints[game.id] = (subtitle, source)
