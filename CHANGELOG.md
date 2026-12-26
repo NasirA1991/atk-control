@@ -2,8 +2,8 @@
 
 ## 0.10.3 — 2026-12-26
 
-- Added **experimental support for the VXE R1 S NK** (`0xFF05`, ID 2,9) on the shared 1K receiver and USB cable. The reports in [#36](https://github.com/NasirA1991/atk-control/issues/36) identified the mouse; owner write and persistence checks are still pending ([protocol notes](docs/PROTOCOL.md#r1-s-nk-v2)).
-- Verified the **ATK MAD R+** USB cable on firmware 3.00, including its disconnect/reconnect round-trip. The 8K receiver remains separately verified.
+- Added experimental support for the **VXE R1 S NK** mouse over its receiver and USB cable.
+- Verified the **ATK MAD R+** over USB cable, in addition to its 8K receiver.
 
 ## 0.10.2 — 2026-12-21
 
