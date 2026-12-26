@@ -273,6 +273,35 @@ class TrayLifecycleTests(unittest.TestCase):
             app._apply_state(MouseState(), set(), generation=1)
             app.game_detection.refresh_rule.assert_called_once_with()
 
+    def test_profile_observer_receives_connection_generation_not_edit_generation(self) -> None:
+        app = self._notification_app()
+        worker = _ProfileWorker()
+        worker.generation = 3
+        worker.connection_generation = 2
+        app.worker = worker
+        service = SimpleNamespace(observe=Mock(return_value=False), active_id=None)
+        app.profile_service = service
+        with patch("atk_control.app.config.load", return_value={}):
+            app._apply_state(
+                worker.state, set(), generation=3, connection_generation=2
+            )
+        service.observe.assert_called_once_with(
+            worker.state, worker.device_info, generation=2
+        )
+
+    def test_profile_observer_falls_back_to_edit_generation(self) -> None:
+        app = self._notification_app()
+        worker = _ProfileWorker()
+        worker.generation = 3
+        app.worker = worker
+        service = SimpleNamespace(observe=Mock(return_value=False), active_id=None)
+        app.profile_service = service
+        with patch("atk_control.app.config.load", return_value={}):
+            app._apply_state(worker.state, set(), generation=3)
+        service.observe.assert_called_once_with(
+            worker.state, worker.device_info, generation=3
+        )
+
     def test_preferences_cache_reloads_after_config_changes(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             os.environ, {"XDG_CONFIG_HOME": folder}

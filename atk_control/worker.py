@@ -156,6 +156,7 @@ class DeviceWorker:
         # Set by the app when a game session is watching manual device edits.
         self.on_manual_intent: Callable[[str], None] | None = None
         self._generation = 0
+        self._connection_generation = 0
         self._force_full = False
         self._force_live = False
         self._refresh_id = 0
@@ -578,6 +579,12 @@ class DeviceWorker:
         with self._lock:
             return self._generation
 
+    @property
+    def connection_generation(self) -> int:
+        """Count connection sessions only; setting edits do not advance it."""
+        with self._lock:
+            return self._connection_generation
+
     def save_support_report(self, path: str, include_raw: bool = False) -> None:
         """Queue a read-only support report on the worker thread."""
         with self._lock:
@@ -680,6 +687,7 @@ class DeviceWorker:
             with self._lock:
                 self._waiting_path = None
                 self._generation += 1
+                self._connection_generation += 1
             self._query_misses = 0
             self._online_misses = 0
             now = time.monotonic()
@@ -738,6 +746,7 @@ class DeviceWorker:
             self._state = MouseState()
             self._pending.clear()
             self._generation += 1
+            self._connection_generation += 1
             queued = self._automation_request
             self._automation_request = None
             if self._automation_active is not None:
@@ -1809,6 +1818,7 @@ class DemoWorker:
         self._state = self._demo_state()
         self.on_manual_intent: Callable[[str], None] | None = None
         self._generation = 1
+        self._connection_generation = 1
         self._stop = threading.Event()
 
     @staticmethod
@@ -1887,6 +1897,10 @@ class DemoWorker:
     @property
     def generation(self) -> int:
         return self._generation
+
+    @property
+    def connection_generation(self) -> int:
+        return self._connection_generation
 
     @property
     def can_switch_profiles(self) -> bool:

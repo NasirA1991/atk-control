@@ -94,7 +94,12 @@ def check(window: MainWindow) -> None:
     window.on_state(extras, set(), None)
     assert window.feature_rows["Wheel guard"][1].get_text() == "30 ms"
     assert window.feature_rows["DPI toggle"][1].get_text() == "Off"
-    assert window.feature_rows["DPI lighting"][1].get_text() == "Unavailable"
+    assert "DPI lighting" not in window.feature_rows
+    window.on_state(replace(extras, polling_rate=1000, polling_observed=False), set(), None)
+    assert "Not reported" in window.feature_rows["Polling rate"][1].get_text()
+    window.on_state(replace(extras, polling_rate=1000, polling_observed=True), set(), None)
+    assert "1,000 Hz" in window.feature_rows["Polling rate"][1].get_text()
+    assert "8K LINK" != window.header_status.get_text()
     assert window.extras_note.get_visible()
     assert not window.dash_motion_row.get_visible()
     assert window.metric_values["dpi"].get_text() == "1,600 × 800"
@@ -505,14 +510,12 @@ def check_game_profiles(application: Adw.Application) -> None:
         page.library._search_changed()
         assert page.session_pill.get_text() == ("OFF" if flatpak else "IDLE")
         assert not page.session_status_row.get_visible()
-        assert page.manual.get_label() == "Temporary profile"
+        assert page.manual.get_label() == "Manual session and GameMode"
         assert page.gamemode_options.get_visible()
-        # The GameMode opt-in is grouped with the launch-mode card, not
-        # buried inside the manual-session expander.
-        ancestor = page.gamemode_options.get_parent()
-        while ancestor is not None and ancestor is not page.manual:
-            ancestor = ancestor.get_parent()
-        assert ancestor is None, "GameMode row must not live inside the session expander"
+        assert page.default_row.get_visible() == (not flatpak)
+        assert not page.hero.get_visible()
+        assert page.active_slot.get_text()
+        assert page.gamemode_options.is_ancestor(page.manual.get_child())
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
         assert page.start_button.get_visible()
@@ -683,8 +686,8 @@ def check_game_profiles(application: Adw.Application) -> None:
         page.refresh()
         window._refresh_profile_controls()
         assert page.mouse_actions.get_visible() and page.new_mouse.get_visible()
-        assert page.new_mouse.get_label() == window.profile_identity_new.get_label() == "Set up profiles"
-        assert not page.mouse_choice.get_visible() and not window.profile_identity_dropdown.get_visible()
+        assert page.new_mouse.get_label() == "Set up profiles"
+        assert not page.mouse_choice.get_visible()
         assert not window.profile_name_editor.get_visible()
         with patch.object(worker, "submit") as submit:
             page.new_mouse.emit("clicked")
@@ -694,24 +697,52 @@ def check_game_profiles(application: Adw.Application) -> None:
             page.refresh()
             assert service.active_id is None and page.use_mouse.get_visible()
             window._refresh_profile_controls()
-            assert not page.mouse_choice.get_visible() and not window.profile_identity_dropdown.get_visible()
-            assert page.new_mouse.get_label() == window.profile_identity_new.get_label() == "Start fresh"
-            assert page.use_mouse.get_label() == window.profile_identity_use_saved.get_label() == "Use existing profiles"
+            assert page.mouse_choice.get_visible() and not page.use_mouse.get_sensitive()
+            assert page.new_mouse.get_label() == "New empty setup"
+            assert page.use_mouse.get_label() == "Use for this connection"
+            page.mouse_choice.set_selected(1)
+            assert page.use_mouse.get_sensitive()
             page.use_mouse.emit("clicked")
             assert service.active_id == saved
             assert service.names == ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
+            assert not page.start_button.get_sensitive()
+            assert service.assign_game(first, 3, saved)
             service.observe(weak, worker.device_info, generation=worker.generation + 3)
             window._refresh_profile_controls()
-            window.profile_identity_new.emit("clicked")
-            assert service.active_id and service.active_id != saved
+            page.refresh()
+            assert page.mouse_choice.get_selected() == 0
+            assert service.create_new() != saved
             service.observe(weak, worker.device_info, generation=worker.generation + 4)
             window._refresh_profile_controls()
+            window.setup_button.emit("clicked")
+            assert window.stack.get_visible_child_name() == "game_profiles"
             page.refresh()
-            assert page.mouse_choice.get_visible() and window.profile_identity_dropdown.get_visible()
-            window.profile_identity_dropdown.set_selected(window._profile_candidate_ids.index(saved))
-            window.profile_identity_use_saved.emit("clicked")
+            assert page.mouse_choice.get_visible() and not page.use_mouse.get_sensitive()
+            page.mouse_choice.set_selected(1 + [key for key, _ in page._choices].index(saved))
+            assert service.game(first).title in page.setup_preview.get_text()
+            page.use_mouse.emit("clicked")
             page.refresh()
+            window._refresh_profile_controls()
             assert service.active_id == saved and window.profile_name_editor.get_visible()
+            assert page.change_setup.get_visible()
+            page.change_setup.emit("clicked")
+            assert page.mouse_actions.get_visible() and not page.use_mouse.get_sensitive()
+            page.change_setup.emit("clicked")
+            assert service.active_id == saved
+            if not flatpak:
+                page.default_choice.set_selected(2)
+                assert page._default_dialog and service.store.game_default(saved) is None
+                page._default_dialog.emit("response", "cancel")
+                assert service.store.game_default(saved) is None
+                page.default_choice.set_selected(2)
+                page._default_dialog.emit("response", "apply")
+                assert service.store.game_default(saved) == 2
+                assert service.links() == {first: 3}
+                with patch.object(page, "offer_detection"):
+                    page.library._rows[second].set_selected(5)
+                    assert service.links()[second] == 2
+                    page.library._rows[second].set_selected(0)
+                    assert second not in service.links()
             assert not page.mouse_actions.get_visible() and not window.profile_identity_box.get_visible()
             submit.assert_not_called()
     finally:

@@ -21,6 +21,7 @@ from .game_profiles import (  # noqa: E402
     GameProfileStore,
     default_profile_names,
     effective_target_slot,
+    pairing_token_status,
     profile_name,
 )
 from .game_session import AutoRule, GameSessionManager  # noqa: E402
@@ -279,7 +280,12 @@ class AtkApplication(Adw.Application):
     # -- thread dispatch ---------------------------------------------------
     def _state_from_thread(self, state, changed) -> None:
         generation = getattr(self.worker, "generation", None)
-        GLib.idle_add(self._apply_state, state, changed, generation)
+        connection_generation = getattr(
+            self.worker, "connection_generation", generation
+        )
+        GLib.idle_add(
+            self._apply_state, state, changed, generation, connection_generation
+        )
 
     def _link_from_thread(self, connected: bool, error: str | None) -> None:
         generation = getattr(self.worker, "generation", None)
@@ -471,7 +477,13 @@ class AtkApplication(Adw.Application):
             note.set_body(" · ".join(changes))
             self.send_notification("mouse-settings", note)
 
-    def _apply_state(self, state, changed, generation: int | None = None) -> bool:
+    def _apply_state(
+        self,
+        state,
+        changed,
+        generation: int | None = None,
+        connection_generation: int | None = None,
+    ) -> bool:
         # Ignore a state update that was queued before a disconnect; the link
         # callback is authoritative and must not be overwritten by an older
         # snapshot.
@@ -486,9 +498,15 @@ class AtkApplication(Adw.Application):
         service = self._profile_service()
         if service is not None:
             try:
-                view_changed = service.observe(
-                    state, self._worker_device_info(), generation=generation
+                profile_generation = (
+                    connection_generation
+                    if connection_generation is not None else generation
                 )
+                view_changed = service.observe(
+                    state, self._worker_device_info(), generation=profile_generation
+                )
+                if view_changed and state.via_receiver:
+                    logger.info("Receiver pairing token status: %s", pairing_token_status(state.rf_id))
                 if service.active_id is not None:
                     service.capture_snapshot(state)
             except Exception:

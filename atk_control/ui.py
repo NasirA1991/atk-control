@@ -31,7 +31,6 @@ from .game_profiles import (  # noqa: E402
     normalize_profile_names,
     profile_choice_label,
     profile_name,
-    profile_setup_prompt,
 )
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
@@ -889,8 +888,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.worker = worker
         self._profile_service = profile_service
         self._profile_names_key: tuple[str | None, tuple[str, ...]] | None = None
-        self._profile_candidates_key: tuple[tuple[str, str], ...] | None = None
-        self._profile_candidate_ids: list[str] = []
         self._profile_entries_loading = False
         # These widgets are created when the app supplies a profile service.
         # Older embedders and tests can still build the window without it.
@@ -899,10 +896,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.profile_name_active_labels: list[Gtk.Label] = []
         self.profile_identity_box: Gtk.Box | None = None
         self.profile_identity_label: Gtk.Label | None = None
-        self.profile_identity_actions: Gtk.Box | None = None
-        self.profile_identity_dropdown: Gtk.DropDown | None = None
-        self.profile_identity_use_saved: Gtk.Button | None = None
-        self.profile_identity_new: Gtk.Button | None = None
         self.profile_names_note: Gtk.Label | None = None
         self.profile_save_names: Gtk.Button | None = None
         self._state: MouseState | None = None
@@ -2174,8 +2167,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.feature_separator = Gtk.Separator()
         feature_body.append(self.feature_separator)
         self.feature_rows: dict[str, tuple[Gtk.Box, Gtk.Label]] = {}
-        for title in ("Polling ceiling", "DPI stages", "Button mapping", "Sensor rotation",
-                      "DPI lighting", "Wheel guard", "DPI toggle", "Fast trigger"):
+        for title in ("Polling rate", "Wheel guard", "DPI toggle", "Fast trigger"):
             row = Gtk.Box(spacing=12)
             name = self._label(title, "row-title")
             name.set_hexpand(True)
@@ -2209,16 +2201,23 @@ class MainWindow(Adw.ApplicationWindow):
         support_actions.append(save_support)
         support_actions.append(open_support)
         support_body.append(support_actions)
-        details, body = self._card("Hardware")
+        details, body = self._card()
+        hardware = Gtk.Expander(label="Hardware details")
+        hardware.add_css_class("game-options")
+        body.append(hardware)
+        fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fields.set_margin_top(10)
+        hardware.set_child(fields)
         self.device_values: dict[str, Gtk.Label] = {}
-        for label in ("Model", "Sensor", "Connection", "USB", "CID / MID", "Receiver", "Device revision"):
+        for label in ("Sensor", "USB", "CID / MID", "Receiver ID", "Device revision"):
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             row.append(self._label(label, "row-title"))
             value = self._label("—", "device-value")
             value.set_hexpand(True)
             value.set_halign(Gtk.Align.END)
             row.append(value)
-            body.append(row)
+            value.set_selectable(True)
+            fields.append(row)
             self.device_values[label] = value
         root.append(details)
 
@@ -2274,33 +2273,13 @@ class MainWindow(Adw.ApplicationWindow):
         identity = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         identity_label = self._label("", "row-sub", wrap=True)
         identity.append(identity_label)
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        dropdown = Gtk.DropDown.new_from_strings([])
-        dropdown.set_hexpand(True)
-        dropdown.set_visible(False)
-        self._set_a11y_label(dropdown, "Saved local mouse")
-        identity.append(dropdown)
-        use_saved = Gtk.Button(label="Use existing profiles")
-        use_saved.add_css_class("pill")
-        use_saved.set_visible(False)
-        use_saved.connect("clicked", lambda *_: self._use_saved_profile_identity())
-        actions.append(use_saved)
-        start_new = Gtk.Button(label="Start fresh")
-        start_new.add_css_class("pill")
-        start_new.set_tooltip_text(
-            "Keep existing names and game links separate. Onboard settings stay unchanged."
-        )
-        start_new.connect("clicked", lambda *_: self._start_new_profile_identity())
-        actions.append(start_new)
-        identity.append(actions)
-        identity.set_visible(False)
+        self.setup_button = Gtk.Button(label="Choose game setup")
+        self.setup_button.set_halign(Gtk.Align.START)
+        self.setup_button.connect("clicked", lambda *_: self._select_page("game_profiles"))
+        identity.append(self.setup_button)
         local.append(identity)
         self.profile_identity_box = identity
         self.profile_identity_label = identity_label
-        self.profile_identity_actions = actions
-        self.profile_identity_dropdown = dropdown
-        self.profile_identity_use_saved = use_saved
-        self.profile_identity_new = start_new
 
         self.profile_name_editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         local.append(self.profile_name_editor)
@@ -2844,42 +2823,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.profile_name_editor.set_visible(not show)
         if not show:
             return
-        candidates = view.candidates
-        self.profile_identity_label.set_text(profile_setup_prompt(view))
-
-        signature = tuple((candidate.id, candidate.label) for candidate in candidates)
-        if signature != self._profile_candidates_key:
-            old_id: str | None = None
-            dropdown = self.profile_identity_dropdown
-            if dropdown is not None and self._profile_candidate_ids:
-                selected = dropdown.get_selected()
-                if 0 <= selected < len(self._profile_candidate_ids):
-                    old_id = self._profile_candidate_ids[selected]
-            self._profile_candidate_ids = [candidate.id for candidate in candidates]
-            self._profile_candidates_key = signature
-            if dropdown is not None:
-                labels = [candidate.label for candidate in candidates]
-                dropdown.set_model(Gtk.StringList.new(labels))
-                if labels:
-                    dropdown.set_selected(
-                        self._profile_candidate_ids.index(old_id)
-                        if old_id in self._profile_candidate_ids
-                        else 0
-                    )
-        dropdown = self.profile_identity_dropdown
-        use_saved = self.profile_identity_use_saved
-        start_new = self.profile_identity_new
-        if dropdown is not None:
-            dropdown.set_visible(len(candidates) > 1)
-        if use_saved is not None:
-            use_saved.set_visible(bool(candidates))
-        if start_new is not None:
-            start_new.set_label("Start fresh" if candidates else "Set up profiles")
-            start_new.set_visible(view.can_create)
-        if self.profile_identity_actions is not None:
-            self.profile_identity_actions.set_visible(
-                bool(candidates or (view.can_create and view.active_id is None))
-            )
+        self.profile_identity_label.set_text(
+            "Choose a setup in Game Profiles to show saved slot names and game links."
+            if view.candidates else "Name your slots and link games in Game Profiles."
+        )
+        self.setup_button.set_label("Choose game setup" if view.candidates else "Set up game profiles")
 
     def _refresh_profile_controls(self) -> None:
         service = self._profile_service
@@ -2901,18 +2849,6 @@ class MainWindow(Adw.ApplicationWindow):
             label.set_text("Active" if active_profile == slot else "")
         self._update_profile_name_state()
         self._refresh_profile_identity(view)
-
-    def _use_saved_profile_identity(self) -> None:
-        service = self._profile_service
-        dropdown = self.profile_identity_dropdown
-        if service is None or dropdown is None:
-            return
-        selected = dropdown.get_selected()
-        if selected < 0 or selected >= len(self._profile_candidate_ids):
-            return
-        if service.confirm(self._profile_candidate_ids[selected]):
-            self.toast("Using saved profile names and game links.")
-        self._refresh_profile_controls()
 
     def _start_new_profile_identity(self) -> None:
         service = self._profile_service
@@ -3184,8 +3120,6 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_state_signature = None
         self._last_device_signature = None
         self._profile_names_key = None
-        self._profile_candidates_key = None
-        self._profile_candidate_ids = []
         raw_reports = getattr(self, "include_raw_report", None)
         if raw_reports is not None:
             raw_reports.set_active(False)
@@ -3338,8 +3272,8 @@ class MainWindow(Adw.ApplicationWindow):
     def _update_header(self, state: MouseState, caps) -> None:
         label = "USB"
         if not state.wired:
-            ceiling = caps.link_ceiling
-            label = "8K LINK" if ceiling >= 8000 else ("4K LINK" if ceiling >= 4000 else "1K LINK")
+            label = (f"{state.polling_rate:,} Hz"
+                     if state.polling_observed and not state.telemetry_only else "Wireless")
         self.header_model.set_text(state.connected_name.upper())
         self.set_title(f"ATK Control — {state.connected_name}")
         self.header_status.set_text(label)
@@ -3763,24 +3697,12 @@ class MainWindow(Adw.ApplicationWindow):
         self.feature_summary.set_text(
             f"{self._support_label(state)} · {state.link_label} · FW {state.firmware or 'unknown'}"
         )
-        locked = state.read_only or state.telemetry_only
-        unavailable = "Unavailable"
-        values = {"Polling ceiling": f"{self._caps().link_ceiling:,} Hz"} if not state.telemetry_only else {}
+        values: dict[str, str] = {}
         if not state.telemetry_only:
-            if state.stages:
-                mode = "Read-only" if locked or not state.dpi_writable else (
-                    "Adjustable" if state.supports_stage_count else "Fixed count"
-                )
-                values["DPI stages"] = f"{len(state.stages)} · {mode}"
-            if state.buttons:
-                mode = "Read-only" if locked or not state.supports_button_remap else "Remappable"
-                values["Button mapping"] = f"{len(state.buttons)} slots · {mode}"
-            if state.supports_angle and state.angle_degrees is not None:
-                angle = f"{state.angle_degrees}°"
-                values["Sensor rotation"] = angle if state.angle_enabled else f"Off · saved {angle}"
-            if state.supports_lighting:
-                writable = state.can_write("lighting") if state.feature_access else not locked
-                values["DPI lighting"] = "Available" if writable else "Read-only"
+            rate = f"{state.polling_rate:,} Hz" if state.polling_observed else "Not reported"
+            if state.via_receiver and not state.wired and state.receiver_pid:
+                rate += f" · up to {self._caps().link_ceiling:,} Hz"
+            values["Polling rate"] = rate
         if state.wheel_guard_ms is not None:
             values["Wheel guard"] = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "Off"
         if state.dpi_toggle_enabled is not None:
@@ -3789,19 +3711,15 @@ class MainWindow(Adw.ApplicationWindow):
             left, right = state.fast_trigger
             values["Fast trigger"] = f"Left {'on' if left else 'off'} · Right {'on' if right else 'off'}"
         for title, (row, value) in self.feature_rows.items():
-            row.set_visible(title in values or (
-                not state.telemetry_only and title not in ("Wheel guard", "DPI toggle", "Fast trigger")
-            ))
-            value.set_text(values.get(title, unavailable))
+            row.set_visible(title in values)
+            value.set_text(values.get(title, ""))
         self.extras_note.set_visible(any(k in values for k in ("Wheel guard", "DPI toggle", "Fast trigger")))
-        self.device_values["Model"].set_text(state.connected_name)
         self.device_values["Sensor"].set_text(state.sensor or "—")
-        self.device_values["Connection"].set_text(state.link_label)
         self.device_values["USB"].set_text(f"{state.vendor_id:04x}:{state.product_id:04x}")
         self.device_values["CID / MID"].set_text(state.identity)
-        self.device_values["Receiver"].set_text(
-            f"{state.receiver_name} (0x{state.receiver_pid:04x})" if state.receiver_pid else "—"
-        )
+        receiver = self.device_values["Receiver ID"]
+        receiver.get_parent().set_visible(bool(state.receiver_pid and not state.wired))
+        receiver.set_text(f"0x{state.receiver_pid:04x}" if state.receiver_pid else "")
         self.device_values["Device revision"].set_text(state.usb_bcd or "—")
         self.firmware_value.set_text(state.firmware or "Not reported")
         dongle = state.dongle_firmware

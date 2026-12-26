@@ -39,7 +39,7 @@ def state_signature(state: MouseState) -> tuple:
         state.usb_bcd, state.cid, state.mid, state.receiver_name,
         state.receiver_pid, state.dpi, state.dpi_y, tuple(state.stages),
         tuple(state.stage_colors), state.active_stage, state.stage_count,
-        state.polling_rate, state.lod_code, state.lod_mm, state.debounce_ms,
+        state.polling_rate, state.polling_observed, state.lod_code, state.lod_mm, state.debounce_ms,
         state.motion_sync, state.sleep_seconds, state.ripple_control,
         state.straight_line, state.angle_degrees, state.angle_enabled,
         state.performance_mode, state.sensor_mode,

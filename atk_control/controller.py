@@ -187,6 +187,7 @@ class Controller:
         # Some receivers never answer command 0x03.  Remember consecutive
         # failures so the live poll stops paying for three timeouts each time.
         self._online_misses = 0
+        self._receiver_retry_at = 0.0
 
     # -- lifecycle ---------------------------------------------------------
     def open(self) -> MouseState:
@@ -507,15 +508,16 @@ class Controller:
                 )
         return buttons
 
-    def _read_receiver(self) -> dict | None:
+    def _read_receiver(self, *, full: bool = False) -> dict | None:
         if not self.info.is_receiver:
             return None
-        if self._online_misses >= 3:
-            # This receiver has not answered 0x03 three times in a row; the
-            # link is still up, so stop spending a timeout on it every poll.
+        if self._online_misses >= 3 and (not full or time.monotonic() < self._receiver_retry_at):
             return None
         info = self.transport.receiver_online()
         self._online_misses = 0 if info is not None else self._online_misses + 1
+        if self._online_misses >= 3:
+            # Retry only on an existing full refresh, never on every live poll.
+            self._receiver_retry_at = time.monotonic() + 60
         return info
 
     def online_status(self) -> bool | None:
@@ -660,7 +662,7 @@ class Controller:
 
         state.buttons = self._read_buttons(self.caps.bottom_button and state.vendor_flags.get("BottomButton", True))
 
-        receiver_info = self._read_receiver()
+        receiver_info = self._read_receiver(full=True)
         if receiver_info is not None:
             state.receiver_online = bool(receiver_info["online"])
             state.rf_id = receiver_info["rf_id"]
@@ -728,6 +730,10 @@ class Controller:
         if receiver_info is not None:
             state.receiver_online = bool(receiver_info["online"])
             state.rf_id = receiver_info["rf_id"]
+        elif self._online_misses >= 3:
+            # The receiver stopped confirming its pairing.  Do not carry a
+            # previous token forward as if it still described this mouse.
+            state.rf_id = ""
         if self.model and self._read_profile() != state.profile:
             return self.read_full()
         _check_receiver(self, state)

@@ -230,14 +230,31 @@ def _normalize_rf_id(value: object) -> str:
     """Return a stable three-byte pairing token, or empty when unreliable."""
     if not isinstance(value, str):
         return ""
-    compact = "".join(value.split()).upper()
-    if (
-        len(compact) != 6
-        or any(char not in "0123456789ABCDEF" for char in compact)
-        or compact in {"000000", "FFFFFF"}
-    ):
+    if pairing_token_status(value) != "usable":
         return ""
+    compact = "".join(value.split()).upper()
     return " ".join(compact[index:index + 2] for index in range(0, 6, 2))
+
+
+def pairing_token_status(value: object) -> str:
+    """Classify a receiver pairing token without returning it.
+
+    The result is one of ``missing``, ``placeholder``, ``malformed`` or
+    ``usable``.  This lets a local diagnostic explain why a receiver has no
+    strong identity without printing, hashing or storing the raw token.
+    """
+    if not isinstance(value, str):
+        return "missing" if value is None else "malformed"
+    compact = "".join(value.split()).upper()
+    if not compact:
+        return "missing"
+    if len(compact) != 6 or any(
+        char not in "0123456789ABCDEF" for char in compact
+    ):
+        return "malformed"
+    if compact in {"000000", "FFFFFF"}:
+        return "placeholder"
+    return "usable"
 
 
 def _normalize_hid_unique(value: object) -> str:
@@ -276,18 +293,67 @@ def identity_keys(identity: DeviceIdentity, salt: str) -> tuple[str | None, str]
     return strong, weak
 
 
+def identity_diagnosis(
+    state: MouseState,
+    info: DeviceInfo | None = None,
+    *,
+    resolution: "Resolution | None" = None,
+) -> dict[str, object]:
+    """Return a safe local explanation of the current identity.
+
+    Only booleans, counts and a token classification are returned.  Raw RF
+    tokens, HID serials and keyed digests are deliberately absent so the
+    result can be shown in a terminal or support note.
+    """
+    identity = identity_from_device(state, info)
+    if identity is None:
+        return {
+            "identity_available": False,
+            "link": None,
+            "receiver_pairing_token": "unknown",
+            "strong_identity": False,
+            "automatic_identity_eligible": False,
+            "candidate_count": 0 if resolution is None else len(resolution.candidates),
+            "automatic_selected": bool(
+                resolution is not None and resolution.automatic is not None
+            ),
+        }
+    token = (
+        pairing_token_status(state.rf_id)
+        if identity.link == "receiver" else "not applicable"
+    )
+    return {
+        "identity_available": True,
+        "link": identity.link,
+        "receiver_pairing_token": token,
+        "strong_identity": identity.has_strong,
+        "automatic_identity_eligible": identity.has_strong,
+        "candidate_count": 0 if resolution is None else len(resolution.candidates),
+        "automatic_selected": bool(
+            resolution is not None and resolution.automatic is not None
+        ),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Store records and views
 
 
 @dataclass(frozen=True)
 class EnrollmentSummary:
-    """A safe, display-only summary of one local enrollment."""
+    """A safe, display-only summary of one local enrollment.
+
+    ``link_count`` and the weak-match flag are derived from the existing
+    enrollment record.  Building a summary never reads the game library and
+    never includes raw device identifiers.
+    """
 
     id: str
     names: tuple[str, ...]
     created: float
     matched_strong: bool = False
+    matched_weak: bool = False
+    link_count: int = 0
 
     @property
     def label(self) -> str:
@@ -370,13 +436,7 @@ def profile_setup_prompt(view: ProfileView) -> str:
         if not view.can_create:
             return "Local profile names and game links are unavailable."
         return "Set up profile names and game links on this computer. Onboard settings stay unchanged."
-    if len(view.candidates) == 1:
-        prompt = f"Use the profile names and game links from {view.candidates[0].label}?"
-    else:
-        prompt = "Which saved profile names and game links belong to this mouse?"
-    if view.can_create:
-        prompt += " For a different mouse, choose Start fresh. Your saved profiles stay intact."
-    return prompt
+    return "Choose a setup to see its game links. Your mouse settings stay unchanged."
 
 
 def enrollment_label(summary: EnrollmentSummary) -> str:
@@ -391,9 +451,17 @@ def enrollment_label(summary: EnrollmentSummary) -> str:
         if name != default_profile_name(slot)
     ]
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(summary.created))
-    if custom:
-        return f"{custom[0]} · saved {stamp}"
-    return f"Saved mouse · {stamp}"
+    label = f"{custom[0] if custom else 'Game setup'} · created {stamp}"
+    if summary.link_count <= 0:
+        label += " · no linked games"
+    else:
+        suffix = "game" if summary.link_count == 1 else "games"
+        label += f" · {summary.link_count} linked {suffix}"
+    if summary.matched_strong:
+        label += " · pairing match"
+    elif summary.matched_weak:
+        label += " · model/receiver match"
+    return label
 
 
 def _valid_digest(value: object) -> bool:
@@ -615,6 +683,15 @@ def _validate_enrollment(raw: object) -> dict[str, Any]:
         if not _valid_slot(slot):
             raise ValueError("Game links are invalid.")
         links[game_id] = slot
+    # Only explicitly opted-in games follow the default. Older files have none.
+    default = raw.get("game_default")
+    followers = raw.get("use_default", [])
+    if default is not None and not _valid_slot(default):
+        raise ValueError("Invalid default profile.")
+    if (not isinstance(followers, list) or len(followers) > MAX_GAMES
+            or any(not isinstance(key, str) or key in links for key in followers)
+            or len(set(followers)) != len(followers) or (followers and default is None)):
+        raise ValueError("Invalid default game assignments.")
     automation = _validate_automation(raw.get("automation"))
     detection = _validate_detection(raw.get("detection"))
     return {
@@ -624,6 +701,8 @@ def _validate_enrollment(raw: object) -> dict[str, Any]:
         "names": names,
         "snapshots": validated_snapshots,
         "links": links,
+        "game_default": default,
+        "use_default": list(followers),
         "automation": automation,
         "detection": detection,
     }
@@ -684,7 +763,8 @@ def _validate_document(
         enrollments[enrollment_id] = _validate_enrollment(record)
     games = _validate_game_map(raw.get("games"), known_games)
     for enrollment in enrollments.values():
-        if any(game_id not in games for game_id in enrollment["links"]):
+        if (any(game_id not in games for game_id in enrollment["links"])
+                or any(key not in games for key in enrollment["use_default"])):
             raise ValueError("Game links are invalid.")
     scanned = raw.get("library_scanned")
     if scanned is not None and not _finite_number(scanned):
@@ -866,6 +946,7 @@ class GameProfileStore:
                 id=enrollment_id,
                 names=tuple(record["names"]),
                 created=float(record["created"]),
+                link_count=len(record["links"]) + len(record["use_default"]),
             )
             for enrollment_id, record in records.items()
         ]
@@ -898,10 +979,14 @@ class GameProfileStore:
                 names=tuple(record["names"]),
                 created=float(record["created"]),
                 matched_strong=matched_strong,
+                matched_weak=not matched_strong,
+                link_count=len(record["links"]) + len(record["use_default"]),
             )
             for enrollment_id, (record, matched_strong) in by_id.items()
         ]
-        candidates.sort(key=lambda item: (not item.matched_strong, -item.created))
+        candidates.sort(
+            key=lambda item: (not item.matched_strong, -item.created, item.id)
+        )
         return Resolution(None, tuple(candidates), identity.has_strong)
 
     # -- mutations ---------------------------------------------------------
@@ -1011,7 +1096,8 @@ class GameProfileStore:
             return False
         now = float(time.time() if scanned_at is None else scanned_at)
         candidate = self._candidate(edit_games=True)
-        linked = {key for entry in candidate["enrollments"].values() for key in entry["links"]}
+        linked = {key for entry in candidate["enrollments"].values()
+                  for key in (*entry["links"], *entry["use_default"])}
         seen: set[str] = set()
         for item in candidates:
             try:
@@ -1062,6 +1148,7 @@ class GameProfileStore:
             for game_id, record in candidate["games"].items():
                 if game_id not in seen and not record.get("manual") and not record["missing"]:
                     candidate["games"][game_id] = {**record, "missing": True}
+        self._default_new_games(candidate)
         candidate["library_scanned"] = now
         if len(candidate["games"]) > MAX_GAMES:
             self.error = "Too many games for the local profile file."
@@ -1108,6 +1195,7 @@ class GameProfileStore:
         }
         candidate = self._candidate(edit_games=True)
         candidate["games"][game_id] = _validate_game_record(game_id, record)
+        self._default_new_games(candidate)
         if not self._commit(candidate):
             return None
         return game_id
@@ -1158,6 +1246,8 @@ class GameProfileStore:
         del candidate["games"][game_id]
         for enrollment in candidate["enrollments"].values():
             enrollment["links"].pop(game_id, None)
+            if game_id in enrollment["use_default"]:
+                enrollment["use_default"].remove(game_id)
         return self._commit(candidate)
 
     def set_game_links(
@@ -1179,7 +1269,9 @@ class GameProfileStore:
             self.error = "A linked game is no longer in the local library."
             return False
         candidate = self._candidate()
-        links = candidate["enrollments"][enrollment_id]["links"]
+        record = candidate["enrollments"][enrollment_id]
+        links = record["links"]
+        record["use_default"] = [key for key in record["use_default"] if key not in desired]
         for game_id in list(links):
             if links[game_id] == slot and game_id not in desired:
                 del links[game_id]
@@ -1239,7 +1331,57 @@ class GameProfileStore:
         if not enrollment_id:
             return {}
         record = self._data["enrollments"].get(enrollment_id)
-        return {} if record is None else dict(record["links"])
+        if not record:
+            return {}
+        links = dict(record["links"])
+        if record["use_default"]:
+            links.update(dict.fromkeys(record["use_default"], record["game_default"]))
+        return links
+
+    def _default_new_games(self, candidate: dict[str, Any]) -> None:
+        """Apply only to new library IDs, never re-enroll an excluded rescan."""
+        added = candidate["games"].keys() - self._data["games"].keys()
+        if added:
+            for record in candidate["enrollments"].values():
+                if record["game_default"] is not None:
+                    record["use_default"].extend(sorted(added))
+
+    def game_default(self, enrollment_id: str | None) -> int | None:
+        record = self._data["enrollments"].get(enrollment_id)
+        return record["game_default"] if record else None
+
+    def followers(self, enrollment_id: str | None) -> set[str]:
+        record = self._data["enrollments"].get(enrollment_id)
+        return set(record["use_default"]) if record else set()
+
+    def set_game_default(self, enrollment_id: str, slot: int | None, *, include_existing: bool = False) -> bool:
+        if (not self.writable or enrollment_id not in self._data["enrollments"]
+                or (slot is not None and not _valid_slot(slot))):
+            return False
+        candidate = self._candidate()
+        record = candidate["enrollments"][enrollment_id]
+        if slot is None:
+            record["use_default"] = []
+        elif include_existing and record["game_default"] is None:
+            record["use_default"] = sorted(candidate["games"].keys() - record["links"].keys())
+        record["game_default"] = slot
+        return self._commit(candidate)
+
+    def assign_one(self, enrollment_id: str, key: str, slot: int, *, inherit: bool) -> bool:
+        if (not self.writable or enrollment_id not in self._data["enrollments"]
+                or key not in self._data["games"] or type(slot) is not int
+                or not 0 <= slot <= PROFILE_COUNT or (inherit and (slot or not self.game_default(enrollment_id)))):
+            return False
+        candidate = self._candidate()
+        record = candidate["enrollments"][enrollment_id]
+        record["links"].pop(key, None)
+        if key in record["use_default"]:
+            record["use_default"].remove(key)
+        if inherit:
+            record["use_default"].append(key)
+        elif slot:
+            record["links"][key] = slot
+        return self._commit(candidate)
 
     def automation(self, enrollment_id: str | None) -> dict[str, Any]:
         if not enrollment_id:
@@ -1405,6 +1547,7 @@ class GameProfileService:
             can_create=bool(
                 self._identity is not None
                 and self.store.writable
+                and self._active is None
                 and self._resolution.automatic is None
                 and not any(
                     candidate.matched_strong
@@ -1514,6 +1657,10 @@ class GameProfileService:
 
     def create_new(self) -> str | None:
         if self._identity is None or not self.store.writable:
+            return None
+        if self._active is not None:
+            self.store.error = "A saved mouse is already selected for this connection."
+            self._publish(notify=True)
             return None
         if self._resolution.automatic is not None:
             return None
@@ -1677,28 +1824,19 @@ class GameProfileService:
             return False
         return self.assign_game_for(enrollment, game_id, slot)
 
-    def assign_game_for(self, enrollment_id: str, game_id: str, slot: int) -> bool:
-        """Assign local links for one saved mouse, including offline editing."""
-        if (
-            not enrollment_id
-            or type(slot) is not int
-            or not self.store.writable
-            or enrollment_id not in self.store.enrollments
-        ):
+    def set_game_default(self, enrollment_id: str, slot: int | None, *, include_existing: bool = False) -> bool:
+        if not enrollment_id or enrollment_id != self._active:
             return False
-        if self._active is not None and enrollment_id != self._active:
+        saved = self.store.set_game_default(enrollment_id, slot, include_existing=include_existing)
+        self._resolve()
+        self._publish(notify=True)
+        return saved
+
+    def assign_game_for(self, enrollment_id: str, game_id: str, slot: int, *, inherit: bool = False) -> bool:
+        """Save a specific slot, an explicit exclusion or a default assignment."""
+        if not enrollment_id or (self._active is not None and enrollment_id != self._active):
             return False
-        links = self.store.links(enrollment_id)
-        current = links.get(game_id, 0)
-        if not 0 <= slot <= PROFILE_COUNT or self.game(game_id) is None:
-            return False
-        if current == slot:
-            return True
-        target = slot or current
-        ids = [key for key, value in links.items() if value == target and key != game_id]
-        if slot:
-            ids.append(game_id)
-        saved = self.store.set_game_links(enrollment_id, target, ids)
+        saved = self.store.assign_one(enrollment_id, game_id, slot, inherit=inherit)
         self._publish(notify=True)
         return saved
 

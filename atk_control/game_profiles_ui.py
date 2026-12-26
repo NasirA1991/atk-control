@@ -48,6 +48,43 @@ from .game_profiles import (  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
+# Plain-copy strings for the Game Profiles page.  Kept module-level so the
+# wording can be reviewed and tested independently of the widgets.
+LOCAL_ONLY_NOTE = (
+    "Names and game links are stored on this computer only. "
+    "Choosing a setup does not change the mouse."
+)
+OFFLINE_LINKS_LABEL = "Game links for"
+MANUAL_MODE_SUBTITLE = (
+    "You start and end sessions yourself. No game activity is watched."
+)
+SUGGEST_MODE_SUBTITLE = (
+    "A linked game suggests a profile; you confirm each switch."
+)
+EMPTY_LIBRARY_HINT = "No games yet. Scan your installed games or add one manually."
+NO_GAMES_NOTICE = "No games yet. Scan or add one below to link it to a profile."
+GAMEMODE_SWITCH_SUBTITLE = (
+    "Any app using GameMode can switch to the profile selected above."
+)
+HERO_ACTIVE_CAPTION = "Active profile"
+HERO_TARGET_CAPTION = "Gaming target"
+TARGET_TOOLTIP = (
+    "Profile used by sessions, suggestions and GameMode. "
+    "Each game below can use a different profile."
+)
+
+
+def setup_labels(choices: Sequence[tuple[str, str]]) -> list[str]:
+    """Only add a local ordinal when even the creation time and link count match."""
+    from collections import Counter
+
+    labels = [label.split(" · model/receiver match")[0] for _, label in choices]
+    counts = Counter(labels)
+    return [
+        f"Setup {i} · {label}" if counts[label] > 1 else label
+        for i, label in enumerate(labels, 1)
+    ]
+
 
 class _SignalHost:
     """Disconnect a one-use dialog's signal handlers after it closes."""
@@ -97,6 +134,8 @@ class GameProfilesPage:
         self._offline_id: str | None = None
         self._offline_choices: tuple[tuple[str, str], ...] = ()
         self._offline_updating = False
+        self._default_dialog: Adw.AlertDialog | None = None
+        self._choosing = False
         self._closed = False
         self._build()
         self.refresh()
@@ -126,24 +165,48 @@ class GameProfilesPage:
         self.scroller.connect("unmap", lambda *_: self._hints.stop())
 
     def _build_mouse_choice(self) -> None:
+        self.setup_bar = Gtk.Box(spacing=8)
+        self.active_slot = self.window._label("", "row-title", wrap=True)
+        self.active_slot.set_hexpand(True)
+        self.setup_bar.append(self.active_slot)
+        self.change_setup = Gtk.Button(label="Change setup")
+        self.change_setup.connect("clicked", self._change_setup)
+        self.setup_bar.append(self.change_setup)
+        self.root.append(self.setup_bar)
         self.mouse_actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self._choices: tuple[tuple[str, str], ...] = ()
         self.mouse_choice = Gtk.DropDown.new_from_strings([])
-        self.window._set_a11y_label(self.mouse_choice, "Saved mouse")
+        self.window._set_a11y_label(self.mouse_choice, "Game setup")
         self.mouse_choice.set_hexpand(True)
-        self.use_mouse = Gtk.Button(label="Use existing profiles")
+        self.mouse_choice.set_tooltip_text(
+            "A saved set of local names and game links, not a physical mouse name."
+        )
+        self.use_mouse = Gtk.Button(label="Use for this connection")
+        self.mouse_choice.connect("notify::selected", self._preview_setup)
+        self.setup_preview = self.window._label("", "row-sub", wrap=True)
+        self.use_mouse.set_tooltip_text(
+            "Use the selected saved names and game links for this connection. "
+            "Nothing is written to the mouse."
+        )
         self.use_mouse.connect("clicked", self._confirm_mouse)
         self.new_mouse = Gtk.Button()
+        self.new_mouse.set_tooltip_text(
+            "Save a new set of names and game links on this computer. "
+            "Existing records and the mouse stay unchanged."
+        )
         self.new_mouse.connect("clicked", self._save_mouse)
         self.mouse_actions.append(self.mouse_choice)
+        self.mouse_actions.append(self.setup_preview)
         buttons = Gtk.Box(spacing=8)
         buttons.append(self.use_mouse)
         buttons.append(self.new_mouse)
         self.mouse_actions.append(buttons)
+        self.mouse_note = self.window._label(LOCAL_ONLY_NOTE, "row-sub", wrap=True)
+        self.mouse_actions.append(self.mouse_note)
         self.root.append(self.mouse_actions)
         self.offline_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.offline_actions.set_valign(Gtk.Align.CENTER)
-        self.offline_label = self.window._label("Manage saved mouse", "row-title")
+        self.offline_label = self.window._label(OFFLINE_LINKS_LABEL, "row-title")
         self.offline_mouse_choice = Gtk.DropDown.new_from_strings([])
         self.offline_mouse_choice.set_hexpand(True)
         self.offline_mouse_choice.connect(
@@ -168,14 +231,67 @@ class GameProfilesPage:
             self._offline_id = self._offline_choices[selected][0]
             self.refresh()
 
+    def _change_setup(self, *_args) -> None:
+        self._choosing = not self._choosing
+        self.mouse_choice.set_selected(0)
+        self.refresh()
+
+    def _preview_setup(self, *_args) -> None:
+        index = self.mouse_choice.get_selected() - 1
+        valid = 0 <= index < len(self._choices)
+        self.use_mouse.set_sensitive(valid)
+        self.setup_preview.set_visible(valid)
+        if not valid or not self.service:
+            return
+        key = self._choices[index][0]
+        store = self.service.store
+        names = store.names(key) or ()
+        links = store.links(key)
+        lines = [f"{i} · {name}" for i, name in enumerate(names, 1)
+                 if name != default_profile_name(i)]
+        preview = ["    ".join(lines)] if lines else []
+        for game_id, slot in list(links.items())[:6]:
+            game = self.service.game(game_id)
+            if game:
+                preview.append(f"{game.title} → {profile_choice_label(names, slot)}")
+        if len(links) > 6:
+            preview.append(f"and {len(links)-6} more")
+        if store.detection(key).get("automatic") or store.automation(key).get("enabled"):
+            preview.append("Includes automatic switching when available.")
+        self.setup_preview.set_text("\n".join(preview) or "No custom names or game links yet.")
+
     def _save_mouse(self, *_args) -> None:
-        if self.service and self.service.view.can_create:
+        if not self.service or not self.service.view.can_create:
+            return
+        if not self._choices:
             self.window._start_new_profile_identity()
             self.refresh()
+            return
+        revision = self.service.revision
+        dialog = Adw.AlertDialog(
+            heading="Create an empty setup?",
+            body="Your other setups stay on this computer. The mouse will keep its current settings.",
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("create", "Create setup")
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+
+        def create(_dialog, response):
+            if (response == "create" and not self._closed and self.service
+                    and self.service.revision == revision and self.service.view.can_create):
+                self.window._start_new_profile_identity()
+                self.refresh()
+
+        dialog.connect("response", create)
+        dialog.present(self.window)
 
     def _confirm_mouse(self, *_args) -> None:
-        index = self.mouse_choice.get_selected()
-        if index < len(self._choices) and self.service and not self.service.active_id:
+        index = self.mouse_choice.get_selected() - 1
+        if 0 <= index < len(self._choices) and self.service and (not self.service.active_id or self._choosing):
+            if self._selector_locked(self._session_view()):
+                return
+            self._choosing = False
             if not self.service.confirm(self._choices[index][0]):
                 self.window.toast("Check which mouse is connected and try again.")
             self.refresh()
@@ -186,28 +302,31 @@ class GameProfilesPage:
         choices = tuple((item.id, item.label) for item in view.candidates)
         if choices != self._choices:
             old_id: str | None = None
-            selected = self.mouse_choice.get_selected()
+            selected = self.mouse_choice.get_selected() - 1
             if 0 <= selected < len(self._choices):
                 old_id = self._choices[selected][0]
             self._choices = choices
-            labels = [label for _, label in choices]
-            self.mouse_choice.set_model(Gtk.StringList.new(labels))
-            if labels:
-                self.mouse_choice.set_selected(
-                    next(
-                        (index for index, (candidate_id, _label) in enumerate(choices)
-                         if candidate_id == old_id),
-                        0,
-                    )
-                )
+            self.mouse_choice.set_model(Gtk.StringList.new(["Choose a setup…", *setup_labels(choices)]))
+            selected = next((i + 1 for i, (key, _) in enumerate(choices) if key == old_id), 0)
+            self.mouse_choice.set_selected(selected)
+        if not active:
+            self._choosing = False
+        elif not self._choosing and self.mouse_choice.get_selected():
+            self.mouse_choice.set_selected(0)
+        locked = self._selector_locked(self._session_view())
+        self.change_setup.set_visible(bool(active and len(choices) > 1 and not locked))
+        self.change_setup.set_label("Cancel" if self._choosing else "Change setup")
         self.mouse_actions.set_visible(bool(
-            self.window._connected and not active and view.identity_available
-            and self.service.store.writable and (choices or view.can_create)
+            self.window._connected and (not active or (self._choosing and not locked))
+            and view.identity_available and self.service.store.writable and (choices or view.can_create)
         ))
-        self.mouse_choice.set_visible(len(choices) > 1)
+        self.mouse_choice.set_visible(bool(choices))
         self.use_mouse.set_visible(bool(choices))
         self.new_mouse.set_visible(view.can_create)
-        self.new_mouse.set_label("Start fresh" if choices else "Set up profiles")
+        self.new_mouse.set_label("New empty setup" if choices else "Set up profiles")
+        self.mouse_note.set_visible(bool(choices and self._choosing))
+        if not choices:
+            self.setup_preview.set_visible(False)
         offline: tuple[tuple[str, str], ...] = ()
         if not self.window._connected:
             offline = tuple(
@@ -218,15 +337,15 @@ class GameProfilesPage:
             self.offline_actions.set_visible(True)
             ids = [candidate_id for candidate_id, _label in offline]
             if self._offline_id not in ids:
-                self._offline_id = ids[0]
+                self._offline_id = None
             if offline != self._offline_choices:
                 self._offline_choices = offline
                 self._offline_updating = True
                 try:
-                    self.offline_mouse_choice.set_model(
-                        Gtk.StringList.new([label for _id, label in offline])
+                    self.offline_mouse_choice.set_model(Gtk.StringList.new(setup_labels(offline)))
+                    self.offline_mouse_choice.set_selected(
+                        ids.index(self._offline_id) if self._offline_id else Gtk.INVALID_LIST_POSITION
                     )
-                    self.offline_mouse_choice.set_selected(ids.index(self._offline_id))
                 finally:
                     self._offline_updating = False
         else:
@@ -336,7 +455,7 @@ class GameProfilesPage:
         self.gamemode_options.append(Gtk.Separator())
         self.gamemode_options.append(self.window._setting_row(
             "Start automatically with GameMode",
-            "Any app using GameMode can activate the profile selected under Temporary profile.",
+            GAMEMODE_SWITCH_SUBTITLE,
             self.auto_switch,
         ))
 
@@ -345,14 +464,14 @@ class GameProfilesPage:
         detection_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         detection_text.set_hexpand(True)
         self.detection_title = self.window._label(
-            "When a game starts", "row-title"
+            "When a linked game starts", "row-title"
         )
         self.detection_subtitle = self.window._label("", "row-sub", wrap=True)
         detection_text.append(self.detection_title)
         detection_text.append(self.detection_subtitle)
         detection.append(detection_text)
         self.launch_mode = Gtk.DropDown.new_from_strings([
-            "Manual", "Suggest profile", "Switch automatically",
+            "Manual", "Ask before switching", "Switch automatically",
         ])
         self._requested_mode = 1
         self.launch_mode.set_valign(Gtk.Align.CENTER)
@@ -366,9 +485,14 @@ class GameProfilesPage:
         detection.append(self.include_files)
         detection.append(self.launch_mode)
         body.append(detection)
-        # Automatic-switching controls live with the launch-mode row that
-        # governs them, not inside the manual-session expander below.
-        body.append(self.gamemode_options)
+        self.default_choice = Gtk.DropDown.new_from_strings(["Off"])
+        self.default_choice.connect("notify::selected", self._default_changed)
+        self.window._set_a11y_label(self.default_choice, "Default gaming profile")
+        self.default_row = self.window._setting_row(
+            "Default gaming profile", "Individual game assignments take priority.", self.default_choice
+        )
+        body.append(self.default_row)
+        self.controls = card
         self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         body.append(self.options)
         self.root.append(card)
@@ -444,11 +568,12 @@ class GameProfilesPage:
         self.session_pill.set_valign(Gtk.Align.CENTER)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         card.append(body)
+        body.append(self.session_target)
+        body.append(self.gamemode_options)
         self.session_status = self.window._label(
             "No gaming session active.", "row-title", wrap=True
         )
         self.session_detail = self.window._label("", "row-sub", wrap=True)
-        body.append(self.session_target)
         status = Gtk.Box(spacing=8)
         status.append(self.session_pill)
         status.append(self.session_status)
@@ -482,7 +607,7 @@ class GameProfilesPage:
         body.append(session_row)
         self.session_actions = actions
         self.session_card = card
-        self.manual = Gtk.Expander(label="Temporary profile")
+        self.manual = Gtk.Expander(label="Manual session and GameMode")
         self.manual.set_child(card)
         self.manual.add_css_class("game-options")
         self.options.append(self.manual)
@@ -501,6 +626,8 @@ class GameProfilesPage:
         if self._target_locked(view) and view.target is not None:
             return view.target
         stored = self.service.target_slot()
+        if stored is None and not self.service.automation_enabled():
+            return None
         state = self.window._state
         current = state.profile if state is not None else None
         return effective_target_slot(stored, current)
@@ -569,7 +696,7 @@ class GameProfilesPage:
             return None
         ids = [summary.id for summary in summaries]
         if self._offline_id not in ids:
-            self._offline_id = ids[0]
+            self._offline_id = None
         return self._offline_id
 
     def _management_id(self) -> str | None:
@@ -770,7 +897,7 @@ class GameProfilesPage:
             "OFF",
             "offline",
             "",
-            "Start a session; End and restore returns when you finish.",
+            "Choose a profile and start a session. Use Return to switch back.",
         )
 
     def _refresh_session(self, view) -> None:
@@ -844,7 +971,8 @@ class GameProfilesPage:
             and not view.auto_locked
             and (view.auto_enabled or (can_identify and self.window.worker.can_switch_profiles))
         )
-        self.auto_switch.set_sensitive(can_toggle and not linked)
+        chosen = self._effective_target() is not None
+        self.auto_switch.set_sensitive(can_toggle and not linked and (chosen or view.auto_enabled))
         self.gamemode_options.set_visible(not linked and not self._target_locked(view))
         if view.auto_locked:
             toggle_tip = "End the active gaming session before changing automatic switching."
@@ -860,7 +988,10 @@ class GameProfilesPage:
             toggle_tip = "Opt-in: use the selected profile while GameMode is active."
         self.auto_switch.set_tooltip_text(toggle_tip)
 
-        self.start_button.set_sensitive(bool(view.can_start_manual))
+        self.start_button.set_sensitive(bool(view.can_start_manual and chosen))
+        self.end_button.set_label(
+            f"Return to {profile_choice_label(names, view.baseline)}" if view.baseline else "End session"
+        )
         self.end_button.set_sensitive(bool(view.can_end))
         show_end = bool(
             view.source in ("manual", "gamemode", "linked")
@@ -1104,7 +1235,8 @@ class GameProfilesPage:
         manager = self._manager()
         if manager is None:
             return
-        if not manager.manual_start():
+        target = self._effective_target()
+        if target is None or not manager.manual_start(target=target):
             self.window.toast(
                 manager.view.message or "Could not start a gaming session."
             )
@@ -1183,7 +1315,7 @@ class GameProfilesPage:
                 self.window.toast(
                     "End the current session, then turn off GameMode switching."
                     if self._target_locked(self._session_view())
-                    else "Turn off “Start automatically with GameMode” under “When a game starts”."
+                    else "Turn off automatic GameMode switching under “Manual session and GameMode”."
                 )
                 return
             if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):
@@ -1302,7 +1434,7 @@ class GameProfilesPage:
         elif controller is None:
             subtitle = "Game detection is unavailable."
         elif not mode:
-            subtitle = ""
+            subtitle = MANUAL_MODE_SUBTITLE
         elif view is None or view.state == TITLE_OFF:
             subtitle = "Link a Steam game or choose a game file."
         elif view.state != TITLE_WATCHING:
@@ -1316,7 +1448,13 @@ class GameProfilesPage:
         elif mode == 2:
             subtitle = "Restores your profile on exit. Some games only support suggestions."
         else:
-            subtitle = ""
+            subtitle = SUGGEST_MODE_SUBTITLE
+        if active and not self.service.view.strong_identity and not self._detection_platform_blocked:
+            subtitle = (subtitle + " " if subtitle else "") + (
+                "Automatic switching needs a unique mouse ID, which this connection did not provide."
+            )
+        elif self.service.automation_enabled() and not mode:
+            subtitle = "GameMode switching is enabled below. Linked games are not monitored."
         self.detection_subtitle.set_text(subtitle)
         self.detection_subtitle.set_visible(bool(subtitle))
         self._refresh_detection_card(view, bool(mode))
@@ -1409,7 +1547,7 @@ class GameProfilesPage:
                 can_start = bool(session is not None and session.can_start_manual)
                 if can_start:
                     self.detected_detail.set_text(
-                        "Start a temporary session; End and restore returns when you finish."
+                        "Start a temporary session. Use Return to switch back when finished."
                     )
                 else:
                     self.detected_detail.set_text(
@@ -1493,10 +1631,16 @@ class GameProfilesPage:
 
         busy = self._target_locked(view)
         self.hero.set_visible(busy)
-        self.session_target.set_visible(not busy)
+        current = self._current_profile_slot()
+        self.active_slot.set_text(f"Active profile · {profile_choice_label(names, current)}"
+                                  if current and self.window._connected else "")
+        self.setup_bar.set_visible(bool(self.window._connected and not busy and (current or self.change_setup.get_visible())))
+        self.controls.set_visible(bool(active or busy))
+        self.default_row.set_visible(bool(active and not busy and not self._detection_platform_blocked))
+        self.session_target.set_visible(not busy and active is not None)
         # Keep the session selector accessible even if the suggestion card
         # already offers the same action as Start.
-        self.manual.set_label("Current session" if busy else "Temporary profile")
+        self.manual.set_label("Current session" if busy else "Manual session and GameMode")
         show = busy or bool(view and (view.message or view.auto_start_scheduled)) or bool(
             hint and not self.detection_card.get_visible())
         if show != self._session_open:
@@ -1518,8 +1662,8 @@ class GameProfilesPage:
         current = state.profile if connected and state.profile else None
         view = self._session_view()
         returning = self._target_locked(view) and view.baseline is not None
-        self.current_caption.set_text("Return to" if returning else "Current")
-        self.target_caption.set_text("In game" if returning else "Gaming profile")
+        self.current_caption.set_text("Return to" if returning else HERO_ACTIVE_CAPTION)
+        self.target_caption.set_text("In game" if returning else HERO_TARGET_CAPTION)
         if returning:
             current = view.baseline
         current_label = profile_name(names, current) if current else "—"
@@ -1568,10 +1712,12 @@ class GameProfilesPage:
         self._target_updating = True
         try:
             if signature != self._names_signature:
+                self.default_choice.set_model(Gtk.StringList.new(["Off", *labels]))
                 self._names_signature = signature
-                self.target_dropdown.set_model(Gtk.StringList.new(labels))
-            if target is not None:
-                self.target_dropdown.set_selected(target - 1)
+                self.target_dropdown.set_model(Gtk.StringList.new([*labels, "Choose profile…"]))
+            self.default_choice.set_selected(self.service.store.game_default(active) or 0)
+            self.default_choice.set_sensitive(bool(active and self.service.store.writable and not locked))
+            self.target_dropdown.set_selected(target - 1 if target else PROFILE_COUNT)
             self.target_dropdown.set_sensitive(
                 bool(active is not None and self.service.store.writable and not locked)
             )
@@ -1580,7 +1726,7 @@ class GameProfilesPage:
                 "The target is locked while a session is pending or active."
                 if locked
                 else (
-                "Profile for manual sessions and GameMode"
+                TARGET_TOOLTIP
                 if active is not None
                 else "Choose your mouse first"
                 )
@@ -1588,11 +1734,64 @@ class GameProfilesPage:
         finally:
             self._target_updating = False
 
+    def _default_changed(self, dropdown, *_args) -> None:
+        if self._target_updating or not self.service or self._default_dialog:
+            return
+        service = self.service
+        key = service.active_id
+        slot = dropdown.get_selected()
+        old = service.store.game_default(key)
+        if not key or slot > PROFILE_COUNT or slot == (old or 0):
+            return
+        self._target_updating = True
+        dropdown.set_selected(old or 0)
+        self._target_updating = False
+        if not dropdown.get_sensitive() or self._selector_locked(self._session_view()):
+            return
+        count = service.game_count() - len(service.links())
+        revision = service.store.library_revision
+        mode = service.launch_mode()
+        if slot:
+            heading = f"Use {profile_choice_label(service.names, slot)} as the default?"
+            detail = ("New games added or scanned into your shared library will use this profile for this setup. "
+                      "Specific assignments stay unchanged. ")
+            if old:
+                detail += "Games already using the default will follow this change. "
+            detail += ("Supported games may switch the mouse automatically." if mode == 2 else
+                       "You still decide when to switch.")
+        else:
+            heading = "Turn off the gaming default?"
+            detail = "Games using the default will become unlinked. Specific assignments stay unchanged."
+        dialog = Adw.AlertDialog(heading=heading, body=detail)
+        include = Gtk.CheckButton(label=f"Also include existing unlinked games ({count})")
+        if not old and count:
+            dialog.set_extra_child(include)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("apply", "Apply")
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        self._default_dialog = dialog
+
+        def apply(_dialog, response):
+            self._default_dialog = None
+            if response != "apply" or self._closed:
+                return
+            if (key != service.active_id or revision != service.store.library_revision
+                    or mode != service.launch_mode() or service.store.game_default(key) != old
+                    or self._selector_locked(self._session_view())
+                    or not service.set_game_default(key, slot or None, include_existing=include.get_active())):
+                self.window.toast("Setup changed or unavailable. Check the current setup and try again.")
+            self.refresh()
+
+        dialog.connect("response", apply)
+        dialog.present(self.window)
+
     def _target_changed(self, *_args) -> None:
         if self._target_updating or self.service is None:
             return
         selected = self.target_dropdown.get_selected()
         if selected < 0 or selected >= PROFILE_COUNT:
+            self._refresh_targets(self.service.active_id, self.service.names, self._effective_target())
             return
         if self._selector_locked(self._session_view()):
             self._refresh_targets(
@@ -1619,7 +1818,7 @@ class GameProfilesPage:
         elif not self.window._connected:
             if self.service.store.summaries():
                 text = (
-                    "No mouse connected. Choose a saved mouse below to manage "
+                    "Mouse disconnected. Choose a setup below to edit "
                     "its local links."
                 )
             else:
@@ -1631,6 +1830,8 @@ class GameProfilesPage:
             text = profile_setup_prompt(self.service.view)
         elif state is not None and (state.read_only or state.telemetry_only):
             text = "This mouse is read-only. Local linking and previews remain available; switching is unavailable."
+        elif not self.service.game_count():
+            text = NO_GAMES_NOTICE
         elif self.service.store.error:
             text = self.service.store.error
         self.notice_label.set_text(text)
@@ -1648,6 +1849,8 @@ class GameProfilesPage:
 
     def close(self) -> None:
         self._closed = True
+        if self._default_dialog:
+            self._default_dialog.close()
         self._hints.stop()
         if self.library is not None:
             self.library.close()
@@ -1946,10 +2149,12 @@ class GameList(_SignalHost):
         active = self.page._management_id()
         names = self.page._display_names()
         links = self.page._management_links(active)
+        default = self.store.game_default(active)
+        followers = self.store.followers(active) if default else set()
         query = self.search.get_text().strip().casefold()
         source = self._selected_source()
         locked = self._locked()
-        signature = (self._revision, active, names, self._offset, query, source, locked,
+        signature = (self._revision, active, default, names, self._offset, query, source, locked,
                      self.store.writable, self._scan_available)
         if signature != self._signature:
             self._signature = signature
@@ -1968,14 +2173,14 @@ class GameList(_SignalHost):
             self.listbox.set_visible(bool(total))
             self.empty_label.set_text(
                 "No matching games." if query else
-                "Scan your library or add an executable or ROM." if self._scan_available else
+                EMPTY_LIBRARY_HINT if self._scan_available else
                 "Add a game to get started. This installation cannot scan host games."
             )
             # Keep only the visible page. Include derived file warnings so
             # a missing file still invalidates a row after a search or scan.
             page = tuple(games[self._offset:end])
             plans = tuple(self._row_plan(game) for game in page)
-            rows_signature = (page, plans, tuple(names), active, self.store.writable, locked)
+            rows_signature = (page, plans, tuple(names), active, default, self.store.writable, locked)
             if rows_signature != self._rows_signature:
                 # Rebuild only when the displayed rows actually changed;
                 # identical data keeps the existing widgets (focus, selection
@@ -1997,7 +2202,7 @@ class GameList(_SignalHost):
         self._updating = True
         try:
             for key, dropdown in self._rows.items():
-                selected = links.get(key, 0)
+                selected = PROFILE_COUNT + 1 if key in followers else links.get(key, 0)
                 if dropdown.get_selected() != selected:
                     dropdown.set_selected(selected)
         finally:
@@ -2051,7 +2256,11 @@ class GameList(_SignalHost):
         labels = [
             profile_choice_label(names, slot) for slot in range(1, PROFILE_COUNT + 1)
         ]
-        dropdown = Gtk.DropDown.new_from_strings(["No profile", *labels])
+        default = self.store.game_default(active)
+        if default:
+            labels.append(f"Default · {profile_name(names, default)}")
+        unlinked = ("Keep current" if default else "Not linked") if active else "Choose setup"
+        dropdown = Gtk.DropDown.new_from_strings([unlinked, *labels])
         dropdown.set_valign(Gtk.Align.CENTER)
         dropdown.set_sensitive(bool(active and self.store.writable and not self._locked()))
         self.window._set_a11y_label(dropdown, f"Profile for {game.title}")
@@ -2074,7 +2283,9 @@ class GameList(_SignalHost):
         if self._updating or self._closed or self._rows.get(key) is not dropdown:
             return
         slot = dropdown.get_selected()
-        if self._locked() or not self.service.assign_game_for(active, key, slot):
+        inherit = slot == PROFILE_COUNT + 1
+        if (self._locked() or active != self.page._management_id()
+                or not self.service.assign_game_for(active, key, 0 if inherit else slot, inherit=inherit)):
             self.refresh()
             self.window.toast(self.store.error or "Could not save the profile link.")
             return

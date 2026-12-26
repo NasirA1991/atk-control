@@ -241,7 +241,7 @@ class GameProfilesReadinessTests(unittest.TestCase):
 
     def test_saved_mouse_selection_survives_a_label_refresh(self) -> None:
         mouse_choice = Mock()
-        mouse_choice.get_selected.return_value = 1
+        mouse_choice.get_selected.return_value = 2
         candidates = [
             SimpleNamespace(id="first", label="First mouse"),
             SimpleNamespace(id="second", label="Second mouse"),
@@ -260,6 +260,10 @@ class GameProfilesReadinessTests(unittest.TestCase):
             mouse_choice=mouse_choice,
             _choices=(("first", "Old label"), ("second", "Old label")),
             mouse_actions=Mock(),
+            change_setup=Mock(),
+            mouse_note=Mock(),
+            _selector_locked=Mock(return_value=False),
+            _session_view=Mock(return_value=None),
             use_mouse=Mock(),
             new_mouse=Mock(),
             offline_actions=Mock(),
@@ -271,7 +275,7 @@ class GameProfilesReadinessTests(unittest.TestCase):
         )
         GameProfilesPage._refresh_mouse_choice(page, None)
         mouse_choice.set_model.assert_called_once()
-        mouse_choice.set_selected.assert_called_once_with(1)
+        mouse_choice.set_selected.assert_called_once_with(2)
 
     def test_automatic_detection_refusal_explains_the_current_session_lock(self) -> None:
         service = SimpleNamespace(
@@ -293,7 +297,7 @@ class GameProfilesReadinessTests(unittest.TestCase):
         dropdown.get_selected.return_value = 2
         GameProfilesPage._launch_mode_changed(page, dropdown, None)
         page.window.toast.assert_called_once_with(
-            "Turn off “Start automatically with GameMode” under “When a game starts”."
+            "Turn off automatic GameMode switching under “Manual session and GameMode”."
         )
         page.window.toast.reset_mock()
         page._session_view.return_value = SimpleNamespace(source="manual", phase="active")
@@ -320,7 +324,7 @@ class GameProfilesReadinessTests(unittest.TestCase):
         )
         self.assertEqual(
             detail,
-            "Start a session; End and restore returns when you finish.",
+            "Choose a profile and start a session. Use Return to switch back.",
         )
 
 

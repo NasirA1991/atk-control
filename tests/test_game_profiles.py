@@ -483,7 +483,7 @@ class StoreTests(unittest.TestCase):
         assert enrollment_id is not None
         assert summary.set_names(enrollment_id, ["Everyday", "Competitive", "Profile 3", "Profile 4"])
         selected = summary.summaries()[0]
-        self.assertTrue(selected.label.startswith("Everyday · saved "))
+        self.assertTrue(selected.label.startswith("Everyday · created "))
         self.assertEqual(selected.names[1], "Competitive")
 
     def test_scan_merge_preserves_user_overrides_and_never_touches_manuals(self) -> None:

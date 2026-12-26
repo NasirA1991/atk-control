@@ -25,14 +25,31 @@ command itself still uses the onboard number.
 
 ## Set up
 
-1. Open **Game Profiles**. ATK Control recognizes a unique mouse automatically. If prompted, choose **Set up profiles** for first use. For a returning mouse, select its entry if several are listed and choose **Use existing profiles**. Choose **Start fresh** for a different mouse to keep its names and links separate. Neither choice changes onboard settings or erases earlier records.
+1. Open **Game Profiles**. ATK Control recognizes a unique mouse automatically. If prompted, choose **Set up profiles** for first use. For a returning mouse, preview the linked games and choose **Use for this connection**. Choose **New empty setup** for a different mouse to keep its names and links separate. Neither choice changes onboard settings or erases earlier records.
 2. Choose **Scan for games** on a native installation or **Add game** to select a file. Search by title or use **All games** to filter the list.
-3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **No profile** to unlink it.
-4. Choose **When a game starts** to control switching. Detection is optional.
+3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **Not linked** or **Keep current** to remove the link.
+4. Choose **When a linked game starts** to control switching. Detection is optional.
 
 To change the active profile, click **Onboard profile** on **Overview**. Selecting a different profile switches the mouse. Adjust DPI, buttons or performance there using the usual pages. Switch back to your everyday profile when finished.
 
 To see a preview or rename a slot, expand **Onboard profiles** and select **View or rename**. An empty name restores the default label. Renaming keeps all game links. The active profile shows live readings. Other slots show the most recent readings available.
+
+### Default gaming profile
+
+Choose **Default gaming profile** to assign a slot to games newly added to
+the shared library for this setup. Existing unlinked games stay unlinked
+unless you check the box in the confirmation dialog. Explicit assignments
+stay in place. This action never enables detection or automatic switching.
+
+For each game, choose **Default** to follow that slot, a specific profile to
+override it, or **Keep current** to leave the mouse alone for that game.
+Rescanning keeps exclusions. Turning the default off unlinks games following
+it. Games with specific profiles keep those links.
+
+The default applies only to library entries. Detection still depends on
+the launch evidence listed below. A manual session and GameMode use the
+separate **Switch to** selection. A shared GameMode signal cannot identify
+or exclude an individual game.
 
 ### Find games by launcher or store
 
@@ -48,11 +65,11 @@ The scanner uses local metadata, including [Heroic shortcut runners](https://git
 
 ## Sessions
 
-### Temporary profile
+### Manual session and GameMode
 
-For a one-off switch without linking a game, expand **Temporary profile**,
+For a one-off switch without linking a game, expand **Manual session and GameMode**,
 choose a profile under **Switch to** and click **Start session**. The page locks the target while the session is starting, active or restoring.
-**End and restore** returns to the profile that was active when the session
+**Return to…** returns to the profile that was active when the session
 started.
 
 ![Choosing a temporary profile](screenshots/game-temporary.png)
@@ -60,16 +77,16 @@ started.
 ![Current session](screenshots/game-active.png)
 
 A manual session is still available if you edit settings while it is active.
-**End and restore** remains your explicit return action. A manual profile
+**Return to…** remains your explicit return action. A manual profile
 change (from the app or the mouse's profile button) ends the session instead of
 overwriting that choice.
 
 ### Game detection
 
-| When a game starts | What happens |
+| When a linked game starts | What happens |
 | --- | --- |
 | Manual | Start and end sessions yourself. No linked game monitoring. |
-| Suggest profile | Choose **Use <profile>** to start a session. Choose **End and restore** when finished. |
+| Ask before switching | Choose **Use <profile>** to start a session. Choose **Return to…** when finished. |
 | Switch automatically | Confirm once per mouse. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
 
 **Steam** detection in the native app checks the standard Steam log locations
@@ -140,7 +157,7 @@ See the [manual test plan](GAME_PROFILES_TESTING.md).
 
 ### Other gaming tools
 
-Keep your existing launch options. On a native install, **Suggest profile**
+Keep your existing launch options. On a native install, **Ask before switching**
 and **Switch automatically** can show a suggestion for an unidentified game
 while this page is open. ATK Control recognizes GameMode activity, a matching
 CachyOS `game-performance` request and compatible falcond reports on PikaOS
@@ -148,15 +165,14 @@ or Nobara. If you previously allowed Steam only, choose **Include game files**.
 Earlier game-file users can choose **Include other games**.
 
 A linked game takes priority. A shared signal can come from another app or
-user, so check the selected profile before choosing **Use <profile>**. Choose **End and
-restore** when you finish. A shared suggestion never switches the mouse on
+user, so check the selected profile before choosing **Use <profile>**. Choose **Return to…** when you finish. A shared suggestion never switches the mouse on
 its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 <img src="screenshots/game-hint.png" width="740" alt="Demo showing an optional Competitive profile suggestion from game-performance">
 
 ### Automatic GameMode switching — opt in, default off
 
-Choose a profile under **Temporary profile**. Under **When a game starts**,
+Choose a profile under **Manual session and GameMode**, then
 turn on **Start automatically with GameMode** to use that profile
 during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
@@ -236,6 +252,12 @@ For a wired mouse the app uses its HID unique identifier. If identification is
 incomplete, confirm the mouse in **Game Profiles** for that connection and use manual
 controls. A changed pairing interrupts the session and keeps unresolved
 recovery data for review.
+
+Setup choices show the first customized slot name, creation time and
+link count. Preview a choice to see its slot names and up to six game links.
+With several candidates, **Change setup** lets you reconsider your selection.
+Without a reliable pairing ID, choose the setup again after reconnecting.
+Changing onboard slots alone keeps the confirmed setup.
 
 Names, game links and snapshots are stored for a specific connection
 identity. A wireless receiver paired with the mouse, a wired HID connection
