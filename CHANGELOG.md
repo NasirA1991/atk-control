@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.4 — 2026-12-26
+
+- Verified the **VXE R1 S NK** mouse over its USB cable and 1K receiver.
+
+### Security
+
+- Hardened the installer and generated launchers against Python modules loaded from the current working directory.
+
 ## 0.10.3 — 2026-12-26
 
 - Added experimental support for the **VXE R1 S NK** mouse over its receiver and USB cable.
