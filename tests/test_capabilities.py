@@ -47,7 +47,7 @@ class IdentityTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError):
                         getattr(ctl, method)()
                 self.assertFalse(ctl.transport.mock_calls)
-        self.assertEqual(extra, 174)
+        self.assertEqual(extra, 173)
 
     def test_duplicate_ids_are_family_specific(self):
         self.assertNotEqual(session("v1", (2, 8)).read_full().model_name,
@@ -259,7 +259,7 @@ class BitmouseTests(unittest.TestCase):
         self.assertIsNone(state.dpi_toggle_enabled)
 
     def test_vendor_only_identity_never_uses_settings_or_probe(self):
-        ctl = session("v2", (2, 9))
+        ctl = session("v2", (2, 31))
         ctl.transport.read_features = Mock()
         ctl.transport.read_config = Mock()
         ctl.read_full()
@@ -365,7 +365,7 @@ class SurfaceTests(unittest.TestCase):
         self.assertIn("DPI toggle : off", out.getvalue())
 
     def test_catalog_json_does_not_invent_settings(self):
-        ctl = session("v2", (2, 9))
+        ctl = session("v2", (2, 31))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             cli._status(ctl, True)

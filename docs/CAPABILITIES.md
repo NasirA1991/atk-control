@@ -6,11 +6,11 @@ For the 0.10.0 feature branch. Start with [Find my mouse](devices.csv) or run `a
 
 | Family | Named by HUB | Existing local profiles | Additional read-only names | Generic labels skipped |
 | --- | ---: | ---: | ---: | ---: |
-| Compx | 161 | 50 | 111 | 6 |
+| Compx | 161 | 51 | 110 | 6 |
 | Bitmouse | 70 | 7 | 63 | 17 |
-| Total | 231 | 57 | 174 | 23 |
+| Total | 231 | 58 | 173 | 23 |
 
-The 57 local profiles include seven verified, 23 experimental and 27 read-only variants. No profile was promoted. The 174 additional matches show the HUB label and sensor metadata. They do not have a reviewed codec. These are HUB filter names, not an owner-verification level: the Compx HUB inventory uses FF04 filters, while this app's V1 transport is the FF02 report-8 collection. A Compx name is therefore a label when a V1 identity matches, not evidence of FF02 reachability. The USB descriptor still has to expose a supported interface. A search result does not guarantee the mouse will connect. Two devices with the same product name can use different protocols.
+The 58 local profiles include seven verified, 24 experimental and 27 read-only variants. No profile was promoted. The 173 additional matches show the HUB label and sensor metadata. They do not have a reviewed codec. These are HUB filter names, not an owner-verification level: the Compx HUB inventory uses FF04 filters, while this app's V1 transport is the FF02 report-8 collection. A Compx name is therefore a label when a V1 identity matches, not evidence of FF02 reachability. The USB descriptor still has to expose a supported interface. A search result does not guarantee the mouse will connect. Two devices with the same product name can use different protocols.
 
 ## Access rules
 

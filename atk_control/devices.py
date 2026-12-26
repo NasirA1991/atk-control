@@ -117,8 +117,10 @@ MODELS: tuple[Model, ...] = (
           button_remap=True, bottom_button=False, usb_ids=((0x373B, 0x104B),),
           support=SUPPORT_VERIFIED,
           evidence="MAD 8K dongle 373b:1040, USB rev 2.15, every setting "
-                   "written, read back and restored, 2026-11-04 "
-                   "(docs/PROTOCOL.md#hardware-evidence)"),
+                   "written, read back and restored, 2026-11-04; USB cable "
+                   "373b:104b, firmware 3.00, 16 reversible write/readback "
+                   "checks and a USB reconnect round-trip, 2026-12-25 "
+                   "(docs/PROTOCOL.md#mad-r)"),
     Model(2, 55, "MAD R MAJOR+", "ATK", "PAW3950", 8000, bottom_button=False,
           usb_ids=((0x373B, 0x104C),)),
     # ATK HUB 3.2.37 labels this identity "MAD R+"; the older local table
@@ -360,16 +362,32 @@ V2_MODELS: tuple[Model, ...] = (
           support=SUPPORT_RECOGNISED),
     # VXE R1 NK (NearLink) reuses CID/MID 2,8, which the v1 table maps to the
     # older wired VXE R1 Pro, but it speaks 0xff05.  Its receiver (373b:1216)
-    # also answers for an R1 S NK (2,9) and for the A9 Plus, so the identity -
-    # never the USB id - picks the model.  The firmware reports a factory
-    # default button as class 0 and the mouse has no lighting, stage colours,
-    # rotation or performance-mode hardware.
+    # also answers for the A9 Plus, so the identity - never the USB id - picks
+    # the model.  The firmware reports a factory default button as class 0 and
+    # the mouse has no lighting, stage colours, rotation or performance-mode
+    # hardware.
     Model(2, 8, "VXE R1 NK", "VXE", "PAW3395SE", 1000,
           angle_supported=False, dpi_lighting=False, stage_colors=False,
           performance_mode=False, sensor_max=False, button_remap=True,
           bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
           usb_ids=((0x373B, 0x1216), (0x373B, 0x124C)),
           normalizes_default_buttons=True),
+    # VXE R1 S NK (CID/MID 2,9, PAW3311) on the shared 1K receiver
+    # (373b:1216) and its USB cable (373b:124d), reported in issue #36.
+    # HUB rules out split-axis DPI, performance and rotation modes and a
+    # 0 ms debounce.  This entry assumes the same 0xFF05 framing and
+    # class-0 default-button records as the 2,8 R1 NK until the owner
+    # report confirms them.  The reports are read-only, so this stays
+    # experimental until the owner confirms writes and persistence.
+    Model(2, 9, "VXE R1 S NK", "VXE", "PAW3311", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=False, sensor_max=False, button_remap=True,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
+          usb_ids=((0x373B, 0x1216), (0x373B, 0x124D)),
+          normalizes_default_buttons=True,
+          evidence="Issue #36 reports, firmware 1.0.12, 1K receiver "
+                   "373b:1216 (dongle 1.0.16) and USB cable 373b:124d, "
+                   "2026-12-26; owner verification pending."),
 )
 V2_MODEL_BY_CIDMID: dict[tuple[int, int], Model] = {
     (model.cid, model.mid): model for model in V2_MODELS
