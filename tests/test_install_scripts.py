@@ -4,9 +4,12 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from atk_control import config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,6 +58,130 @@ class UserInstallTests(unittest.TestCase):
                         [str(home / ".local/bin" / name), arg], cwd=temp,
                         env=env, capture_output=True, check=True,
                     )
+
+    def test_installer_python_calls_use_isolated_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            home = base / "home"
+            home.mkdir()
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            log = base / "python.log"
+            wrapper = bin_dir / "python3"
+            wrapper.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$*" >> "$ATK_TEST_PYTHON_LOG"\n'
+                'if [ "${1:-}" != "-I" ]; then\n'
+                "    echo 'python3 was not isolated' >&2\n"
+                "    exit 1\n"
+                "fi\n"
+                'if [ "${2:-}" = "-c" ]; then exit 0; fi\n'
+                'exec "$ATK_TEST_REAL_PYTHON" "$@"\n',
+                encoding="utf-8",
+            )
+            wrapper.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env["XDG_CONFIG_HOME"] = str(home / ".config")
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            env["ATK_TEST_PYTHON_LOG"] = str(log)
+            env["ATK_TEST_REAL_PYTHON"] = sys.executable
+            env.pop("DESTDIR", None)
+            env.pop("PYTHONPATH", None)
+            result = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--user"],
+                cwd=ROOT, env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(sum(call.startswith("-I -c ") for call in calls), 2, calls)
+            self.assertEqual(sum(call.startswith("-I - ") for call in calls), 1, calls)
+            self.assertTrue(all(call.startswith("-I ") for call in calls), calls)
+
+    def test_installer_desktop_helper_ignores_working_directory_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            home = base / "home"
+            home.mkdir()
+            workdir = base / "untrusted"
+            workdir.mkdir()
+            marker = base / "imported"
+            (workdir / "pathlib.py").write_text(
+                f"open({str(marker)!r}, 'w').write('executed')\n"
+                "raise RuntimeError('untrusted pathlib imported')\n",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env["XDG_CONFIG_HOME"] = str(home / ".config")
+            env.pop("DESTDIR", None)
+            env.pop("PYTHONPATH", None)
+            result = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--user", "--skip-deps"],
+                cwd=workdir, env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(marker.exists())
+            desktop = (
+                home / ".local/share/applications/"
+                "io.github.atkcontrol.AtkControl.desktop"
+            )
+            self.assertIn('Exec="', desktop.read_text(encoding="utf-8"))
+
+    def test_installed_launchers_ignore_untrusted_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            home = base / "home"
+            home.mkdir()
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env["XDG_CONFIG_HOME"] = str(home / ".config")
+            for name in ("DESTDIR", "PYTHONPATH"):
+                env.pop(name, None)
+            subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--user", "--skip-deps"],
+                cwd=ROOT, env=env, capture_output=True, text=True, check=True,
+            )
+            untrusted = base / "untrusted"
+            (untrusted / "atk_control").mkdir(parents=True)
+            marker = base / "imported"
+            body = (
+                f"open({str(marker)!r}, 'w').write('executed')\n"
+                "raise RuntimeError('untrusted module imported')\n"
+            )
+            (untrusted / "atk_control" / "__init__.py").write_text(
+                body, encoding="utf-8"
+            )
+            (untrusted / "pathlib.py").write_text(body, encoding="utf-8")
+            env["PYTHONPATH"] = str(untrusted)
+            bin_dir = home / ".local/bin"
+            for name, args, expected in (
+                ("atkctl", ["version"], f"atkctl {config.VERSION}"),
+                ("atk-control", ["--version"], f"atk-control {config.VERSION}"),
+            ):
+                with self.subTest(name=name):
+                    result = subprocess.run(
+                        [str(bin_dir / name), *args],
+                        cwd=untrusted,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(expected, result.stdout)
+                    self.assertFalse(marker.exists())
+            result = subprocess.run(
+                [str(bin_dir / "atkctl"), "dpi", "--stage", "0", "800"],
+                cwd=untrusted,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--stage is 1-based", result.stderr)
+            self.assertFalse(marker.exists())
 
     def test_staged_system_install_contains_runtime_modules_and_integration_files(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
