@@ -53,6 +53,7 @@ Check the exact **mouse identity, sensor and connection** against the [hardware 
 | A9 Ultimate, 1,3 | PAW3950Ultra. The tested cable reported 4,000 Hz and the receiver supported 8,000 Hz. |
 | R1 NK, 2,8 | 1K connection. The observed configuration had four used stages despite eight storage slots. No lighting or rotation. |
 | R1 NK, 2,67 | 1K connection. Lighting and stage colours are available. Rotation is absent. |
+| R1 S NK, 2,9 | 1K connection. PAW3311. The experimental profile disables lighting, rotation and performance mode. |
 | A9 Pro Max 2.0 | Sensor varies by identity. Confirm the stage values and receiver firmware independently. |
 | R1 SE+ | Distinguish the PAW3395SE revisions from the HyperCore 26K version before comparing options. |
 

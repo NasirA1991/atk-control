@@ -14,7 +14,7 @@ On GitHub, type part of your model name in the filter above the table. Try `MAD 
 
 Check **Device → Hardware** for the sensor and the **CID / MID** pair. These are two numbers the mouse reports. A receiver can work with several mice, so its USB ID alone cannot identify yours.
 
-For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
+For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. **R1 S NK** also has several identities: only `2,9` (PAW3311) is experimental, while the others are read-only. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
 
 The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 58 local profiles. The other 173 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
 

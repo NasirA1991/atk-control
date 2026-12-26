@@ -40,7 +40,7 @@ Type part of your mouse name, such as `R1` or `A9`, in the filter above the devi
 | **ATK** | MAD R+ · A9 Ultimate · A9 Ultra Max 2.0 Tri-Mode · A9 Plus 3.0 |
 | **VXE** | R1 Pro (1K and 4K receivers, ID 2,8) · R1 NK (NearLink, ID 2,67) · R1 SE+ (HyperCore 26K) |
 
-Other variants may be **experimental** (changes enabled with limited testing) or **read-only** (inspection only). If your mouse shares a name with several entries, [check its exact variant](docs/HARDWARE.md#identify-your-variant).
+Other variants may be **experimental** (changes enabled with limited testing) or **read-only** (inspection only). The **VXE R1 S NK** (ID 2,9) is experimental in 0.10.3. If your mouse shares a name with several entries, [check its exact variant](docs/HARDWARE.md#identify-your-variant).
 
 ## Install
 
