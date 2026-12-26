@@ -96,6 +96,22 @@ window.soft-light, window.soft-light headerbar {
     letter-spacing: 0.4px;
     background-color: alpha(#ff6b3d, 0.18);
 }
+.card.game-summary {
+    padding: 14px;
+    border-radius: 14px;
+}
+button.game-slot {
+    padding: 8px 10px;
+    min-height: 46px;
+    border-radius: 10px;
+}
+button.game-selected {
+    background-color: alpha(#ff6b3d, 0.15);
+    box-shadow: inset 0 0 0 2px #e65c32;
+}
+button.game-selected:hover {
+    background-color: alpha(#ff6b3d, 0.23);
+}
 .game-options > box > title {
     padding: 6px 0;
     font-weight: 600;

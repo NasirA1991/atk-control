@@ -84,11 +84,11 @@ not the selected file.
 
 <img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and a launch preference">
 
-Choose **When a game starts** on a native install.
+Choose **When a linked game starts** on a native install.
 
-- **Manual** keeps you in control with **Start session** and **End and restore**.
-- **Suggest profile** offers **Use <profile>** when a linked game starts.
-- **Switch automatically** uses the linked profile for supported Steam launches
+- **Do nothing** leaves you in control with **Start gaming session** and **End and restore**.
+- **Ask me** offers **Use <profile>** when a linked game starts.
+- **Switch** uses the linked profile for supported Steam launches
   and exact native executable matches. It returns to your previous profile
   after the last linked game closes. Wine, ROM and Steam scope matches only
   show suggestions.
@@ -98,7 +98,7 @@ falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
 when the game is unknown.
 
 Detection and automatic switching are opt-in. Flatpak supports manual sessions
-and the optional shared GameMode signal under **When a game starts**.
+and the optional shared GameMode signal under **Profile options**.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in

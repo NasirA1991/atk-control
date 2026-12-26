@@ -329,8 +329,6 @@ def main(argv: list[str] | None = None) -> int:
 
                 window.game_profiles_page._hints = DemoHints()
             window.on_game_detection_changed(detection_view)
-            if mode == "game-temporary":
-                window.game_profiles_page.manual.set_expanded(True)
             if mode == "game-active":
                 def start_session() -> bool:
                     if not manager.manual_start():

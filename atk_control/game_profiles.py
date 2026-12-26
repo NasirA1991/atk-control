@@ -1149,11 +1149,70 @@ class GameProfileStore:
                 if game_id not in seen and not record.get("manual") and not record["missing"]:
                     candidate["games"][game_id] = {**record, "missing": True}
         self._default_new_games(candidate)
+        if complete:
+            self._merge_moved_games(candidate, seen)
         candidate["library_scanned"] = now
         if len(candidate["games"]) > MAX_GAMES:
             self.error = "Too many games for the local profile file."
             return False
         return self._commit(candidate)
+
+    def _merge_moved_games(self, candidate: dict[str, Any], seen: set[str]) -> None:
+        """Reconcile only unambiguous installs with a stable store identifier."""
+        games = candidate["games"]
+        groups: dict[tuple[str, str, str], list[str]] = {}
+        for key, game in games.items():
+            source, app = game["source"], game["provider_id"]
+            if game["manual"] or not app:
+                continue
+            if game["provider"] == "steam":
+                if not app.isdecimal():
+                    continue
+            elif not (key.startswith("launcher:") and source in {
+                "Heroic", "Legendary", "Epic Games", "Minigalaxy", "RPCS3",
+            }):
+                # Local database IDs, filenames and titles can be reused.
+                continue
+            groups.setdefault((source, game["storefront"], app), []).append(key)
+
+        for keys in groups.values():
+            live = [key for key in keys if key in seen]
+            if len(keys) != 2 or len(live) != 1:
+                continue
+            new = live[0]
+            old = next(key for key in keys if key != new)
+            previous, current = games[old], games[new]
+            fields = ("title", "icon", "context_path")
+            flags = ("title_custom", "icon_custom", "context_custom")
+            if any(previous[flag] and current[flag] and previous[attr] != current[attr]
+                   for attr, flag in zip(fields, flags)):
+                continue
+            entries = candidate["enrollments"].values()
+            if any(old in e["links"] and new in e["links"]
+                   and e["links"][old] != e["links"][new] for e in entries):
+                continue
+            # A game link must never silently authorize a new executable.
+            if previous["context_path"] != current["context_path"] and any(
+                old in e["links"] or old in e["use_default"]
+                or new in e["links"] or new in e["use_default"] for e in entries
+            ):
+                continue
+            merged = {**current, "added": min(previous["added"], current["added"])}
+            for attr, flag in zip(fields, flags):
+                if previous[flag]:
+                    merged[attr], merged[flag] = previous[attr], True
+            for entry in entries:
+                links, defaults = entry["links"], entry["use_default"]
+                if old in links:
+                    links[new] = links.pop(old)
+                if new in defaults and (new in links or new not in self._data["games"]):
+                    defaults.remove(new)
+                if old in defaults:
+                    defaults.remove(old)
+                    if new not in links and new not in defaults:
+                        defaults.append(new)
+            games[new] = merged
+            del games[old]
 
     def add_manual_game(
         self,
@@ -1520,6 +1579,10 @@ class GameProfileService:
         self._view = self._make_view()
 
     # -- read API ----------------------------------------------------------
+    @property
+    def connection_generation(self) -> int | None:
+        return self._generation
+
     @property
     def identity(self) -> DeviceIdentity | None:
         return self._identity

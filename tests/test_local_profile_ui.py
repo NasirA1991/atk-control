@@ -240,42 +240,25 @@ class GameProfilesReadinessTests(unittest.TestCase):
         library.search.grab_focus.assert_called_once_with()
 
     def test_saved_mouse_selection_survives_a_label_refresh(self) -> None:
-        mouse_choice = Mock()
-        mouse_choice.get_selected.return_value = 2
-        candidates = [
-            SimpleNamespace(id="first", label="First mouse"),
-            SimpleNamespace(id="second", label="Second mouse"),
-        ]
-        service = SimpleNamespace(
-            view=SimpleNamespace(
-                candidates=candidates,
-                identity_available=True,
-                can_create=False,
-            ),
-            store=SimpleNamespace(writable=True),
-        )
         page = SimpleNamespace(
-            service=service,
+            service=SimpleNamespace(
+                view=SimpleNamespace(candidates=[SimpleNamespace(id="first", label="Updated")],
+                                     identity_available=True, can_create=False),
+                store=SimpleNamespace(writable=True), connection_generation=1,
+            ),
             window=SimpleNamespace(_connected=True),
-            mouse_choice=mouse_choice,
-            _choices=(("first", "Old label"), ("second", "Old label")),
-            mouse_actions=Mock(),
-            change_setup=Mock(),
-            mouse_note=Mock(),
-            _selector_locked=Mock(return_value=False),
-            _session_view=Mock(return_value=None),
-            use_mouse=Mock(),
-            new_mouse=Mock(),
-            offline_actions=Mock(),
-            offline_mouse_choice=Mock(),
-            offline_label=Mock(),
-            _offline_id=None,
-            _offline_choices=(),
-            _offline_updating=False,
+            _choices=(("first", "Old label"),),
+            _selector_locked=Mock(return_value=False), _session_view=Mock(return_value=None),
+            setup_dialog=Mock(), _setup_generation=1, _populate_setups=Mock(),
+            mouse_actions=Mock(), change_setup=Mock(), new_mouse=Mock(),
+            setup_name=Mock(), offline_actions=Mock(),
         )
         GameProfilesPage._refresh_mouse_choice(page, None)
-        mouse_choice.set_model.assert_called_once()
-        mouse_choice.set_selected.assert_called_once_with(2)
+        page._populate_setups.assert_called_once()
+        page.setup_dialog.close.assert_not_called()
+        page.service.connection_generation = 2
+        GameProfilesPage._refresh_mouse_choice(page, None)
+        page.setup_dialog.close.assert_called_once()
 
     def test_automatic_detection_refusal_explains_the_current_session_lock(self) -> None:
         service = SimpleNamespace(
@@ -284,7 +267,6 @@ class GameProfilesReadinessTests(unittest.TestCase):
             identity=None,
         )
         page = SimpleNamespace(
-            _detection_updating=False,
             service=service,
             _target_locked=GameProfilesPage._target_locked,
             _session_view=Mock(return_value=None),
@@ -293,15 +275,13 @@ class GameProfilesReadinessTests(unittest.TestCase):
             _refresh_detection=Mock(),
         )
         page.launch_mode.get_sensitive.return_value = True
-        dropdown = Mock()
-        dropdown.get_selected.return_value = 2
-        GameProfilesPage._launch_mode_changed(page, dropdown, None)
+        GameProfilesPage._launch_mode_changed(page, 2)
         page.window.toast.assert_called_once_with(
-            "Turn off automatic GameMode switching under “Manual session and GameMode”."
+            "Turn off automatic GameMode switching under “Profile options”."
         )
         page.window.toast.reset_mock()
         page._session_view.return_value = SimpleNamespace(source="manual", phase="active")
-        GameProfilesPage._launch_mode_changed(page, dropdown, None)
+        GameProfilesPage._launch_mode_changed(page, 2)
         page.window.toast.assert_called_once_with(
             "End the current session, then turn off GameMode switching."
         )
@@ -324,7 +304,7 @@ class GameProfilesReadinessTests(unittest.TestCase):
         )
         self.assertEqual(
             detail,
-            "Choose a profile and start a session. Use Return to switch back.",
+            "Choose a gaming slot and start a session.",
         )
 
 

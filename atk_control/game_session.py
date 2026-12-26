@@ -332,6 +332,20 @@ class GameSessionManager:
             self._handled_active = True
         return self._begin_start(SOURCE_MANUAL, automatic=False, target=target)
 
+    def keep_current(self) -> bool:
+        """Finish an active session without issuing a profile write."""
+        if self._closed or not self.view.can_end:
+            return False
+        self._cancel_timer()
+        self._clear_session_and_record(self._session)
+        if self._source_state == GAMEMODE_ACTIVE:
+            self._handled_active = True
+            self._suppress_until_inactive = True
+        self._message = "Session ended. Your current slot stays active."
+        self._settle_idle_phase()
+        self._notify()
+        return True
+
     def end_session(self) -> bool:
         if self._closed or self._session is None or self._pending is not None:
             return False

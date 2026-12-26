@@ -83,7 +83,7 @@ approval described at the end of this section.
 - [ ] With detection off, confirm there is no Steam log monitor, no systemd
   subscription and no extra suggestion card. Close and reopen the app to verify
   the setting is still off.
-- [ ] Choose **Suggest profile**. Confirm the local notice explains
+- [ ] Choose **Ask me**. Confirm the local notice explains
   that local Steam and game file activity may be read, no command lines or history
   are stored, and nothing switches automatically. Confirm the consent remains
   remembered for that saved mouse.
@@ -148,7 +148,7 @@ approval described at the end of this section.
 
 ### Linked game switching — only with explicit hardware approval
 
-- [ ] Select **Switch automatically**, verify that cancel preserves the old mode,
+- [ ] Select **Switch**, verify that cancel preserves the old mode,
   and confirm the prompt explicitly mentions mouse switching.
 - [ ] Test consented Steam and native launches with a profile different from the
   selected manual target. Verify the linked slot, then the starting slot on exit.
@@ -165,7 +165,7 @@ portal is shared; other applications can set it.
 - [ ] With **Start automatically with GameMode** off, launch a GameMode session.
   Confirm no profile switch and the session status stays off with the
   shared-signal limitation explained.
-- [ ] In the **When a game starts** card, enable **Start automatically with GameMode**
+- [ ] Under **Profile options**, enable **Start automatically with GameMode**
   with target != current. Launch a GameMode client. After the 1-second start
   debounce and confirmed readback, confirm the target is active. Open the app
   and verify the status and tray action.

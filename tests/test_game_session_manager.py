@@ -346,6 +346,26 @@ class GameSessionManagerTests(unittest.TestCase):
         self.scheduler.advance(END_DEBOUNCE_SECONDS)
         self.assertEqual([req.action for req in self.worker.requests], ["restore"])
 
+    def test_keep_current_only_finishes_an_active_session_without_writing(self):
+        self.assertFalse(self.manager.keep_current())
+        self.assertTrue(self.manager.manual_start(target=3))
+        self.assertFalse(self.manager.keep_current())
+        self.worker.complete("applied")
+        self.assertTrue(self.manager.keep_current())
+        self.assertEqual(self.worker.profile, 3)
+        self.assertEqual(self.worker.requests, [])
+        self.assertIsNone(self.manager.view.recovery)
+        self.assertEqual(self.manager.view.phase, "idle")
+
+    def test_keep_current_cancels_scheduled_automatic_return(self):
+        self.start_auto()
+        self.finish_auto_start()
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.assertTrue(self.manager.keep_current())
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.assertEqual(self.worker.requests, [])
+        self.assertIsNone(self.manager.view.recovery)
+
     def test_manual_start_can_use_a_suggested_target(self):
         self.assertTrue(self.manager.manual_start(target=3))
         self.assertEqual(self.worker.requests[0].target, 3)

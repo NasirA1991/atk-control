@@ -55,8 +55,8 @@ class CopyTests(unittest.TestCase):
         self.assertNotIn("Temporary profile", gpui.GAMEMODE_SWITCH_SUBTITLE)
 
     def test_hero_captions_name_the_active_bank_and_target(self) -> None:
-        self.assertEqual(gpui.HERO_ACTIVE_CAPTION, "Active profile")
-        self.assertEqual(gpui.HERO_TARGET_CAPTION, "Gaming target")
+        self.assertEqual(gpui.HERO_ACTIVE_CAPTION, "Your mouse is on")
+        self.assertEqual(gpui.HERO_TARGET_CAPTION, "Gaming slot")
 
     def test_empty_library_hint_invites_scan_or_manual_add(self) -> None:
         self.assertIn("Scan", gpui.EMPTY_LIBRARY_HINT)

@@ -450,7 +450,7 @@ def check_game_profiles(application: Adw.Application) -> None:
     try:
         page = window.game_profiles_page
         if flatpak:
-            assert not page.launch_mode.get_selected()
+            assert not service.launch_mode()
             assert not page.launch_mode.get_sensitive()
             assert "unavailable inside Flatpak" in page.detection_subtitle.get_text()
             assert not page.detection_card.get_visible()
@@ -458,8 +458,8 @@ def check_game_profiles(application: Adw.Application) -> None:
             observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset()))
             assert not page.detection_card.get_visible()
             observers[0].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
-        assert page.current_name.get_text() == "Competitive"
-        assert page.target_name.get_text() == "Everyday"
+        assert page.slots[1][1].get_text() == "2 · Competitive"
+        assert page.slots[0][1].get_text() == "1 · Everyday"
         assert page.library._rows[first].get_selected() == 1
         if not flatpak:
             hint, source = page.library._file_hints[second]
@@ -486,7 +486,8 @@ def check_game_profiles(application: Adw.Application) -> None:
         with patch.object(worker, "submit") as submit:
             window._pick_profile(worker.state.profile)
             submit.assert_not_called()
-            window._pick_profile(1)
+            assert page.slots[0][0].get_sensitive()
+            page.slots[0][0].emit("clicked")
             submit.assert_called_once_with("profile", 1)
         previous_names = service.names
         assert service.save_names(("", "", "", ""))
@@ -516,19 +517,19 @@ def check_game_profiles(application: Adw.Application) -> None:
         page.library._search_changed()
         assert page.session_pill.get_text() == ("OFF" if flatpak else "IDLE")
         assert not page.session_status_row.get_visible()
-        assert page.manual.get_label() == "Manual session and GameMode"
+        assert page.options.get_label() == "Profile options"
         assert page.gamemode_options.get_visible()
         assert page.default_row.get_visible() == (not flatpak)
-        assert not page.hero.get_visible()
+        assert page.hero.get_visible()
         assert page.active_slot.get_text()
-        assert page.gamemode_options.is_ancestor(page.manual.get_child())
+        assert page.gamemode_options.is_ancestor(page.options.get_child())
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
         assert page.start_button.get_visible()
         assert page.start_button.get_sensitive()
         assert not page.end_button.get_visible()
         if not flatpak:
-            assert page.launch_mode.get_selected()
+            assert service.launch_mode()
             assert page.launch_mode.get_sensitive()
             assert "Steam only" in page.detection_subtitle.get_text()
             assert page.detection_card.get_visible()
@@ -539,7 +540,7 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert page._detected_target == 3
             # The manual action keeps one stable label; the suggestion card
             # owns the contextual "Use <profile>" wording.
-            assert page.start_button.get_label() == "Start session"
+            assert page.start_button.get_label() == "Start gaming session"
             with patch.object(service, "target_slot", return_value=3):
                 page.refresh()
                 assert not page.start_button.get_visible()
@@ -570,10 +571,10 @@ def check_game_profiles(application: Adw.Application) -> None:
             window.on_state(worker.state, set(), caps=worker.capabilities)
 
         if not flatpak:
-            page.launch_mode.set_selected(0)
+            page.mode_buttons[0].emit("clicked")
             assert service.launch_mode() == 0
             with patch.object(page, "_ask_detection_consent") as ask:
-                page.launch_mode.set_selected(1)
+                page.mode_buttons[1].emit("clicked")
                 ask.assert_called_once_with(1)
                 assert service.launch_mode() == 0
             assert service.set_launch_mode(1, consent=True)
@@ -590,13 +591,13 @@ def check_game_profiles(application: Adw.Application) -> None:
                 page.refresh()
                 assert page.session_pill.get_text() == "SUGGESTION"
                 assert "game-performance" not in page.session_detail.get_text()
-                assert page.start_button.get_label() == "Start session"
+                assert page.start_button.get_label() == "Start gaming session"
                 assert manager.view.phase == "idle"
                 observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
                 assert page.detected_action.get_label() == "Use Adventure"
                 assert page.session_pill.get_text() != "SUGGESTION"
                 assert manager.view.phase == "idle"
-            page.launch_mode.set_selected(0)
+            page.mode_buttons[0].emit("clicked")
             assert not page._hints.sources
         for pending_view in (
             replace(manager.view, auto_start_scheduled=True),
@@ -618,14 +619,14 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert page.end_button.get_sensitive()
         assert not page.start_button.get_visible()
         assert not page.target_dropdown.get_sensitive()
-        assert page.manual.get_expanded()
+        assert page.keep_button.get_visible()
         assert page.session_pill.get_text() == "ACTIVE"
         assert not page.session_target.get_visible()
         assert not page.gamemode_options.get_visible()
-        assert page.manual.get_label() == "Current session"
-        assert page.current_caption.get_text() == "Return to"
-        assert page.current_name.get_text() == "Competitive"
-        assert page.target_name.get_text() == "Everyday"
+        assert page.end_button.get_label() == "End and restore Slot 2"
+        assert page.origin.get_text() == "Started from Slot 2 · Competitive"
+        assert page.slots[1][1].get_text() == "2 · Competitive"
+        assert page.slots[0][1].get_text() == "1 · Everyday"
         with patch.object(service, "target_slot", return_value=None):
             assert page._effective_target() == manager.view.target
 
@@ -690,9 +691,9 @@ def check_game_profiles(application: Adw.Application) -> None:
         service.observe(weak, worker.device_info, generation=worker.generation + 1)
         page.refresh()
         window._refresh_profile_controls()
-        assert page.mouse_actions.get_visible() and page.new_mouse.get_visible()
+        assert not page.mouse_actions.get_visible() and page.new_mouse.get_visible()
         assert page.new_mouse.get_label() == "Set up profiles"
-        assert not page.mouse_choice.get_visible()
+        assert not page.setup_dialog
         assert not window.profile_name_editor.get_visible()
         with patch.object(worker, "submit") as submit:
             page.new_mouse.emit("clicked")
@@ -700,12 +701,15 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert saved and not page.mouse_actions.get_visible()
             service.observe(weak, worker.device_info, generation=worker.generation + 2)
             page.refresh()
-            assert service.active_id is None and page.use_mouse.get_visible()
+            assert service.active_id is None and page.mouse_actions.get_visible()
+            assert not page.library.widget.get_visible()
+            page.choose_setup.emit("clicked")
             window._refresh_profile_controls()
-            assert page.mouse_choice.get_visible() and not page.use_mouse.get_sensitive()
-            assert page.new_mouse.get_label() == "New empty setup"
+            assert page.setup_dialog and not page.use_mouse.get_sensitive()
             assert page.use_mouse.get_label() == "Use for this connection"
-            page.mouse_choice.set_selected(1)
+            page.setup_checks[saved].set_active(True)
+            page._populate_setups()
+            assert page.setup_checks[saved].get_active()
             assert page.use_mouse.get_sensitive()
             page.use_mouse.emit("clicked")
             assert service.active_id == saved
@@ -715,24 +719,25 @@ def check_game_profiles(application: Adw.Application) -> None:
             service.observe(weak, worker.device_info, generation=worker.generation + 3)
             window._refresh_profile_controls()
             page.refresh()
-            assert page.mouse_choice.get_selected() == 0
+            assert page.mouse_actions.get_visible()
             assert service.create_new() != saved
             service.observe(weak, worker.device_info, generation=worker.generation + 4)
             window._refresh_profile_controls()
             window.setup_button.emit("clicked")
             assert window.stack.get_visible_child_name() == "game_profiles"
             page.refresh()
-            assert page.mouse_choice.get_visible() and not page.use_mouse.get_sensitive()
-            page.mouse_choice.set_selected(1 + [key for key, _ in page._choices].index(saved))
-            assert service.game(first).title in page.setup_preview.get_text()
+            page.choose_setup.emit("clicked")
+            assert page.setup_dialog and not page.use_mouse.get_sensitive()
+            page.setup_checks[saved].set_active(True)
+            assert service.game(first).title in page.setup_checks[saved].get_child().get_last_child().get_text()
             page.use_mouse.emit("clicked")
             page.refresh()
             window._refresh_profile_controls()
             assert service.active_id == saved and window.profile_name_editor.get_visible()
             assert page.change_setup.get_visible()
             page.change_setup.emit("clicked")
-            assert page.mouse_actions.get_visible() and not page.use_mouse.get_sensitive()
-            page.change_setup.emit("clicked")
+            assert page.setup_dialog and not page.use_mouse.get_sensitive()
+            page.setup_dialog.close()
             assert service.active_id == saved
             if not flatpak:
                 page.default_choice.set_selected(2)

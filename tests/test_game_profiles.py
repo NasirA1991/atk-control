@@ -549,6 +549,63 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(store.merge_scan([one, two]))
         self.assertFalse(store.game(two.id).missing)
 
+    def test_moved_steam_game_keeps_local_edits_links_and_exclusions(self) -> None:
+        store = GameProfileStore.load(self.path)
+        key = store.create_enrollment(state_identity())
+        assert key
+        old = GameCandidate("steam:a:100", "One", "Steam", "steam", "100", "a")
+        new = GameCandidate("steam:b:100", "One", "Steam", "steam", "100", "b")
+        self.assertTrue(store.merge_scan([old], scanned_at=10))
+        self.assertTrue(store.edit_game(old.id, title="Mine"))
+        self.assertTrue(store.set_game_links(key, 3, [old.id]))
+        self.assertTrue(store.merge_scan([new], complete=False))
+        self.assertEqual(store.game_count(), 2)
+        self.assertTrue(store.merge_scan([new]))
+        store = GameProfileStore.load(self.path)
+        self.assertEqual(store.game_count(), 1)
+        self.assertEqual(store.links(key), {new.id: 3})
+        self.assertEqual(store.game(new.id).title, "Mine")
+        self.assertEqual(store.game(new.id).added, 10)
+        self.assertFalse(store.game(new.id).missing)
+        self.assertTrue(store.set_game_links(key, 3, []))
+        self.assertTrue(store.set_game_default(key, 2))
+        self.assertTrue(store.merge_scan([old]))
+        self.assertEqual(store.links(key), {})
+
+    def test_launcher_move_requires_same_store_and_keeps_executable_consent(self) -> None:
+        store = GameProfileStore.load(self.path)
+        key = store.create_enrollment(state_identity())
+        assert key
+        def game(root, path, storefront="GOG"):
+            return GameCandidate(f"launcher:heroic:{root}:123", "One", "Heroic", "desktop",
+                                 "123", root, context_path=path, storefront=storefront)
+
+        old = game("a", "/old/game")
+        new = game("b", "/new/game")
+        other = game("c", "/games/other", "Epic Games Store")
+        self.assertTrue(store.merge_scan([old, other]))
+        self.assertTrue(store.set_game_links(key, 2, [old.id]))
+        self.assertTrue(store.merge_scan([new, other]))
+        self.assertEqual(store.links(key), {old.id: 2})
+        self.assertTrue(store.game(old.id).missing)
+        self.assertTrue(store.merge_scan([game("b", "/old/game"), other]))
+        self.assertEqual(store.links(key), {new.id: 2})
+        self.assertEqual(store.game_count(), 2)
+        self.assertIsNone(store.game(old.id))
+
+    def test_two_live_installs_and_conflicting_assignments_stay_separate(self) -> None:
+        store = GameProfileStore.load(self.path)
+        key = store.create_enrollment(state_identity())
+        assert key
+        a = GameCandidate("steam:a:100", "One", "Steam", "steam", "100", "a")
+        b = GameCandidate("steam:b:100", "One", "Steam", "steam", "100", "b")
+        self.assertTrue(store.merge_scan([a, b]))
+        self.assertEqual(store.game_count(), 2)
+        self.assertTrue(store.set_game_links(key, 2, [a.id]))
+        self.assertTrue(store.set_game_links(key, 3, [b.id]))
+        self.assertTrue(store.merge_scan([b]))
+        self.assertEqual(store.links(key), {a.id: 2, b.id: 3})
+
     def test_scanned_context_paths_refresh_until_the_user_sets_one(self) -> None:
         store = GameProfileStore.load(self.path)
         old = GameCandidate("desktop:item", "One", "Lutris", "desktop", "item",
