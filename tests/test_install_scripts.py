@@ -59,6 +59,35 @@ class UserInstallTests(unittest.TestCase):
                         env=env, capture_output=True, check=True,
                     )
 
+    def test_packaged_launchers_use_only_their_own_application_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            env = dict(os.environ, APPDIR=tmp, PYTHONPATH=tmp)
+            (base / "atk_control").mkdir()
+            (base / "atk_control/__init__.py").write_text("raise ImportError('wrong package')")
+            (base / "pathlib.py").write_text("raise ImportError('wrong module')")
+            for package, prefix, launchers in (
+                ("appimage", "usr", ("AppRun", "atkctl")),
+                ("flatpak", "app", ("atk-control.sh", "atkctl")),
+            ):
+                folder = ROOT / "packaging" / package
+                target = base / prefix / "share/atk-control"
+                target.mkdir(parents=True)
+                (target / "atk_control").symlink_to(ROOT / "atk_control")
+                for script in folder.glob("*.py"):
+                    (target / script.name).write_bytes(script.read_bytes())
+                for name in launchers:
+                    wrapper = (folder / name).read_text().replace("/app/", f"{base}/app/")
+                    args = [[], ["atkctl"]] if name == "AppRun" else [[]]
+                    for extra in args:
+                        with self.subTest(package=package, launcher=name, args=extra):
+                            result = subprocess.run(
+                                ["sh", "-c", wrapper, name, *extra, "--version"],
+                                env=env, cwd=base, capture_output=True, text=True,
+                            )
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertIn(config.VERSION, result.stdout)
+
     def test_installer_python_calls_use_isolated_mode(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
