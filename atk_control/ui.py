@@ -1897,6 +1897,8 @@ class MainWindow(Adw.ApplicationWindow):
         rate_body.append(self.rate_box)
         self.rate_hint = self._label("Waiting for a mouse…", "row-sub")
         rate_body.append(self.rate_hint)
+        self.polling_lock = self._label("", "row-sub", wrap=True)
+        rate_body.append(self.polling_lock)
         root.append(rate_card)
 
         self.range_card, range_body = self._card(
@@ -2326,7 +2328,7 @@ class MainWindow(Adw.ApplicationWindow):
         save_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         save_row.set_valign(Gtk.Align.CENTER)
         note = self._label(
-            "Names are local. Leave blank to reset.",
+            "These names also appear in Game Profiles on this computer. Leave blank to reset.",
             "row-sub", wrap=True,
         )
         note.set_hexpand(True)
@@ -2806,7 +2808,7 @@ class MainWindow(Adw.ApplicationWindow):
             elif view.error:
                 note = view.error
             else:
-                note = "Names are local. Leave blank to reset."
+                note = "These names also appear in Game Profiles on this computer. Leave blank to reset."
         self.profile_names_note.set_text(note)
 
     def _save_profile_names(self) -> None:
@@ -3301,7 +3303,8 @@ class MainWindow(Adw.ApplicationWindow):
             self._update_dpi(state, caps)
             self._update_lighting(state)
             self._update_device(state)
-            for key, note in (("angle", self.angle_lock), ("lighting", self.lighting_lock)):
+            for key, note in (("angle", self.angle_lock), ("lighting", self.lighting_lock),
+                              ("polling", self.polling_lock)):
                 reason = state.feature_reasons.get(key)
                 note.set_visible(bool(reason and state.feature_access.get(key) == "read-only"))
                 note.set_text(f"Read-only · {reason}" if reason else "")

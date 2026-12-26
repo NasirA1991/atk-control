@@ -1475,7 +1475,7 @@ class GameProfilesPage:
                 and not view.auto_start_scheduled and view.phase in ("idle", "waiting")):
             self.session_status.set_text("Gaming activity detected")
             self.session_status.set_visible(True)
-            self.session_detail.set_text(" + ".join(sorted(hint)) + " · Game title unknown")
+            self.session_detail.set_text("Shared gaming activity · Game title unknown")
             self.session_detail.set_visible(True)
             self._set_session_pill("SUGGESTION", "")
             self.start_button.add_css_class("suggested-action")

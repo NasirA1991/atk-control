@@ -110,10 +110,11 @@ def check(window: MainWindow) -> None:
     assert window.range_switch.get_sensitive()
     assert not window.range_switch.get_active()
 
-    limited = replace(state, feature_access={"polling": "read-only", "motion_sync": "writable",
+    limited = replace(state, feature_reasons={"polling": "receiver limit"}, feature_access={"polling": "read-only", "motion_sync": "writable",
                                              "xy_dpi": "read-only", "dpi": "writable"})
     window.on_state(limited, set(), None)
     assert not window.rate_box.get_sensitive()
+    assert window.polling_lock.get_visible() and "receiver limit" in window.polling_lock.get_text()
     assert window.dash_motion.get_sensitive()
     assert not window.dpi_rows[0]["y"].get_sensitive()
     assert "X and Y move together" in window.dpi_active_note.get_text()
@@ -126,6 +127,7 @@ def check(window: MainWindow) -> None:
     assert not window.angle_lock.get_visible() and not window.lighting_lock.get_visible()
     window.on_state(replace(limited, feature_access={"polling": "writable"}), set(), None)
     assert window.rate_box.get_sensitive()
+    assert not window.polling_lock.get_visible()
     assert not window.dash_motion.get_sensitive()
     catalog = replace(limited, telemetry_only=True, read_only=True, support="recognised",
                       fast_trigger=(True, False), wheel_guard_ms=100)
@@ -578,6 +580,7 @@ def check_game_profiles(application: Adw.Application) -> None:
                 observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset()))
                 page.refresh()
                 assert page.session_pill.get_text() == "SUGGESTION"
+                assert "game-performance" not in page.session_detail.get_text()
                 assert page.start_button.get_label() == "Start session"
                 assert manager.view.phase == "idle"
                 observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
