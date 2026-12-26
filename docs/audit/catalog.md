@@ -178,17 +178,17 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 
 ## Bitmouse
 
-87 identities, 8 in ATK Control, 79 unlisted.
+87 identities, 17 in ATK Control, 70 unlisted.
 
 | CID,MID | HUB model | USB | Sensor | Explicit on | Explicit off | ATK Control |
 |---|---|---|---|---|---|---|
-| 1,1 | ATK ZERO | 373b:1154 | PAW3950Ultra | — | BottomButton, DpiRgb | Unlisted |
-| 1,2 | ATK A9 Ultimate 3.0 | 373b:1211 | PAW3950Ultra | — | DpiRgb | Unlisted |
-| 1,3 | ATK Ghost Ultimate | 373b:123a | PAW3950Ultra | — | DpiRgb | Unlisted |
-| 1,4 | ATK A9 Mini + | 373b:1251 | PAW3955MASTER | — | DpiRgb | Unlisted |
+| 1,1 | ATK ZERO | 373b:1154 | PAW3950Ultra | — | BottomButton, DpiRgb | ATK ZERO (recognised) |
+| 1,2 | ATK A9 Ultimate 3.0 | 373b:1211 | PAW3950Ultra | — | DpiRgb | ATK A9 Ultimate 3.0 (recognised) |
+| 1,3 | ATK Ghost Ultimate | 373b:123a | PAW3950Ultra | — | DpiRgb | ATK Ghost Ultimate (recognised) |
+| 1,4 | ATK A9 Mini + | 373b:1251 | PAW3955MASTER | — | DpiRgb | ATK A9 Mini + (recognised) |
 | 1,6 | ATK A9 Air + | 373b:1288 | PAW3955MASTER | — | DpiRgb | Unlisted |
 | 1,7 | ATK A9 ULTRA MAX 2.0 | 373b:128f | PAW3950Ultra | — | DpiRgb | Unlisted |
-| 1,8 | ATK ZERO + | 373b:129e | PAW3955MASTER | — | BottomButton, DpiRgb | Unlisted |
+| 1,8 | ATK ZERO + | 373b:129e | PAW3955MASTER | — | BottomButton, DpiRgb | ATK ZERO + (recognised) |
 | 1,9 | ATK A9 Ultimate + | 373b:1287 | PAW3955MASTER | — | DpiRgb | Unlisted |
 | 1,10 | ATK PHANTOM ULTIMATE | 373b:12ce | PAW3955MASTER | — | BottomButton, DpiRgb | Unlisted |
 | 1,11 | Mouse | 373b:12d8 | PAW3955MASTER | — | BottomButton, DpiRgb | Unlisted |
@@ -222,13 +222,13 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,1 | ATK A9 Pro Max 2.0 NK | 373b:11db | PAW3395Ultra | noZeroKeyDebounce | FarDistance, DpiRgb | ATK Dragonfly A9 Pro Max 2.0 (experimental) |
 | 2,2 | ATK A9 SE NK | 373b:1222 | PAW3311 | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,3 | ATK A9 2.0 NK | 373b:1223 | PAW3395SE | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
-| 2,4 | ATK A9 Plus NK | 373b:1224 | PAW3395Ultra | — | AthleticsMax, FarDistance, DpiRgb | Unlisted |
+| 2,4 | ATK A9 Plus NK | 373b:1224 | PAW3395Ultra | — | AthleticsMax, FarDistance, DpiRgb | ATK A9 Plus NK (recognised) |
 | 2,5 | VXE V3 NK | 373b:1213 | PAW3311 | noZeroKeyDebounce, middleDpiButton | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,6 | VXE V3 PRO NK | 373b:1214 | PAW3395SE | noZeroKeyDebounce, middleDpiButton | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,7 | VXE V3 Plus | 373b:1215 | PAW3395Ultra | noZeroKeyDebounce, middleDpiButton | AthleticsMax, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,8 | VXE R1 NK | 373b:124c | PAW3395SE | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 NK (experimental) |
 | 2,9 | VXE R1 S NK | 373b:124d | PAW3311 | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 S NK (verified) |
-| 2,13 | ATK A9 Plus NK | 373b:1263 | PAW3950Ultra | MouseBhop, noZeroKeyDebounce | AthleticsMax, FarDistance, DpiRgb | Unlisted |
+| 2,13 | ATK A9 Plus NK | 373b:1263 | PAW3950Ultra | MouseBhop, noZeroKeyDebounce | AthleticsMax, FarDistance, DpiRgb | ATK A9 Plus NK (recognised) |
 | 2,14 | ATK A9 Pro Max 2.0 NK | 373b:1264 | PAW3950Ultra | noZeroKeyDebounce | FarDistance, DpiRgb | ATK Dragonfly A9 Pro Max 2.0 (experimental) |
 | 2,15 | VXE V3 PRO Max | 373b:127b | CORE26K | noZeroKeyDebounce, middleDpiButton | AthleticsMax, FarDistance, DpiRgb, SensorAngle, XyDpi | Unlisted |
 | 2,16 | ATK X1 SE Nearlink | 373b:1299 | PAW3395SE | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | Unlisted |
@@ -240,10 +240,10 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,22 | VXE R1 SE+ | 373b:12dc | CORE26K | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 SE+ (HyperCore 26K) (verified) |
 | 2,23 | Mouse | 373b:12e1 | PAW3950Ultra | — | FarDistance | Unlisted |
 | 2,25 | ATK U2 Plus NK | 373b:12e3 | PAW3950Ultra | noZeroKeyDebounce | FarDistance | Unlisted |
-| 2,26 | ATK A9 Plus NK | 373b:1300 | PAW3950DM | noZeroKeyDebounce | AthleticsMax, FarDistance, DpiRgb | Unlisted |
+| 2,26 | ATK A9 Plus NK | 373b:1300 | PAW3950DM | noZeroKeyDebounce | AthleticsMax, FarDistance, DpiRgb | ATK A9 Plus NK (recognised) |
 | 2,27 | ATK A9 Pro Max 2.0 NK | 373b:1301 | PAW3950DM | noZeroKeyDebounce | FarDistance, DpiRgb | ATK Dragonfly A9 Pro Max 2.0 (experimental) |
 | 2,28 | VXE R1 NK | 373b:1311 | CORE26K | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | Unlisted |
-| 2,29 | ATK A9 3.0 NK | 373b:1305 | CORE26K | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
+| 2,29 | ATK A9 3.0 NK | 373b:1305 | CORE26K | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | ATK A9 3.0 NK (recognised) |
 | 2,30 | VXE V3 PRO NK | 373b:1306 | CORE26K | noZeroKeyDebounce, middleDpiButton | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,31 | VXE R1 S NK | 373b:1310 | PAW3315 | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | Unlisted |
 | 2,32 | ATK A9 SE 3.0 NK | 373b:130f | PAW3315 | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |

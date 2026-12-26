@@ -31,6 +31,11 @@ class IdentityTests(unittest.TestCase):
             with self.subTest(family=family, cid=cid, mid=mid):
                 self.assertNotEqual(name, "Mouse")
                 ctl = session(family, (cid, mid))
+                table = (devices.V2_MODEL_BY_CIDMID if family == "v2"
+                         else devices.MODEL_BY_CIDMID)
+                local = table.get((cid, mid))
+                if local and local.usb_ids:
+                    ctl.info.product_id = local.usb_ids[0][1]
                 state = ctl.read_full()
                 if ctl.model:
                     self.assertEqual(state.support, ctl.model.support)
@@ -47,7 +52,7 @@ class IdentityTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError):
                         getattr(ctl, method)()
                 self.assertFalse(ctl.transport.mock_calls)
-        self.assertEqual(extra, 171)
+        self.assertEqual(extra, 162)
 
     def test_f1_ultimate_20_inspects_only_valid_compx_settings(self):
         ctl = session("v1", (1, 8))
@@ -376,11 +381,13 @@ class UltraLongRangeTests(unittest.TestCase):
         for model in devices.V2_MODELS:
             with self.subTest(cid=model.cid, mid=model.mid):
                 hub = HUB[("v2", model.cid, model.mid)]
-                self.assertIs(hub[2].get("FarDistance"), False)
                 state = self._range_state(model, "v2")
                 available, reason = capabilities.ultra_long_range_availability(state, model)
                 self.assertFalse(available)
-                self.assertIn("HUB excludes", reason)
+                if hub[2].get("FarDistance") is False:
+                    self.assertIn("HUB excludes", reason)
+                else:
+                    self.assertIn("not been independently verified", reason)
 
     def test_protocol_collision_and_label_only_rows_do_not_grant_access(self):
         v1_model = devices.MODEL_BY_CIDMID[(2, 8)]

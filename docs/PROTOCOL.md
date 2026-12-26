@@ -158,11 +158,16 @@ The reference maps `2,1`, `2,8`, `2,14` and `2,27` to PAW3395Ultra, PAW3395SE, P
 
 ### V2 interpretation notes
 
-- **Lift-off is a level, not a distance.** Config byte `5` is the vendor's
-  `offsetCalibration` index, reported as `config[5] + 1` and written as
-  `level - 1` with command `0x03`. Only levels 1-3 are mapped to 1 mm / 2 mm /
-  0.7 mm here, so a firmware that stores a higher level is shown as
-  `level N (unmapped)` rather than a wrong distance.
+- **Read-only inspection.** Nine additional Bitmouse profiles require both
+  a matching USB pair and a live CID/MID. The [OpenMouse product table](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/bitmouse/index.ts)
+  and HUB catalogue agree on the identities. The [ATK ZERO capture](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/bitmouse-protocol.test.ts)
+  supports a 17-byte configuration on that model. Writable models still
+  require 18 bytes. Synthetic tests also cover the [R1 NK](https://github.com/OpenMouse-Project/mouse-protocol/tree/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/vxe-r1-nk)
+  and [R1 Pro](https://github.com/OpenMouse-Project/mouse-protocol/tree/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/vxe-r1-pro).
+- **Lift-off.** Config byte 5 stores the level minus one. ZERO maps levels
+  1–11 to 0.7–1.7 mm for display only. The other eight new profiles show
+  raw levels until their scales are confirmed. Existing V2 profiles keep
+  their previous mappings and write restrictions.
 - **The receiver's own firmware** answers dongle command `136` (`0x88`). The
   tested 8K dongle reports `1.0.19` while the mouse reports `1.0.14`; both are
   now shown. After the 1.0.19 update the dongle's USB manufacturer string

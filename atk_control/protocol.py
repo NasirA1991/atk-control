@@ -115,6 +115,7 @@ RECEIVER_CEILINGS: dict[int, int] = {
     0x1031: 8000,  # ATK 8K Dongle Light
     0x111A: 8000,
     0x111B: 8000,
+    0x1155: 8000,  # ATK ZERO receiver
     0x1159: 8000,
     0x115E: 8000,
     0x11A7: 8000,
@@ -153,6 +154,7 @@ RECEIVER_CEILINGS: dict[int, int] = {
 # device database.  Unknown ids fall back to the USB product string.
 RECEIVER_NAMES: dict[int, str] = {
     0x1040: "MAD 8K Dongle",
+    0x1155: "ATK ZERO Receiver",
     0x101A: "ATK 1K Dongle",
     0x101B: "ATK 8K Dongle",
     0x10C9: "ATK NearLink Dongle",
@@ -1092,7 +1094,8 @@ class V2Transport(CompxTransport):
 
     def read_config(self) -> bytes:
         payload = self._command(V2_CMD_READ_CONFIG, 20, 18)
-        if len(payload) < 18:
+        # The controller still requires 18 bytes for all writable profiles.
+        if len(payload) < 17:
             raise ProtocolError("short v2 configuration reply")
         return payload
 

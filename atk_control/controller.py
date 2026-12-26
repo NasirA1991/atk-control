@@ -1564,9 +1564,12 @@ class V2Controller:
         state.voltage_mv = voltage if isinstance(voltage, int) else None
         return current
 
-    @staticmethod
-    def _config_profile(config: bytes) -> int | None:
-        return config[0] + 1 if len(config) >= 18 and config[0] < 4 else None
+    def _config_complete(self, config: bytes) -> bool:
+        # The captured ZERO row ends just before the optional DPI toggle.
+        return len(config) >= (17 if self.model and self.model.short_config else 18)
+
+    def _config_profile(self, config: bytes) -> int | None:
+        return config[0] + 1 if self._config_complete(config) and config[0] < 4 else None
 
     def _read_profile(self) -> int | None:
         return self._config_profile(self.transport.read_config())
@@ -1597,20 +1600,23 @@ class V2Controller:
         state.profile = state.lod_code = state.lod_mm = state.debounce_ms = None
         state.motion_sync = state.straight_line = state.ripple_control = None
         state.sleep_seconds = state.dpi_toggle_enabled = None
-        if len(config) < 18:
+        if not self._config_complete(config):
             return
         state.polling_observed = config[2] in protocol.V2_CODE_TO_RATE
         state.profile = self._config_profile(config)
         if state.polling_observed:
             state.polling_rate = protocol.V2_CODE_TO_RATE[config[2]]
         state.lod_code = config[5] + 1
-        state.lod_mm = lod_mm(state.lod_code)
+        if self.model and self.model.lift_off_map is not None:
+            state.lod_mm = next((mm for code, mm in self.model.lift_off_map if code == state.lod_code), None)
+        else:
+            state.lod_mm = lod_mm(state.lod_code)
         state.motion_sync = bool(config[6]) if config[6] in (0, 1) else None
         state.straight_line = bool(config[7]) if config[7] in (0, 1) else None
         state.ripple_control = bool(config[8]) if config[8] in (0, 1) else None
         state.sleep_seconds = int.from_bytes(config[9:11], "little")
         state.debounce_ms = config[11]
-        if (state.advertised.get("DPI toggle") and state.vendor_flags.get("DpiToggle", True)
+        if (len(config) >= 18 and state.advertised.get("DPI toggle") and state.vendor_flags.get("DpiToggle", True)
                 and config[17] in (0, 1)):
             state.dpi_toggle_enabled = bool(config[17])
 

@@ -62,8 +62,8 @@ def ultra_long_range_availability(state: MouseState, model: devices.Model | None
     """Apply HUB's FarDistance feature map and the V1-only evidence boundary.
 
     An explicit vendor false is an exclusion.  A missing local profile cannot
-    grant access.  The Bitmouse V2 command IDs mean different things and all
-    currently curated V2 profiles explicitly disable this feature.
+    grant access.  The Bitmouse V2 command IDs mean different things and
+    no reviewed V2 range command is enabled.
     """
     if state.cid is None or state.mid is None:
         return False, "identity is not known"

@@ -78,6 +78,10 @@ class Model:
     # Where that support came from: issue, firmware, links, date.  Required for
     # a verified entry, which a test enforces.
     evidence: str = ""
+    # Some V2 identities need an exact USB match even for inspection.
+    require_usb_match: bool = False
+    short_config: bool = False
+    lift_off_map: tuple[tuple[int, float], ...] | None = None
 
     @property
     def sensor_profile(self) -> Sensor:
@@ -299,6 +303,8 @@ for _model in MODELS + EXPERIMENTAL_MODELS:
 # The A9 Pro Max 2.0 generation uses the 0xff05 protocol.  Its identity table
 # overlaps CID/MID values used by older mice, so it must be looked up
 # separately from the v1 table.
+_FINE_LIFT_OFF = tuple((level, (level + 6) / 10) for level in range(1, 12))
+
 V2_MODELS: tuple[Model, ...] = (
     Model(2, 1, "ATK Dragonfly A9 Pro Max 2.0", "ATK", "PAW3395Ultra", 8000,
           angle_supported=False, dpi_lighting=True, stage_colors=True,
@@ -401,6 +407,103 @@ V2_MODELS: tuple[Model, ...] = (
                    "ripple, straight-line, button 4, profile and active "
                    "stage written, read back and restored across power "
                    "cycles (docs/PROTOCOL.md#r1-s-nk-v2)"),
+    # Read-only Bitmouse identities selected from the OpenMouse product
+    # catalogue (revision da38edb) and the checked-in ATK HUB 3.2.37 data.
+    # No local owner write run exists for these entries, so every feature is
+    # read-only.  The exact USB product id must match: a shared receiver that
+    # happens to report the same CID/MID must not select a different mouse.
+    # Only ZERO has a captured fine scale. Leave other levels unmapped.
+    Model(1, 1, "ATK ZERO", "ATK", "PAW3950Ultra", 8000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=True, button_remap=False,
+          bottom_button=False,
+          usb_ids=((0x373B, 0x1154), (0x373B, 0x1155)),
+          require_usb_match=True, short_config=True, lift_off_map=_FINE_LIFT_OFF,
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse captured ATK ZERO config/DPI replies and "
+                   "product entry 0x1154/0x1155 (revision da38edb); ATK HUB "
+                   "3.2.37 agrees on CID/MID 1,1 and PAW3950Ultra. Read-only."),
+    Model(1, 2, "ATK A9 Ultimate 3.0", "ATK", "PAW3950Ultra", 8000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=True, button_remap=False,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x1211),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x1211, CID/MID 1,2 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3950Ultra. Read-only, no local capture."),
+    Model(1, 3, "ATK Ghost Ultimate", "ATK", "PAW3950Ultra", 8000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=True, button_remap=False,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x123A),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x123a, CID/MID 1,3 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3950Ultra. Read-only, no local capture."),
+    Model(1, 4, "ATK A9 Mini +", "ATK", "PAW3955MASTER", 8000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=True, button_remap=False,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x1251),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x1251, CID/MID 1,4 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3955MASTER. Read-only, no local capture."),
+    Model(1, 8, "ATK ZERO +", "ATK", "PAW3955MASTER", 8000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=True, button_remap=False,
+          bottom_button=False,
+          usb_ids=((0x373B, 0x129E),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x129e, CID/MID 1,8 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3955MASTER. Distinct from the 0xFF02 F1 Ultimate 2.0. "
+                   "Read-only."),
+    Model(2, 4, "ATK A9 Plus NK", "ATK", "PAW3395Ultra", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=False, button_remap=False,
+          bottom_button=True,
+          usb_ids=((0x373B, 0x1224),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x1224, CID/MID 2,4 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3395Ultra. Read-only, no local capture."),
+    Model(2, 13, "ATK A9 Plus NK", "ATK", "PAW3950Ultra", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=False, button_remap=False,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
+          usb_ids=((0x373B, 0x1263),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x1263, CID/MID 2,13 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3950Ultra. Read-only, no local capture."),
+    Model(2, 26, "ATK A9 Plus NK", "ATK", "PAW3950DM", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=False, button_remap=False,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
+          usb_ids=((0x373B, 0x1300),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x1300, CID/MID 2,26 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "PAW3950DM. Read-only, no local capture."),
+    Model(2, 29, "ATK A9 3.0 NK", "ATK", "CORE26K", 1000,
+          angle_supported=False, dpi_lighting=False, stage_colors=False,
+          performance_mode=True, sensor_max=False, button_remap=False,
+          bottom_button=True, debounce_options=(1, 2, 4, 8, 15, 20),
+          usb_ids=((0x373B, 0x1305),),
+          require_usb_match=True, lift_off_map=(),
+          support=SUPPORT_RECOGNISED,
+          evidence="OpenMouse Bitmouse product 0x1305, CID/MID 2,29 "
+                   "(revision da38edb); ATK HUB 3.2.37 agrees on name and "
+                   "CORE26K. Distinct from the 0xFF02 VXE R1 SE. Read-only."),
 )
 V2_MODEL_BY_CIDMID: dict[tuple[int, int], Model] = {
     (model.cid, model.mid): model for model in V2_MODELS
@@ -434,7 +537,10 @@ def v2_model_for(cid: int | None, mid: int | None,
         # The dongle can be paired with another mouse.  Require the identity
         # command before enabling writes; the USB ID alone is not proof.
         return None
-    return V2_MODEL_BY_CIDMID.get((cid, mid))
+    model = V2_MODEL_BY_CIDMID.get((cid, mid))
+    if model and model.require_usb_match and (vendor_id, product_id) not in model.usb_ids:
+        return None
+    return model
 
 
 def model_for(cid: int | None, mid: int | None,
@@ -459,7 +565,6 @@ def fallback_name(usb_name: str) -> str:
     return name
 
 
-_FINE_LIFT_OFF = tuple((level, (level + 6) / 10) for level in range(1, 12))
 
 
 @dataclass
@@ -512,7 +617,9 @@ def capabilities_for(
     # Only curated Compx models use HUB's SilenceHeightUltimate scale.
     # Bitmouse shares sensor names but uses a separate offset index.
     choices = [(1, 1.0), (2, 2.0)]
-    if (model is not None and sensor.name in ("PAW3950Ultra", "PAW3955", "PAW3955MASTER")
+    if model and model.lift_off_map is not None:
+        choices = list(model.lift_off_map)
+    elif (model is not None and sensor.name in ("PAW3950Ultra", "PAW3955", "PAW3955MASTER")
             and MODEL_BY_CIDMID.get((model.cid, model.mid)) == model):
         choices = list(_FINE_LIFT_OFF)
     elif sensor.name in ("PAW3950", "PAW3950DM"):

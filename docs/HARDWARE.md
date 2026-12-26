@@ -16,7 +16,7 @@ Check **Device → Hardware** for the sensor and the **CID / MID** pair. These a
 
 For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. **R1 S NK** also has several identities: only `2,9` (PAW3311) is verified, while the others are read-only. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
 
-The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 60 local profiles. The other 171 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
+The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 69 local profiles. The other 162 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
 
 ## Verified
 
