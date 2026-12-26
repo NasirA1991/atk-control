@@ -1113,6 +1113,75 @@ class R1NKControllerTests(unittest.TestCase):
         self.assertTrue(state.supports_button_remap)
 
 
+class _R1SNKTransport(_R1NKTransport):
+    """VXE R1 S NK uses the same 0xFF05 settings layout as the R1 NK."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.identity = (2, 9)
+
+
+class R1SNKControllerTests(unittest.TestCase):
+    def _controller(self, product_id: int = 0x1216,
+                    product_name: str = "ATK NK mouse NANO dongle"):
+        info = DeviceInfo(
+            "/dev/hidraw-r1snk", 0x373B, product_id,
+            product_name, "0800", "0100",
+            True, b"", "v2", True,
+        )
+        session = controller.V2Controller(info)
+        session.transport = _R1SNKTransport()
+        return session
+
+    def test_experimental_identity_and_supported_features(self) -> None:
+        session = self._controller()
+        state = session.read_full()
+        self.assertEqual(state.model_name, "VXE R1 S NK")
+        self.assertEqual(state.sensor, "PAW3311")
+        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertFalse(state.read_only)
+        self.assertEqual(state.stage_count, 4)
+        self.assertTrue(state.supports_button_remap)
+        self.assertFalse(state.supports_lighting)
+        self.assertFalse(state.supports_angle)
+        self.assertFalse(state.supports_stage_colors)
+        self.assertFalse(state.supports_performance_mode)
+        self.assertEqual(session.caps.debounce_options, [1, 2, 4, 8, 15, 20])
+
+    def test_writes_read_back_on_receiver_and_cable(self) -> None:
+        for product_id, product_name in (
+            (0x1216, "ATK NK mouse NANO dongle"),
+            (0x124D, "ATK VXE R1 S NK"),
+        ):
+            with self.subTest(product_id=product_id):
+                session = self._controller(product_id, product_name)
+                session.read_full()
+                self.assertEqual(session.set_polling(500), 500)
+                self.assertEqual(session.state.polling_rate, 500)
+                self.assertEqual(
+                    session.set_button_action(2, "middle"), "Middle click"
+                )
+                self.assertEqual(session.state.buttons[2].action_id, "middle")
+
+    def test_fixed_reply_gate_requires_reviewed_usb_ids(self) -> None:
+        for product_id, product_name in (
+            (0x1216, "ATK NK mouse NANO dongle"),
+            (0x124D, "ATK VXE R1 S NK"),
+        ):
+            with self.subTest(product_id=product_id):
+                session = self._controller(product_id, product_name)
+                session.transport.fixed_reply_seen = True
+                session.read_full()
+                self.assertIsNotNone(session.model)
+
+        session = self._controller(0x124C, "ATK NK mouse NANO dongle")
+        session.transport.fixed_reply_seen = True
+        state = session.read_full()
+        self.assertIsNone(session.model)
+        self.assertEqual(state.support, devices.SUPPORT_RECOGNISED)
+        self.assertTrue(state.read_only)
+
+
 class _A9Plus3Transport(_FakeV2Transport):
     """ATK A9 Plus 3.0: 0xFF05, no lighting/angle/performance, class-0 buttons."""
 
