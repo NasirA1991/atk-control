@@ -536,6 +536,13 @@ class Controller:
         # Invalidate the session before I/O without changing a published snapshot.
         self.state = self.state.without_feature_access()
         cid, mid, firmware = self._identify()
+        # Scope the fixed-offset RF decoder to the observed V1 pairing.
+        # The worker also uses this transport for its pre-switch recheck.
+        self.transport.fixed_status_rf = (
+            self.info.protocol == "v1" and self.info.vendor_id == 0x373B
+            and self.info.product_id == 0x1040 and self.info.bcd_device == "0215"
+            and (cid, mid) == (2, 54)
+        )
         self.model = (devices.model_for(cid, mid, self.info.vendor_id, self.info.product_id)
                       if cid is not None and mid is not None else None)
         # Use the identified sensor's DPI family while decoding stages.  The

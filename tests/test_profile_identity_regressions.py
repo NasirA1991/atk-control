@@ -271,6 +271,20 @@ class ProfileIdentityRegressionTests(unittest.TestCase):
         self.assertFalse(diagnosis["automatic_identity_eligible"])
         self.assertEqual(diagnosis["candidate_count"], 0)
 
+    def test_fixed_rf_is_limited_to_tested_mouse_and_receiver_revision(self):
+        for vid, pid, bcd, mid, expected in (
+            (0x373B, 0x1040, "0215", 54, True),
+            (0x373B, 0x1040, "0216", 54, False),
+            (0x373B, 0x1040, "0215", 8, False),
+            (0x373B, 0x11D9, "0215", 54, False),
+            (0x3554, 0x1040, "0215", 54, False),
+        ):
+            with self.subTest(vid=vid, pid=pid, bcd=bcd, mid=mid):
+                ctl = session("v1", (2, mid))
+                ctl.info = replace(ctl.info, vendor_id=vid, product_id=pid, bcd_device=bcd)
+                ctl.read_full()
+                self.assertEqual(ctl.transport.fixed_status_rf, expected)
+
     def test_live_read_drops_stale_pairing_token_when_receiver_stops_answering(self) -> None:
         ctl = session("v1", (2, 54))
         ctl.transport.profile = 1

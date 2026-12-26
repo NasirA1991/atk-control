@@ -735,6 +735,7 @@ class CompxTransport:
         self.fd = -1
         self.last_error: str | None = None
         self._bcd = ""
+        self.fixed_status_rf = False
         self._device_lock: DeviceLock | None = None
         self.lock_scope = lock_scope
 
@@ -946,11 +947,17 @@ class CompxTransport:
             reply = self._simple_command(CMD_RECEIVER_ONLINE)
         except ProtocolError:
             return None
-        # A short status can report presence without declaring a pairing.
-        # Never treat fixed-frame padding as a persistent mouse identity.
+        # Most short replies only establish presence. The verified MAD 8K
+        # layout declares the status byte alone but carries fixed RF fields
+        # immediately after it (ATK HUB GetWirelessMouseOnline).
         if not 1 <= reply[4] <= 10:
             return None
         data = reply[5:5 + reply[4]]
+        if (len(reply) == PAYLOAD_SIZE and reply[:6] == b"\x03\0\0\0\x01\x01"
+                and self.fixed_status_rf and reply[9:15] == bytes(6)
+                and report_is_valid(REPORT_ID, reply)
+                and reply[6:9] not in (bytes(3), b"\xff" * 3)):
+            data = reply[5:9]
         return {
             "online": data[0] == 1,
             "status": data[0],

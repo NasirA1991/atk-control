@@ -11,6 +11,25 @@ from atk_control import protocol
 
 
 class ReceiverPairingTests(unittest.TestCase):
+    def test_mad_fixed_rf_requires_verified_layout_and_checksum(self):
+        transport = protocol.CompxTransport("/unused")
+        def decode(token=b"\xaa\xbb\xcc", *, length=1, online=1, reserved=0, corrupt=False):
+            body = bytes([3, 0, 0, 0, length, online]) + token + bytes(5) + bytes([reserved])
+            frame = body + bytes([protocol.checksum(body) ^ int(corrupt)])
+            transport._simple_command = lambda command: frame
+            return transport.receiver_online()["rf_id"]
+
+        self.assertEqual(decode(), "")
+        transport.fixed_status_rf = True
+        self.assertEqual(decode(), "CC BB AA")
+        self.assertEqual(decode(online=0), "")
+        self.assertEqual(decode(length=2), "")
+        self.assertEqual(decode(length=3), "")
+        self.assertEqual(decode(corrupt=True), "")
+        self.assertEqual(decode(reserved=1), "")
+        self.assertEqual(decode(bytes(3)), "")
+        self.assertEqual(decode(b"\xff" * 3), "")
+
     def test_status_padding_cannot_become_an_identity(self):
         for length, expected in ((1, ""), (3, ""), (4, "CC BB AA")):
             reply = bytes([3, 0, 0, 0, length, 1, 0xAA, 0xBB, 0xCC])

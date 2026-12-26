@@ -35,6 +35,24 @@ Use the paired mouse's identity on shared receivers. When a mouse sleeps, its US
 | Product IDs `11a9`, `f505`, `f58d` | 4,000 Hz |
 | NearLink `373b:1216`, `373b:10c9` | 1,000 Hz |
 
+### MAD 8K status and mouse identification
+
+On the V1 MAD R+ (CID 2, MID 54, mouse firmware 3.00) with receiver
+`373b:1040` revision 2.15, status command `0x03` declares one byte.
+After removing the report ID, the online reply starts with
+`03 00 00 00 01 01`. Offsets 6–8 carry RF ID bytes 3, 2 and 1,
+followed by six zero bytes and the checksum. ATK HUB 3.2.38's
+`GetWirelessMouseOnline` reads the RF fields at fixed offsets.
+
+The decoder accepts this exception only for the above receiver revision
+and model, with the complete checksum-valid online layout. Zero and
+all-ones identifiers remain ineligible. Other short layouts still cannot
+establish identity. The pre-switch pairing check uses the same decoder.
+
+Repeated passive observations on one connected pair agreed. A physical
+swap between two same-model mice and persistence across a USB reconnect
+remain unverified. Do not include real RF IDs in fixtures or reports.
+
 ## Safety
 
 Model recognition alone cannot establish write support. Respect the read-only flag, sensor codec, model exclusions and feature availability. Multi-field updates preserve adjacent values. Readback checks the immediate state. A separate power-cycle check establishes whether a value persisted.
