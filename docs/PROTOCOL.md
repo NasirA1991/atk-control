@@ -368,11 +368,21 @@ out split-axis DPI, performance and rotation modes and a 0 ms debounce. This
 entry assumes the R1 NK V2 frame and class-0 default-button decoding; confirming
 those assumptions is part of the owner test.
 
-Both 0.10.2 reports were read-only because the model was not registered, so
-**no setting, write, button reset or persistence check has been completed**.
-The model is experimental in 0.10.3 and becomes verified only after the owner
-confirms writes, restoration and persistence on the documented links. The
-receiver is shared; the model is selected from CID/MID, never from the USB id.
+Both 0.10.2 reports were read-only because the model was not registered. In the
+0.10.3 owner test on 2026-12-26 the owner changed the polling rate and reported
+that the receiver remembered the new value after reconnecting, while the cable
+did not; the reports saved after restoring both links show 1000 Hz. The app
+verifies each polling write by reading `config[2]` back and requires the new
+value, and `0xFF05` writes the active profile directly with no separate commit
+command, matching the public reference implementations. The same cable path
+persists polling on other V2 models ([issue #17](https://github.com/NasirA1991/atk-control/issues/17)
+and [issue #21](https://github.com/NasirA1991/atk-control/issues/21)), so the
+cable revert points at this model's cable firmware (`1.0.12`) rather than a
+missing app commit; follow-up testing is pending. No other setting, button
+reset or cable persistence check has been completed. The model is experimental
+in 0.10.3 and becomes verified only after the owner confirms writes,
+restoration and persistence on the documented links. The receiver is shared;
+the model is selected from CID/MID, never from the USB id.
 
 ### A9 Pro Max 2.0
 
