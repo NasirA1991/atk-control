@@ -10,6 +10,19 @@
 
 [Game Profiles guide](docs/GAME_PROFILES.md)
 
+## 0.10.4 — 2026-12-26
+
+- Verified the **VXE R1 S NK** mouse over its USB cable and 1K receiver.
+
+### Security
+
+- Hardened the installer and generated launchers against Python modules loaded from the current working directory.
+
+## 0.10.3 — 2026-12-26
+
+- Added experimental support for the **VXE R1 S NK** mouse over its receiver and USB cable.
+- Verified the **ATK MAD R+** over USB cable, in addition to its 8K receiver.
+
 ## 0.10.2 — 2026-12-21
 
 - Fixed wireless detection and battery readings for the **VXE R1 N / NK**.

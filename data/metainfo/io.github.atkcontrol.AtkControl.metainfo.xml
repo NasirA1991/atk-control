@@ -91,6 +91,16 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.10.4" date="2026-12-26">
+      <description>
+        <p>Marks the VXE R1 S NK as verified on its USB cable and 1K receiver, and hardens the installer and launchers against Python module shadowing from the current directory.</p>
+      </description>
+    </release>
+    <release version="0.10.3" date="2026-12-26">
+      <description>
+        <p>Adds experimental support for the VXE R1 S NK on the shared 1K receiver and USB cable, and records USB cable verification for the ATK MAD R+.</p>
+      </description>
+    </release>
     <release version="0.10.2" date="2026-12-21">
       <description>
         <p>Restores wireless detection and battery reporting for affected VXE R1 NK mice on the 1K NearLink receiver. Improves identification after wake.</p>

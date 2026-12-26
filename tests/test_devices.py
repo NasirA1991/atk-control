@@ -254,11 +254,35 @@ class ModelTests(unittest.TestCase):
         # model from the USB ID alone.
         self.assertIsNone(devices.model_for(None, None, 0x373B, 0x10C9))
 
-    def test_vxe_r1_nk_needs_identity_not_usb_id(self) -> None:
-        # The NearLink receiver also answers for an R1 S NK (2,9).
-        self.assertIsNone(
-            devices.v2_model_for(2, 9, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
-        )
+    def test_vxe_r1_s_nk_is_a_verified_v2_identity(self) -> None:
+        for product_id, product_name in (
+            (0x1216, "ATK NK mouse NANO dongle"),
+            (0x124D, "ATK VXE R1 S NK"),
+        ):
+            with self.subTest(product_id=product_id):
+                model = devices.v2_model_for(
+                    2, 9, 0x373B, product_id, product_name
+                )
+                self.assertIsNotNone(model)
+                assert model is not None
+                self.assertEqual(model.name, "VXE R1 S NK")
+                self.assertEqual(model.brand, "VXE")
+                self.assertEqual(model.sensor, "PAW3311")
+                self.assertEqual(model.support, devices.SUPPORT_VERIFIED)
+                self.assertFalse(model.read_only)
+                self.assertEqual(model.max_polling, 1000)
+                self.assertTrue(model.button_remap)
+                self.assertTrue(model.bottom_button)
+                self.assertTrue(model.normalizes_default_buttons)
+                self.assertFalse(model.angle_supported)
+                self.assertFalse(model.dpi_lighting)
+                self.assertFalse(model.stage_colors)
+                self.assertFalse(model.performance_mode)
+                self.assertFalse(model.sensor_max)
+                self.assertEqual(
+                    model.debounce_options, (1, 2, 4, 8, 15, 20)
+                )
+                self.assertIn("issue #36", model.evidence.lower())
         self.assertIsNone(
             devices.v2_model_for(None, None, 0x373B, 0x1216, "ATK NK mouse NANO dongle")
         )

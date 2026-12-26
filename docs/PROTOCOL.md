@@ -175,11 +175,12 @@ Observations below apply to the recorded hardware and firmware. For the current 
 
 | Model | Evidence |
 | --- | --- |
-| MAD R+ | [MAD 8K receiver](#mad-r) |
+| MAD R+ | [MAD 8K receiver and USB cable](#mad-r) |
 | VXE R1 Pro | [1K](#vxe-r1-pro) · [4K](#vxe-4k-receiver) · [Additional controls](#additional-atk-hub-parity-work) |
 | ATK A9 Ultimate | [Sensor decoding](#newer-0xff02-identities) · [Owner verification](#a9-ultimate-verification) |
 | VXE R1 SE+ | [PAW3395SE variants](#other-0xff02-identities) · [HyperCore 26K](#r1-se-hypercore-26k) |
 | VXE R1 NK | [V1 lighting and controls](#r1-nk-v1) · [V2 stage and button quirks](#r1-nk-v2) |
+| VXE R1 S NK | [V2 report](#r1-s-nk-v2) |
 | ATK Dragonfly A9 Pro Max 2.0 | [V2 owner report](#a9-pro-max-20) |
 | ATK A9 Ultra Max, A9 Plus, F1 V3 and VXE R2 | [Model notes](#model-notes) |
 
@@ -196,9 +197,33 @@ Verified on a MAD R + (CID/MID `2,54`, PAW3395) through the MAD 8K dongle
 - profile switch 1 → 2 → 1 with identical settings restored;
 - receiver online telemetry.
 
-The firmware in that test leaves the sensor-rotation row unprogrammed, so that
-control is hidden. Firmware command `0x12` works after the wireless mouse has
-answered CID/MID and is awake.
+The firmware in the 8K-dongle test left the sensor-rotation row unprogrammed, so
+that control was hidden on that link. Firmware command `0x12` works after the
+wireless mouse has answered CID/MID and is awake.
+
+Verified on the same identity through its USB cable (`373b:104b`, firmware
+3.00) on CachyOS, kernel 7.4.0-3-cachyos on 2026-12-25:
+
+- read of identity, battery, one DPI stage and its colour, advanced settings,
+  sensor mode, lighting, rotation, profile and buttons;
+- reversible writes with read-back and restoration for polling (1000 → 500 →
+  1000 Hz), X/Y DPI (1600×1600 → 800×1200 → 1600×1600), stage colour,
+  lift-off (1.0 → 2.0 → 1.0 mm), debounce (0 → 4 → 0 ms), Motion Sync, ripple,
+  straight-line, sleep (1800 → 600 → 1800 s), performance mode, sensor mode
+  (Competitive → MAX → Competitive), rotation (off 0° → on 15° → off 0°), DPI
+  LED and the Forward-button slot;
+- adding a second stage, activating it and removing it again (1 → 2 → 1
+  stages; active stage 1 → 2 → 1), and a profile switch 1 → 2 → 1, with
+  profile 1's final visible settings matching the recorded baseline;
+- a USB cable disconnect/reconnect: after unplugging the mouse, it returned
+  with the recorded visible configuration unchanged;
+- a 1000 Hz link ceiling and writable 125, 250, 500 and 1000 Hz rates; 8000 Hz
+  remains an 8K-receiver-only test;
+- `wheel_guard`, `dpi_toggle` and `fast_trigger` unavailable (“no valid
+  response”).
+
+Not covered in this cable session: a button reset and observed physical
+movement, clicks, lighting or rotation.
 
 ### VXE R1 Pro
 
@@ -362,9 +387,49 @@ firmware quirks are handled:
   as the explicit class-1 value, so class `0` is decoded as that slot's default
   action when the model declares `normalizes_default_buttons`.
 
-That receiver also answers for an R1 S NK (`2,9`) and for other NearLink mice,
-so the model must come from CID/MID, never from the USB id.
+That receiver also answers for an R1 S NK (`2,9`, see below) and for other
+NearLink mice, so the model must come from CID/MID, never from the USB id.
 The mouse has no lighting, stage colours or performance-mode hardware.
+
+### R1 S NK V2
+
+Two reports in [issue #36](https://github.com/NasirA1991/atk-control/issues/36)
+on 2026-12-26 identified a VXE R1 S NK (CID/MID `2,9`, PAW3311, firmware
+`1.0.12`) through both the shared `373b:1216` NANO receiver (dongle firmware
+`1.0.16`) and the `373b:124d` USB cable. Both links advertised the `0xFF05`
+protocol and the receiver reported the fixed reply format. The HUB entry marks
+out split-axis DPI, performance and rotation modes and a 0 ms debounce. The R1
+NK V2 frame and class-0 default-button decoding were exercised on both links.
+
+Both 0.10.2 reports were read-only because the model was not registered. An
+early 0.10.3 single-setting test on 2026-12-26 found that a polling change
+persisted through the receiver but reverted on the cable after reconnecting;
+the reporter's independent test through the official ATK Hub web app matched
+that result. The app reads `config[2]` back after every polling write, and
+`0xFF05` writes the active profile directly with no separate commit command.
+The reporter then ran
+[scripts/verify-r1-s-nk.sh](../scripts/verify-r1-s-nk.sh) on 0.10.3 on both
+links (logs attached to [issue #36](https://github.com/NasirA1991/atk-control/issues/36)).
+The script changed each advertised setting, checked immediate readback,
+power-cycled the mouse, checked persistence, restored the original value and
+power-cycled again:
+
+- polling (1000 → 500 → 1000 Hz), DPI (800 → 1200 → 800), lift-off, debounce,
+  sleep, Motion Sync, ripple control, straight-line correction and the
+  Forward-button slot passed readback, persistence and restoration on both
+  links;
+- profile switches 1 → 2 → 1 and active DPI stage changes persisted on both
+  links. On the cable the mouse did not answer immediately after one
+  stage-test power cycle, so the script's restore command was rejected and
+  the mouse remained on stage 1; the receiver completed the full 1 → 2 → 1
+  stage cycle;
+- the full run kept polling on the cable across a power cycle; the earlier
+  single-setting cable revert did not reproduce.
+
+Not covered: the factory button reset, observed physical movement or clicks,
+and the lighting, stage-colour, rotation, performance-mode and split-axis DPI
+controls that the HUB entry marks unavailable. The receiver is shared; the
+model is selected from CID/MID, never from the USB id. The model is verified.
 
 ### A9 Pro Max 2.0
 

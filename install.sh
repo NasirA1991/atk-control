@@ -165,10 +165,10 @@ if [ "$SKIP_DEPS" -eq 0 ] && [ -z "$DESTDIR" ]; then
     if ! command -v python3 >/dev/null 2>&1; then
         deps_ok=0
         deps_reason="python3 is missing"
-    elif ! python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1"); from gi.repository import Gtk, Adw' >/dev/null 2>&1; then
+    elif ! python3 -I -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1"); from gi.repository import Gtk, Adw' >/dev/null 2>&1; then
         deps_ok=0
         deps_reason="PyGObject with GTK 4.0 or libadwaita (Adw 1) is missing"
-    elif ! python3 -c 'import cairo, dbus' >/dev/null 2>&1; then
+    elif ! python3 -I -c 'import cairo, dbus' >/dev/null 2>&1; then
         deps_ok=0
         deps_reason="pycairo or dbus-python is missing"
     fi
@@ -216,8 +216,9 @@ rm -rf "$DATA_ROOT/data"
 cp -r "$ROOT/data" "$DATA_ROOT/data"
 chmod -R u=rwX,go=rX "$DATA_ROOT"
 
-# Quote literal paths for the generated /bin/sh scripts. Only the inherited
-# PYTHONPATH expansion should be evaluated when a launcher runs.
+# Quote literal paths for the generated /bin/sh scripts. The Python bootstrap
+# receives the trusted installation path as an argument, adds it to sys.path,
+# then runs the requested module with the original arguments.
 quote_for_launcher() {
     printf '%s' "$1" | sed 's/["`$\\]/\\&/g'
 }
@@ -225,11 +226,11 @@ launcher_path="$(quote_for_launcher "$RUNTIME_LAUNCHER")"
 data_path="$(quote_for_launcher "$INSTALL_DATA_ROOT")"
 cat > "$BIN_DIR/atk-control" <<EOF
 #!/bin/sh
-ATK_CONTROL_LAUNCHER="$launcher_path" PYTHONPATH="$data_path\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control "\$@"
+ATK_CONTROL_LAUNCHER="$launcher_path" exec python3 -I -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("atk_control", run_name="__main__", alter_sys=True)' "$data_path" "\$@"
 EOF
 cat > "$BIN_DIR/atkctl" <<EOF
 #!/bin/sh
-PYTHONPATH="$data_path\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m atk_control.cli "\$@"
+exec python3 -I -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("atk_control.cli", run_name="__main__", alter_sys=True)' "$data_path" "\$@"
 EOF
 chmod 755 "$BIN_DIR/atk-control" "$BIN_DIR/atkctl"
 
@@ -247,7 +248,7 @@ install -Dm644 "$ROOT/data/icons/hicolor/scalable/apps/atk-control.svg" \
 install -Dm644 "$ROOT/data/applications/io.github.atkcontrol.AtkControl.desktop" \
     "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop"
 if [ "$USER_INSTALL" -eq 1 ] || [ "$PREFIX" != "/usr" ]; then
-    python3 - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$RUNTIME_LAUNCHER" <<'PY'
+    python3 -I - "$DESKTOP_DIR/io.github.atkcontrol.AtkControl.desktop" "$RUNTIME_LAUNCHER" <<'PY'
 import sys
 from pathlib import Path
 

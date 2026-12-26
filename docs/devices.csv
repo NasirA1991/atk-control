@@ -196,9 +196,9 @@ VXE R1 Pro Max,Experimental,PAW3395,"2, 28",0xFF02
 VXE R1 Pro Max,Experimental,PAW3950Ultra,"2, 126",0xFF02
 VXE R1 PRO MAX 2.0 NK,Read-only (HUB identity),PAW3950Ultra,"2, 17",0xFF05
 VXE R1 S NK,Read-only (HUB identity),PAW3311,"2, 117",0xFF02
-VXE R1 S NK,Read-only (HUB identity),PAW3311,"2, 9",0xFF05
 VXE R1 S NK,Read-only (HUB identity),PAW3315,"2, 31",0xFF05
 VXE R1 S NK,Read-only (HUB identity),PAW3315,"2, 44",0xFF05
+VXE R1 S NK,Verified,PAW3311,"2, 9",0xFF05
 VXE R1 SE,Read-only,PAW3395SE,"2, 29",0xFF02
 VXE R1 SE+,Experimental,PAW3395SE,"2, 31",0xFF02
 VXE R1 SE+,Experimental,PAW3395SE,"2, 32",0xFF02
