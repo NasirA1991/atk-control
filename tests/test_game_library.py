@@ -100,6 +100,16 @@ class SteamLibraryTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+    def test_proton_game_titles_survive_tool_filter(self) -> None:
+        for app_id, title in enumerate(
+            ("Proton Drive", "Proton 2 Racing", "Proton Experimental", "Proton 9.0-4",
+             "Proton 10.0", "Proton Hotfix"), start=100
+        ):
+            self.manifest(self.primary, str(app_id), title)
+        games, warnings = scan_steam_roots([self.primary])
+        self.assertEqual(warnings, [])
+        self.assertCountEqual([game.title for game in games], ["Proton Drive", "Proton 2 Racing"])
+
     def test_libraryfolders_include_secondary_library_and_skip_tools_and_incomplete(self) -> None:
         self.manifest(self.primary, "100", "Game One")
         self.manifest(self.primary, "228980", "Steamworks Common Redistributables")

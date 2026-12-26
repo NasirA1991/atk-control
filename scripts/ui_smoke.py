@@ -553,6 +553,19 @@ def check_game_profiles(application: Adw.Application) -> None:
                 assert manager.view.phase == "idle"
             page.launch_mode.set_selected(0)
             assert not page._hints.sources
+        for pending_view in (
+            replace(manager.view, auto_start_scheduled=True),
+            replace(manager.view, phase="ending", source="recovery", pending="restore",
+                    baseline=1, target=2),
+        ):
+            with patch.object(page, "_session_view", return_value=pending_view):
+                page.refresh()
+                assert not page.target_dropdown.get_sensitive()
+                with patch.object(service, "set_target_slot") as save_target:
+                    page.target_dropdown.set_selected(3)
+                    save_target.assert_not_called()
+        page.refresh()
+        assert page.target_dropdown.get_sensitive()
         assert manager.manual_start()
         window.on_state(worker.state, set(), caps=worker.capabilities)
         assert manager.view.phase == "active"

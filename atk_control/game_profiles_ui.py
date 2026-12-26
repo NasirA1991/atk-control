@@ -547,9 +547,12 @@ class GameProfilesPage:
     def _target_locked(view) -> bool:
         return bool(
             view is not None
-            and getattr(view, "source", None) in ("manual", "gamemode", "linked")
             and getattr(view, "phase", None) in ("starting", "active", "ending")
         )
+
+    def _selector_locked(self, view) -> bool:
+        # A scheduled switch has no active session to display yet.
+        return self._target_locked(view) or bool(view and view.auto_start_scheduled)
 
     def _offline_enrollment_id(self) -> str | None:
         """Return the saved mouse whose local links are managed offline."""
@@ -1555,7 +1558,7 @@ class GameProfilesPage:
     ) -> None:
         assert self.service is not None
         view = self._session_view()
-        locked = self._target_locked(view)
+        locked = self._selector_locked(view)
         signature = (active, tuple(names))
         labels = [
             profile_choice_label(names, slot) for slot in range(1, PROFILE_COUNT + 1)
@@ -1572,7 +1575,7 @@ class GameProfilesPage:
             )
             self.details_button.set_sensitive(active is not None and target is not None)
             self.target_dropdown.set_tooltip_text(
-                "End the active gaming session before changing its target."
+                "The target is locked while a session is pending or active."
                 if locked
                 else (
                 "Profile for manual sessions and GameMode"
@@ -1589,7 +1592,7 @@ class GameProfilesPage:
         selected = self.target_dropdown.get_selected()
         if selected < 0 or selected >= PROFILE_COUNT:
             return
-        if self._target_locked(self._session_view()):
+        if self._selector_locked(self._session_view()):
             self._refresh_targets(
                 self.service.active_id, self.service.names, self._effective_target()
             )

@@ -56,7 +56,8 @@ _STEAM_TOOL_APPIDS = {
     "250820",  # SteamVR
 }
 _STEAM_TOOL_NAME_RE = re.compile(
-    r"^(?:proton(?:\s|$)|steam linux runtime\b|steamworks common redistributables$|"
+    r"^(?:proton(?:\s+(?:experimental|hotfix|[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?))?$|"
+    r"steam linux runtime\b|steamworks common redistributables$|"
     r"steamvr(?:\s|$)|steam controller\b|steamworks shared\b|steam audio\b|"
     r"steam link\b)",
     re.IGNORECASE,
