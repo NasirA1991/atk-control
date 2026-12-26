@@ -33,7 +33,7 @@
 
 **[Search the device list](docs/devices.csv)** · [Compare models and receivers](docs/HARDWARE.md) · [Request support](docs/DEVICE_REPORTS.md)
 
-Type part of your mouse name, such as `R1` or `A9`, in the filter above the device list. The list includes 231 named variants, including 173 recognised by name only. A match does not guarantee a compatible USB interface. Owners have tested the following eight variants.
+Type part of your mouse name, such as `R1` or `A9`, in the filter above the device list. The list includes 231 named variants, including 60 with local profiles and 171 recognised by name only. A match does not guarantee a compatible USB interface. Owners have tested the following eight variants.
 
 | Brand | Verified variants |
 | --- | --- |
