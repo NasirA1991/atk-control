@@ -43,6 +43,7 @@ from .game_profiles import (  # noqa: E402
     effective_target_slot,
     profile_choice_label,
     profile_name,
+    profile_setup_prompt,
 )
 
 logger = logging.getLogger(__name__)
@@ -125,17 +126,20 @@ class GameProfilesPage:
         self.scroller.connect("unmap", lambda *_: self._hints.stop())
 
     def _build_mouse_choice(self) -> None:
-        self.mouse_actions = Gtk.Box(spacing=8)
+        self.mouse_actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self._choices: tuple[tuple[str, str], ...] = ()
         self.mouse_choice = Gtk.DropDown.new_from_strings([])
         self.window._set_a11y_label(self.mouse_choice, "Saved mouse")
         self.mouse_choice.set_hexpand(True)
-        self.use_mouse = Gtk.Button(label="Use saved mouse")
+        self.use_mouse = Gtk.Button(label="Use existing profiles")
         self.use_mouse.connect("clicked", self._confirm_mouse)
         self.new_mouse = Gtk.Button()
         self.new_mouse.connect("clicked", self._save_mouse)
-        for widget in (self.mouse_choice, self.use_mouse, self.new_mouse):
-            self.mouse_actions.append(widget)
+        self.mouse_actions.append(self.mouse_choice)
+        buttons = Gtk.Box(spacing=8)
+        buttons.append(self.use_mouse)
+        buttons.append(self.new_mouse)
+        self.mouse_actions.append(buttons)
         self.root.append(self.mouse_actions)
         self.offline_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.offline_actions.set_valign(Gtk.Align.CENTER)
@@ -200,10 +204,10 @@ class GameProfilesPage:
             self.window._connected and not active and view.identity_available
             and self.service.store.writable and (choices or view.can_create)
         ))
-        self.mouse_choice.set_visible(bool(choices))
+        self.mouse_choice.set_visible(len(choices) > 1)
         self.use_mouse.set_visible(bool(choices))
         self.new_mouse.set_visible(view.can_create)
-        self.new_mouse.set_label("Save as new mouse" if choices else "Use this mouse")
+        self.new_mouse.set_label("Start fresh" if choices else "Set up profiles")
         offline: tuple[tuple[str, str], ...] = ()
         if not self.window._connected:
             offline = tuple(
@@ -1624,11 +1628,7 @@ class GameProfilesPage:
                     "this mouse."
                 )
         elif active is None:
-            candidates = self.service.view.candidates
-            if candidates:
-                text = "Which saved mouse are you using?"
-            else:
-                text = "Save this mouse locally to link games."
+            text = profile_setup_prompt(self.service.view)
         elif state is not None and (state.read_only or state.telemetry_only):
             text = "This mouse is read-only. Local linking and previews remain available; switching is unavailable."
         elif self.service.store.error:

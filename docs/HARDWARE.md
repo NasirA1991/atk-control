@@ -64,37 +64,7 @@ The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants c
 
 The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz, a 4K at 4,000 Hz and an 8K at 8,000 Hz. The mouse may impose a lower limit. Use [`atkctl caps`](CLI.md#read-only-commands) to check this connection.
 
-## Mouse tools
-
-Open **Device → Mouse tools** with your mouse connected. These tools never
-change the mouse. See the [screenshots](SCREENSHOTS.md#mouse-tools).
-
-### Save and compare
-
-1. Open **Settings snapshot** and select **Save snapshot**. Wait for any
-   pending edits to finish before opening the view.
-2. Reopen it on the same profile to see **Saved** and **Current** side by side.
-   Select **Show changes only** to hide matching rows. A dash means the
-   reading was unavailable. The comparison stays fixed while open.
-3. **Export saved copy** saves a readable text file. **Replace snapshot**
-   requires confirmation. The file is a reference for manual changes.
-   There is no automatic restore or undo.
-
-The app keeps one copy per local mouse and profile under
-`settings-snapshots/` in the configuration directory. Without a confirmed
-mouse identity, identical models on the same connection type and USB product
-can share a slot. The dialog warns when this happens. Game Profiles previews
-never update these copies. Some settings may apply across profiles.
-
-### Verify your mouse
-
-Check which readings came through on the current connection. A check mark
-means a reading was available. It does not promote the model to verified
-support or test persistence. Save a [support report](DEVICE_REPORTS.md),
-switch connections, then open the check again to collect a separate report.
-Review each file before sharing it.
-
-### Change notifications
+## Change notifications
 
 Under **Preferences → Notifications**, enable **DPI changes** or **Profile
 changes** independently. Both default to off. Alerts follow the existing

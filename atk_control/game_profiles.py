@@ -362,6 +362,23 @@ class GameRecord:
         return (source, store) if store and store != source else (source,)
 
 
+def profile_setup_prompt(view: ProfileView) -> str:
+    """Explain the local choice without implying a hardware reset."""
+    if view.error:
+        return view.error
+    if not view.candidates:
+        if not view.can_create:
+            return "Local profile names and game links are unavailable."
+        return "Set up profile names and game links on this computer. Onboard settings stay unchanged."
+    if len(view.candidates) == 1:
+        prompt = f"Use the profile names and game links from {view.candidates[0].label}?"
+    else:
+        prompt = "Which saved profile names and game links belong to this mouse?"
+    if view.can_create:
+        prompt += " For a different mouse, choose Start fresh. Your saved profiles stay intact."
+    return prompt
+
+
 def enrollment_label(summary: EnrollmentSummary) -> str:
     """A short human label for an enrollment picker.
 

@@ -25,7 +25,7 @@ command itself still uses the onboard number.
 
 ## Set up
 
-1. Open **Game Profiles**. If prompted, choose **Use this mouse** or select your saved mouse and click **Use saved mouse**.
+1. Open **Game Profiles**. ATK Control recognizes a unique mouse automatically. If prompted, choose **Set up profiles** for first use. For a returning mouse, select its entry if several are listed and choose **Use existing profiles**. Choose **Start fresh** for a different mouse to keep its names and links separate. Neither choice changes onboard settings or erases earlier records.
 2. Choose **Scan for games** on a native installation or **Add game** to select a file. Search by title or use **All games** to filter the list.
 3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **No profile** to unlink it.
 4. Choose **When a game starts** to control switching. Detection is optional.

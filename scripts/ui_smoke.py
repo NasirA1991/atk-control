@@ -135,35 +135,11 @@ def check(window: MainWindow) -> None:
     assert not window.nav_buttons["dpi"].get_sensitive()
     window.on_state(state, set(), None)
 
-    from atk_control.mouse_tools_ui import open_tool
-
     for switch in (window.dpi_notifications, window.profile_notifications):
         assert not switch.get_active()
         switch.set_active(True)
         assert switch.get_active()
         switch.set_active(False)
-    with patch.object(window.worker, "submit") as submit:
-        for action in ("snapshot", "snapshot", "verify"):
-            dialog = open_tool(window, action)
-            controls = list(walk(dialog))
-            labels = {c.get_label(): c for c in controls if isinstance(c, Gtk.Button)}
-            if action == "snapshot":
-                if "Save snapshot" in labels:
-                    labels["Save snapshot"].emit("clicked")
-                    continue
-                assert "Export saved copy" in labels
-                diff = next(c for c in controls if isinstance(c, Gtk.CheckButton)
-                            and c.get_label() == "Show changes only")
-                diff.set_active(True)
-                assert any(isinstance(c, Gtk.Label) and c.get_label() == "All recorded settings match."
-                           and c.get_visible() for c in controls)
-                labels["Replace snapshot"].emit("clicked")
-                assert labels["Replace snapshot"].get_label() == "Confirm replacement"
-            elif action == "verify":
-                assert "Save support report" in labels
-            dialog.close()
-        submit.assert_not_called()
-
     selected_style = window._tray_style
     window.set_tray_style("bars")
     assert window.tray_style_name.get_text() == "Signal bars"
@@ -688,12 +664,19 @@ def check_game_profiles(application: Adw.Application) -> None:
         if controller is not None:
             controller.close()
 
+        window._refresh_profile_controls()
+        assert not window.profile_identity_box.get_visible()
+        assert window.profile_name_editor.get_visible()
         # A new weak identity can be saved, then confirmed on reconnection,
         # entirely from Game Profiles without naming a single slot.
         weak = replace(worker.state, mid=250, rf_id="", via_receiver=True)
         service.observe(weak, worker.device_info, generation=worker.generation + 1)
         page.refresh()
+        window._refresh_profile_controls()
         assert page.mouse_actions.get_visible() and page.new_mouse.get_visible()
+        assert page.new_mouse.get_label() == window.profile_identity_new.get_label() == "Set up profiles"
+        assert not page.mouse_choice.get_visible() and not window.profile_identity_dropdown.get_visible()
+        assert not window.profile_name_editor.get_visible()
         with patch.object(worker, "submit") as submit:
             page.new_mouse.emit("clicked")
             saved = service.active_id
@@ -701,9 +684,26 @@ def check_game_profiles(application: Adw.Application) -> None:
             service.observe(weak, worker.device_info, generation=worker.generation + 2)
             page.refresh()
             assert service.active_id is None and page.use_mouse.get_visible()
+            window._refresh_profile_controls()
+            assert not page.mouse_choice.get_visible() and not window.profile_identity_dropdown.get_visible()
+            assert page.new_mouse.get_label() == window.profile_identity_new.get_label() == "Start fresh"
+            assert page.use_mouse.get_label() == window.profile_identity_use_saved.get_label() == "Use existing profiles"
             page.use_mouse.emit("clicked")
             assert service.active_id == saved
             assert service.names == ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
+            service.observe(weak, worker.device_info, generation=worker.generation + 3)
+            window._refresh_profile_controls()
+            window.profile_identity_new.emit("clicked")
+            assert service.active_id and service.active_id != saved
+            service.observe(weak, worker.device_info, generation=worker.generation + 4)
+            window._refresh_profile_controls()
+            page.refresh()
+            assert page.mouse_choice.get_visible() and window.profile_identity_dropdown.get_visible()
+            window.profile_identity_dropdown.set_selected(window._profile_candidate_ids.index(saved))
+            window.profile_identity_use_saved.emit("clicked")
+            page.refresh()
+            assert service.active_id == saved and window.profile_name_editor.get_visible()
+            assert not page.mouse_actions.get_visible() and not window.profile_identity_box.get_visible()
             submit.assert_not_called()
     finally:
         manager.close()

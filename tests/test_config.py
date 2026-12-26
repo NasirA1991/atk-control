@@ -27,6 +27,11 @@ class ConfigTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload), encoding="utf-8")
 
+    def test_notification_preferences_default_off(self):
+        prefs = config.sanitize({"profile_notifications": "yes", "dpi_notifications": 1})
+        self.assertFalse(prefs["profile_notifications"])
+        self.assertFalse(prefs["dpi_notifications"])
+
     def test_bad_types_fall_back_and_do_not_crash(self) -> None:
         self.write({
             "live_refresh_seconds": "fast",

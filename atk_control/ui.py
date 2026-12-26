@@ -31,6 +31,7 @@ from .game_profiles import (  # noqa: E402
     normalize_profile_names,
     profile_choice_label,
     profile_name,
+    profile_setup_prompt,
 )
 from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
@@ -2189,7 +2190,7 @@ class MainWindow(Adw.ApplicationWindow):
         root.append(features)
 
         support, support_body = self._card(
-            "Support", "Review your report before attaching it to an issue."
+            "Support", "Save a report for this connection. Review it before attaching it to a GitHub issue."
         )
         support_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.include_raw_report = Gtk.CheckButton(
@@ -2254,17 +2255,7 @@ class MainWindow(Adw.ApplicationWindow):
         if self._profile_service is not None:
             self._build_local_profile_section(profile_body)
         root.insert_child_after(self.profile_card, features)
-        tools, tool_body = self._card("Mouse tools")
-        for label, detail, action in (
-            ("Settings snapshot", "Save, compare or export the active profile.", "snapshot"),
-            ("Verify your mouse", "Check readings and save a support report.", "verify"),
-        ):
-            button = Gtk.Button(label="Open")
-            button.add_css_class("pill")
-            button.connect("clicked", lambda _, name=action: self._open_mouse_tool(name))
-            self._setting_row(label, detail, button, tool_body)
-        root.insert_child_after(tools, self.profile_card)
-        root.insert_child_after(support, tools)
+        root.insert_child_after(support, self.profile_card)
 
         about, about_body = self._card(f"ATK Control {config.VERSION}")
         about_body.append(self._label(
@@ -2286,17 +2277,16 @@ class MainWindow(Adw.ApplicationWindow):
         dropdown.set_hexpand(True)
         dropdown.set_visible(False)
         self._set_a11y_label(dropdown, "Saved local mouse")
-        actions.append(dropdown)
-        use_saved = Gtk.Button(label="Use saved mouse")
+        identity.append(dropdown)
+        use_saved = Gtk.Button(label="Use existing profiles")
         use_saved.add_css_class("pill")
         use_saved.set_visible(False)
         use_saved.connect("clicked", lambda *_: self._use_saved_profile_identity())
         actions.append(use_saved)
-        start_new = Gtk.Button(label="Save as new mouse")
+        start_new = Gtk.Button(label="Start fresh")
         start_new.add_css_class("pill")
         start_new.set_tooltip_text(
-            "Create a local identity for this connection. It does not change "
-            "mouse settings."
+            "Keep existing names and game links separate. Onboard settings stay unchanged."
         )
         start_new.connect("clicked", lambda *_: self._start_new_profile_identity())
         actions.append(start_new)
@@ -2310,6 +2300,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.profile_identity_use_saved = use_saved
         self.profile_identity_new = start_new
 
+        self.profile_name_editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        local.append(self.profile_name_editor)
         for slot in range(1, PROFILE_COUNT + 1):
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             row.set_valign(Gtk.Align.CENTER)
@@ -2329,7 +2321,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.profile_name_entries.append(entry)
             self.profile_name_active_labels.append(active)
             row.append(entry)
-            local.append(row)
+            self.profile_name_editor.append(row)
 
         save_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         save_row.set_valign(Gtk.Align.CENTER)
@@ -2343,7 +2335,7 @@ class MainWindow(Adw.ApplicationWindow):
         save.add_css_class("suggested-action")
         save.connect("clicked", lambda *_: self._save_profile_names())
         save_row.append(save)
-        local.append(save_row)
+        self.profile_name_editor.append(save_row)
 
         self.profile_local_box = local
         self.profile_names_note = note
@@ -2847,29 +2839,11 @@ class MainWindow(Adw.ApplicationWindow):
             return
         show = bool(view.identity_available and view.active_id is None)
         box.set_visible(show)
+        self.profile_name_editor.set_visible(not show)
         if not show:
             return
         candidates = view.candidates
-        if view.error:
-            message = view.error
-        elif candidates:
-            if view.strong_identity:
-                message = (
-                    "This connection matches saved local mice ambiguously. Choose "
-                    "the one you are using."
-                )
-            else:
-                message = (
-                    "This connection does not expose a unique mouse ID. Choose the "
-                    "saved mouse you are using."
-                )
-        elif not view.can_create:
-            message = view.error or "Local profile names are unavailable."
-        else:
-            message = (
-                "Save this mouse to name profiles and link games."
-            )
-        self.profile_identity_label.set_text(message)
+        self.profile_identity_label.set_text(profile_setup_prompt(view))
 
         signature = tuple((candidate.id, candidate.label) for candidate in candidates)
         if signature != self._profile_candidates_key:
@@ -2894,11 +2868,12 @@ class MainWindow(Adw.ApplicationWindow):
         use_saved = self.profile_identity_use_saved
         start_new = self.profile_identity_new
         if dropdown is not None:
-            dropdown.set_visible(bool(candidates))
+            dropdown.set_visible(len(candidates) > 1)
         if use_saved is not None:
             use_saved.set_visible(bool(candidates))
         if start_new is not None:
-            start_new.set_visible(bool(view.can_create and view.active_id is None))
+            start_new.set_label("Start fresh" if candidates else "Set up profiles")
+            start_new.set_visible(view.can_create)
         if self.profile_identity_actions is not None:
             self.profile_identity_actions.set_visible(
                 bool(candidates or (view.can_create and view.active_id is None))
@@ -2934,7 +2909,7 @@ class MainWindow(Adw.ApplicationWindow):
         if selected < 0 or selected >= len(self._profile_candidate_ids):
             return
         if service.confirm(self._profile_candidate_ids[selected]):
-            self.toast("Using the selected saved mouse.")
+            self.toast("Using saved profile names and game links.")
         self._refresh_profile_controls()
 
     def _start_new_profile_identity(self) -> None:
@@ -2945,7 +2920,7 @@ class MainWindow(Adw.ApplicationWindow):
         if created is None:
             self.toast(service.view.error or "Could not save this mouse locally.")
         else:
-            self.toast("Saved this mouse locally. No mouse settings were changed.")
+            self.toast("Ready to name profiles and link games. Onboard settings are unchanged.")
         self._refresh_profile_controls()
 
     def on_profiles_changed(self) -> None:
@@ -3896,14 +3871,6 @@ class MainWindow(Adw.ApplicationWindow):
             Gio.AppInfo.launch_default_for_uri(config.SUPPORT_URL, None)
         except GLib.Error:
             self.toast("Could not open the GitHub support request.")
-
-    def _open_mouse_tool(self, action: str) -> None:
-        if not self._connected or self._state is None:
-            self.toast("Connect a mouse first.")
-            return
-        from .mouse_tools_ui import open_tool
-
-        open_tool(self, action)
 
     def _save_report(self) -> None:
         dialog = Gtk.FileDialog()
