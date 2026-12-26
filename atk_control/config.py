@@ -46,6 +46,8 @@ DEFAULT_TRAY_COLOR_MODE = "color"
 
 DEFAULTS: dict[str, Any] = {
     "start_hidden": False,
+    "dpi_notifications": False,
+    "profile_notifications": False,
     "low_battery_notifications": True,
     "low_battery_threshold": 15,
     "tray_icon_style": DEFAULT_TRAY_STYLE,
@@ -103,6 +105,8 @@ def sanitize(stored: object) -> dict:
     if not isinstance(stored, dict):
         return data
     data["start_hidden"] = _valid_bool(stored.get("start_hidden"), DEFAULTS["start_hidden"])
+    for key in ("dpi_notifications", "profile_notifications"):
+        data[key] = _valid_bool(stored.get(key), False)
     data["low_battery_notifications"] = _valid_bool(
         stored.get("low_battery_notifications"), DEFAULTS["low_battery_notifications"]
     )

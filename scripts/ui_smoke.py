@@ -135,6 +135,62 @@ def check(window: MainWindow) -> None:
     assert not window.nav_buttons["dpi"].get_sensitive()
     window.on_state(state, set(), None)
 
+    from atk_control.mouse_tools_ui import open_tool
+
+    for switch in (window.dpi_notifications, window.profile_notifications):
+        assert not switch.get_active()
+        switch.set_active(True)
+        assert switch.get_active()
+        switch.set_active(False)
+    with patch.object(window.worker, "submit") as submit:
+        for action in ("snapshot", "snapshot", "verify", "diagnostics"):
+            dialog = open_tool(window, action)
+            controls = list(walk(dialog))
+            labels = {c.get_label(): c for c in controls if isinstance(c, Gtk.Button)}
+            if action == "snapshot":
+                if "Save snapshot" in labels:
+                    labels["Save snapshot"].emit("clicked")
+                    continue
+                assert "Export saved copy" in labels
+                diff = next(c for c in controls if isinstance(c, Gtk.CheckButton)
+                            and c.get_label() == "Show changes only")
+                diff.set_active(True)
+                assert any(isinstance(c, Gtk.Label) and c.get_label() == "All recorded settings match."
+                           and c.get_visible() for c in controls)
+                labels["Replace snapshot"].emit("clicked")
+                assert labels["Replace snapshot"].get_label() == "Confirm replacement"
+            elif action == "verify":
+                assert "Save support report" in labels
+            else:
+                picker = next(c for c in controls if isinstance(c, Gtk.DropDown))
+                for index in range(5):
+                    picker.set_selected(index)
+                    assert picker.get_selected() == index
+                # Open a synthetic pipe instead of a real device and force the
+                # countdown to elapse. Closing must release the reader.
+                reader, writer = os.pipe()
+                try:
+                    with (
+                        patch.object(window, "get_visible", return_value=True),
+                        patch.object(window, "is_active", return_value=True),
+                        patch("atk_control.input_tests._open_motion", return_value=reader) as opened,
+                        patch("atk_control.input_tests.time") as clock,
+                    ):
+                        clock.monotonic.side_effect = [0, 4, 4]
+                        labels["Start test"].emit("clicked")
+                        opened.assert_called_once()
+                        dialog.emit("unmap")
+                        try:
+                            os.fstat(reader)
+                        except OSError:
+                            pass
+                        else:
+                            raise AssertionError("Diagnostics left an input reader open")
+                finally:
+                    os.close(writer)
+            dialog.close()
+        submit.assert_not_called()
+
     selected_style = window._tray_style
     window.set_tray_style("bars")
     assert window.tray_style_name.get_text() == "Signal bars"

@@ -64,6 +64,66 @@ The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants c
 
 The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz, a 4K at 4,000 Hz and an 8K at 8,000 Hz. The mouse may impose a lower limit. Use [`atkctl caps`](CLI.md#read-only-commands) to check this connection.
 
+## Mouse tools
+
+Open **Device → Mouse tools** with your mouse connected. These tools never
+change the mouse. See the [screenshots](SCREENSHOTS.md#mouse-tools).
+
+### Save and compare
+
+1. Open **Settings snapshot** and select **Save snapshot**. Wait for any
+   pending edits to finish before opening the view.
+2. Reopen it on the same profile to see **Saved** and **Current** side by side.
+   Select **Show changes only** to hide matching rows. A dash means the
+   reading was unavailable. The comparison stays fixed while open.
+3. **Export saved copy** saves a readable text file. **Replace snapshot**
+   requires confirmation. The file is a reference for manual changes.
+   There is no automatic restore or undo.
+
+The app keeps one copy per local mouse and profile under
+`settings-snapshots/` in the configuration directory. Without a confirmed
+mouse identity, identical models on the same connection type and USB product
+can share a slot. The dialog warns when this happens. Game Profiles previews
+never update these copies. Some settings may apply across profiles.
+
+### Verify your mouse
+
+Check which readings came through on the current connection. A check mark
+means a reading was available. It does not promote the model to verified
+support or test persistence. Save a [support report](DEVICE_REPORTS.md),
+switch connections, then open the check again to collect a separate report.
+Review each file before sharing it.
+
+### Diagnostics
+
+Choose a test and select **Start test**. Motion tests start after a three-second
+countdown and run for five seconds. Stop the test or close the dialog to end
+it early. Click and scroll tests end after 30 seconds.
+
+- **Polling rate** measures the average rate of Linux motion frames during
+  continuous movement. Pauses and event batching can lower the result.
+  The configured USB rate and the delivered motion rate can differ.
+- **Buttons and double clicks** counts presses over the test area and pairs
+  on the same button within 250 ms. Intentional fast clicks also count.
+- **Scroll wheel** counts desktop steps over the test area. Both pointer
+  tests accept input from other pointing devices over that area.
+- **DPI accuracy** estimates horizontal DPI from a single measured 10 cm
+  stroke to the right. Start and end with the same point on the mouse.
+- **Sensor angle** estimates vertical drift during a straight rightward
+  stroke. Use equal X and Y DPI and repeat before adjusting rotation.
+  The result includes any correction already active on the mouse.
+
+Motion tests require read access to one matching Linux mouse input device.
+The app does not change input permissions. If access is blocked or the match
+is ambiguous, button and scroll tests still work.
+
+### Change notifications
+
+Under **Preferences → Notifications**, enable **DPI changes** or **Profile
+changes** independently. Both default to off. Alerts follow the existing
+refresh schedule, so brief changes between readings may be missed.
+The profile alert can show a linked game's name in desktop notifications.
+
 ## Experimental readings
 
 Open **Device** to see available experimental readings. Wheel guard is the delay used to prevent unintended scrolling. Some Compx mice also expose DPI toggle and left or right fast trigger. Off is a valid reading. A missing row means the app could not establish a value.
@@ -77,7 +137,7 @@ For locally profiled Bitmouse V2 devices, `atkctl caps --probe` can query advert
 - Sensor modes include Basic, Competitive and Competitive MAX where supported. Competitive MAX 13K is display-only.
 - On Bitmouse V2, a lift-off reading such as **level 6 (unmapped)** has no confirmed distance. The app locks this setting to preserve the original value.
 - Changing a custom button assignment or restoring defaults can erase a shortcut or macro. ATK Control cannot recreate it.
-- Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control also lacks configuration import/export, receiver pairing and factory reset.
+- Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control does not restore settings files, pair receivers or perform factory resets.
 - Game Profiles names and links never enter the mouse. The page cannot prove per-field profile storage across banks, so it warns that some preview settings may be shared.
 - **Automatic switching.** GameMode's shared signal is opt-in and can be set by any GameMode-enabled app; it does not identify a title. On native installs, linked Steam launches and exact native executable matches can switch profiles when detection is enabled. Wine, ROM, Steam-scope and shared-activity matches only suggest a profile. A source loss moves the session to review rather than restoring from stale evidence.
 - A Flatpak cannot scan host launcher files or host icon directories; add games manually or use a native install.

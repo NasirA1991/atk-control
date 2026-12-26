@@ -93,7 +93,7 @@ Status terms:
 | Mouse-specific lighting | Compx LED effects; Bitmouse lighting flags | **Implemented, limited verification**; model and sensor gates apply |
 | Revision-specific receiver ceilings | HUB receiver and link metadata | **Implemented and verified** for the documented receiver ceilings |
 | Electromagnetic switch / decoration lighting | HUB `ElectromagneticSwitch2`, `DecorationLight` metadata | **Vendor implementation identified**; no local decoder |
-| Macros, firmware flashing, receiver pairing, export/import, factory reset | HUB features and metadata | **Vendor implementation identified, intentionally left to ATK HUB**; ATK Control does not expose them |
+| Macros, firmware flashing, receiver pairing, restorable configuration files, factory reset | HUB features and metadata | **Vendor implementation identified, intentionally left to ATK HUB**; ATK Control does not expose them |
 
 ## Protocol and inventory scope
 

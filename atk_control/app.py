@@ -54,6 +54,7 @@ class AtkApplication(Adw.Application):
         self._latest_state: MouseState | None = None
         self._latest_link: tuple[bool, str | None] = (False, None)
         self._low_battery_notified: set[str] = set()
+        self._setting_sample: tuple | None = None
         self._tray_fallback_shown = False
         self._last_error_notification = 0.0
         self._permission_prompted = False
@@ -438,6 +439,38 @@ class AtkApplication(Adw.Application):
             f"{state.usb_name or state.model_name}"
         )
 
+    def _notify_setting_changes(self, state: MouseState, preferences: dict, generation) -> None:
+        dpi_alert = preferences.get("dpi_notifications", False)
+        profile_alert = preferences.get("profile_notifications", False)
+        if state.telemetry_only or state.receiver_online is False:
+            self._setting_sample = None
+            return
+        key = (generation, state.protocol, state.vendor_id, state.product_id,
+               state.cid, state.mid, state.rf_id)
+        dpi = (state.dpi, state.dpi_y) if state.stages_observed else None
+        slot = state.profile if state.profile in (1, 2, 3, 4) else None
+        previous = getattr(self, "_setting_sample", None)
+        self._setting_sample = (key, dpi, slot)
+        if not (dpi_alert or profile_alert) or previous is None or previous[0] != key:
+            return
+        title = state.connected_name
+        changes = []
+        if profile_alert and slot and previous[2] and slot != previous[2]:
+            changes.append(f"{self._game_slot_label(slot)} activated")
+            manager = getattr(self, "game_session", None)
+            detector = getattr(self, "game_detection", None)
+            if manager and detector and manager.view.source == "linked" and manager.view.target == slot:
+                match = detector.view.match
+                if match and match.slots == {slot} and len(match.titles) == 1:
+                    title = match.titles[0]
+        if dpi_alert and dpi and previous[1] and dpi != previous[1]:
+            x, y = dpi
+            changes.append(f"DPI changed to {x}" if x == y else f"DPI changed to {x} × {y}")
+        if changes:
+            note = Gio.Notification.new(title)
+            note.set_body(" · ".join(changes))
+            self.send_notification("mouse-settings", note)
+
     def _apply_state(self, state, changed, generation: int | None = None) -> bool:
         # Ignore a state update that was queued before a disconnect; the link
         # callback is authoritative and must not be overwritten by an older
@@ -485,6 +518,7 @@ class AtkApplication(Adw.Application):
                 self.tray.start()
             self.tray.update(state, True, caps=caps)
         preferences = self._preferences()
+        self._notify_setting_changes(state, preferences, current)
         threshold = int(preferences.get("low_battery_threshold", 15))
         device_key = self._battery_device_key(state)
         if (
@@ -518,6 +552,8 @@ class AtkApplication(Adw.Application):
         # filter in _apply_state.
         _ = generation
         self._latest_link = (connected, error)
+        if not connected:
+            self._setting_sample = None
         service = self._profile_service()
         if not connected and service is not None:
             try:

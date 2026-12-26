@@ -70,6 +70,9 @@ SHOTS = (
     ("dpi.png", "dpi", 1080, 880, "demo"),
     ("lighting.png", "lighting", 1080, 880, "demo"),
     ("device.png", "device", 1080, 1120, "demo"),
+    ("settings-comparison.png", "device", 1080, 880, "snapshot"),
+    ("mouse-check.png", "device", 1080, 880, "verify"),
+    ("diagnostics.png", "device", 1080, 880, "diagnostics"),
     ("game-profiles.png", "game_profiles", 1080, 880, "game-profiles"),
     ("game-hint.png", "game_profiles", 1080, 880, "game-hint"),
     ("game-temporary.png", "game_profiles", 1080, 880, "game-temporary"),
@@ -278,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         worker = DemoWorker(lambda *_: None, lambda *_: None)
         service = (
             _profile_service(worker)
-            if mode in ("demo", "tray-chooser", "game-profiles", "game-hint", "game-temporary", "game-active", "range")
+            if mode in ("demo", "tray-chooser", "snapshot", "game-profiles", "game-hint", "game-temporary", "game-active", "range")
             else None
         )
         window = MainWindow(worker, initial_page=page, profile_service=service)
@@ -291,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         if mode in ("game-profiles", "game-hint", "game-temporary", "game-active"):
             worker._state.polling_rate = 1000
             service.capture_snapshot(worker.state)
-        if mode in ("demo", "tray-chooser"):
+        if mode in ("demo", "tray-chooser", "snapshot", "verify", "diagnostics"):
             window.on_link(True, None)
             window.on_state(worker.state, set(), worker.capabilities)
             if service is not None:
@@ -371,7 +374,22 @@ def main(argv: list[str] | None = None) -> int:
                 return False
 
             GLib.timeout_add(700, open_chooser)
-        if mode == "tray-chooser":
+        if mode in ("snapshot", "verify", "diagnostics"):
+            from atk_control.mouse_tools import save_snapshot, snapshot_path
+
+            if mode == "snapshot":
+                saved = replace(worker.state, dpi=800, dpi_y=800, active_stage=1,
+                                polling_rate=1000, motion_sync=False)
+                save_snapshot(snapshot_path(saved, service.active_id), saved)
+
+            def open_tool() -> bool:
+                window.set_resizable(True)
+                window._open_mouse_tool(mode)
+                return False
+
+            GLib.timeout_add(400, open_tool)
+            delay = 1250
+        elif mode == "tray-chooser":
             delay = 1600
         elif mode == "game-active":
             delay = 1150

@@ -2254,7 +2254,18 @@ class MainWindow(Adw.ApplicationWindow):
         if self._profile_service is not None:
             self._build_local_profile_section(profile_body)
         root.insert_child_after(self.profile_card, features)
-        root.insert_child_after(support, self.profile_card)
+        tools, tool_body = self._card("Mouse tools")
+        for label, detail, action in (
+            ("Settings snapshot", "Save, compare or export the active profile.", "snapshot"),
+            ("Verify your mouse", "Check readings and save a support report.", "verify"),
+            ("Diagnostics", "Test motion, clicks and scrolling.", "diagnostics"),
+        ):
+            button = Gtk.Button(label="Open")
+            button.add_css_class("pill")
+            button.connect("clicked", lambda _, name=action: self._open_mouse_tool(name))
+            self._setting_row(label, detail, button, tool_body)
+        root.insert_child_after(tools, self.profile_card)
+        root.insert_child_after(support, tools)
 
         about, about_body = self._card(f"ATK Control {config.VERSION}")
         about_body.append(self._label(
@@ -2341,6 +2352,7 @@ class MainWindow(Adw.ApplicationWindow):
         body.append(local)
 
     def _build_preferences(self) -> Gtk.Widget:
+        preferences = config.load()
         page, root = self._page("Preferences", "")
 
         tray, body = self._card("Tray icon")
@@ -2416,7 +2428,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.start_minimized = Gtk.Switch()
         self.start_minimized.set_active(
-            bool(config.load().get("start_hidden", False))
+            bool(preferences.get("start_hidden", False))
         )
         self.start_minimized.connect(
             "notify::active", self._start_minimized_toggled
@@ -2429,13 +2441,13 @@ class MainWindow(Adw.ApplicationWindow):
         )
         root.append(startup)
 
-        alerts, body = self._card("Battery alerts")
+        alerts, body = self._card("Notifications")
         self.low_battery_notifications = Gtk.Switch()
         self.low_battery_notifications.set_active(
-            bool(config.load().get("low_battery_notifications", True))
+            bool(preferences.get("low_battery_notifications", True))
         )
         self.low_battery_notifications.connect(
-            "notify::active", self._low_battery_notifications_toggled
+            "notify::active", self._notification_toggled, "low_battery_notifications"
         )
         self._setting_row(
             "Low battery notifications",
@@ -2448,7 +2460,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.low_battery_threshold.set_numeric(True)
         self.low_battery_threshold.set_width_chars(3)
         self.low_battery_threshold.set_value(
-            float(config.load().get("low_battery_threshold", 15))
+            float(preferences.get("low_battery_threshold", 15))
         )
         self.low_battery_threshold.connect(
             "value-changed", self._low_battery_threshold_changed
@@ -2462,6 +2474,12 @@ class MainWindow(Adw.ApplicationWindow):
         self.low_battery_threshold_row.set_sensitive(
             self.low_battery_notifications.get_active()
         )
+        for key, label in (("dpi_notifications", "DPI changes"),
+                           ("profile_notifications", "Profile changes")):
+            switch = Gtk.Switch(active=preferences[key])
+            switch.connect("notify::active", self._notification_toggled, key)
+            setattr(self, key, switch)
+            self._setting_row(label, "", switch, body)
         root.append(alerts)
 
         refresh_card, body = self._card("Refresh")
@@ -2469,7 +2487,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.live_refresh.set_numeric(True)
         self.live_refresh.set_width_chars(4)
         self.live_refresh.set_value(
-            float(config.load().get("live_refresh_seconds", 3.0))
+            float(preferences.get("live_refresh_seconds", 3.0))
         )
         self.live_refresh.connect("value-changed", self._refresh_intervals_changed)
         self._setting_row(
@@ -2483,7 +2501,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.full_refresh.set_numeric(True)
         self.full_refresh.set_width_chars(5)
         self.full_refresh.set_value(
-            float(config.load().get("full_refresh_seconds", 30.0))
+            float(preferences.get("full_refresh_seconds", 30.0))
         )
         self.full_refresh.connect("value-changed", self._refresh_intervals_changed)
         self._setting_row(
@@ -2981,7 +2999,7 @@ class MainWindow(Adw.ApplicationWindow):
             switch.set_active(not enabled)
             self.toast("Could not save the start-minimized preference.")
 
-    def _low_battery_notifications_toggled(self, switch: Gtk.Switch, _param) -> None:
+    def _notification_toggled(self, switch: Gtk.Switch, _param, key: str) -> None:
         if self._reverting_switch is switch:
             self._reverting_switch = None
             return
@@ -2989,12 +3007,13 @@ class MainWindow(Adw.ApplicationWindow):
             return
         enabled = bool(switch.get_active())
         data = config.load()
-        data["low_battery_notifications"] = enabled
+        data[key] = enabled
         if not config.save(data):
             self._reverting_switch = switch
             switch.set_active(not enabled)
             self.toast("Could not save the notification preference.")
-        self.low_battery_threshold_row.set_sensitive(bool(switch.get_active()))
+        if key == "low_battery_notifications":
+            self.low_battery_threshold_row.set_sensitive(bool(switch.get_active()))
 
     def _low_battery_threshold_changed(self, spin: Gtk.SpinButton) -> None:
         if self._loading:
@@ -3878,6 +3897,14 @@ class MainWindow(Adw.ApplicationWindow):
             Gio.AppInfo.launch_default_for_uri(config.SUPPORT_URL, None)
         except GLib.Error:
             self.toast("Could not open the GitHub support request.")
+
+    def _open_mouse_tool(self, action: str) -> None:
+        if not self._connected or self._state is None:
+            self.toast("Connect a mouse first.")
+            return
+        from .mouse_tools_ui import open_tool
+
+        open_tool(self, action)
 
     def _save_report(self) -> None:
         dialog = Gtk.FileDialog()

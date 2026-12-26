@@ -148,6 +148,49 @@ class TrayLifecycleTests(unittest.TestCase):
         self.assertEqual(tray.starts, 1)
         self.assertEqual(fallback, [True])
 
+    def test_setting_notifications_require_confirmed_changes_and_opt_in(self):
+        app = self._notification_app()
+        prefs = {"dpi_notifications": True, "profile_notifications": True}
+
+        def apply(dpi, slot=1, rf="A", valid=True, generation=1):
+            state = MouseState(cid=2, mid=54, model_name="MAD R+", profile=slot, rf_id=rf,
+                               dpi=dpi, dpi_y=dpi, stages_observed=valid)
+            app._notify_setting_changes(state, prefs, generation)
+
+        apply(800)
+        apply(800)
+        apply(1600, 2)
+        apply(1600, 2)
+        app.send_notification.assert_called_once()
+        self.assertEqual(app.send_notification.call_args.args[0], "mouse-settings")
+        apply(800, 1, "B")
+        apply(900, 1, "B", valid=False)
+        apply(1200, 1, "B")
+        apply(1300, 2, "B", generation=2)
+        app.send_notification.assert_called_once()
+        prefs["dpi_notifications"] = False
+        apply(1400, 2, "B", generation=2)
+        app.send_notification.assert_called_once()
+        apply(1400, 3, "B", generation=2)
+        self.assertEqual(app.send_notification.call_count, 2)
+        prefs.clear()
+        apply(1600)
+        apply(900, 2)
+        self.assertEqual(app.send_notification.call_count, 2)
+
+    def test_linked_profile_notification_uses_unambiguous_game_and_profile_names(self):
+        app = self._notification_app()
+        app.game_session = SimpleNamespace(view=SimpleNamespace(source="linked", target=2))
+        match = SimpleNamespace(slots={2}, titles=("Demo game",))
+        app.game_detection = SimpleNamespace(view=SimpleNamespace(match=match))
+        app._game_slot_label = lambda slot: "Competitive"
+        prefs = {"profile_notifications": True}
+        with patch("atk_control.app.Gio.Notification.new") as create:
+            app._notify_setting_changes(MouseState(profile=1), prefs, 1)
+            app._notify_setting_changes(MouseState(profile=2), prefs, 1)
+            create.assert_called_once_with("Demo game")
+            create.return_value.set_body.assert_called_once_with("Competitive activated")
+
     def test_low_battery_notification_uses_the_configured_threshold(self) -> None:
         app = self._notification_app()
         with patch("atk_control.app.config.load", return_value={
