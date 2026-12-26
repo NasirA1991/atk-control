@@ -12,8 +12,7 @@ from .game_preview import snapshot_from_state, snapshot_is_stale, validate_snaps
 
 def open_tool(window, action: str):
     dialog = Adw.Dialog()
-    dialog.set_title({"snapshot": "Settings snapshot", "verify": "Verify your mouse",
-                      "diagnostics": "Diagnostics"}[action])
+    dialog.set_title({"snapshot": "Settings snapshot", "verify": "Verify your mouse"}[action])
     dialog.set_content_width(560)
     dialog.set_content_height(620 if action == "snapshot" else 510)
     toolbar = Adw.ToolbarView()
@@ -32,10 +31,6 @@ def open_tool(window, action: str):
         _snapshot(window, dialog, body)
     elif action == "verify":
         _verify(window, dialog, body)
-    else:
-        from .input_tests import build_tests
-
-        build_tests(window, dialog, body)
     dialog.present(window)
     return dialog
 

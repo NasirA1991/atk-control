@@ -65,7 +65,7 @@ cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES.m
 3. **Choose a control** on **DPI**, **Buttons** or **Performance**. Edits apply directly to the mouse. Wait for the app to finish before unplugging it.
 4. **Optional game profiles.** Open **Game Profiles** and pick Profile 1–4 beside a game. Names are optional.
 
-Open **Device → [Mouse tools](docs/HARDWARE.md#mouse-tools)** to save and compare settings, check your mouse or run a short diagnostic. DPI and profile notifications are optional under **Preferences**.
+Open **Device → [Mouse tools](docs/HARDWARE.md#mouse-tools)** to save and compare settings or check your mouse. DPI and profile notifications are optional under **Preferences**.
 
 Want to explore without touching your mouse? Run `atk-control --demo` from a native installation.
 

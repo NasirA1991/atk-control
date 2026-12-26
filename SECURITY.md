@@ -18,12 +18,6 @@ The rule covers every matching interface, including input collections on other p
 
 The [Flatpak manifest](packaging/flatpak/io.github.atkcontrol.AtkControl.yml) requests `--device=all`. Host permissions still apply. See [installation and removal](docs/INSTALLATION.md#hid-permissions) for the rule locations and setup.
 
-Motion diagnostics use a separate read-only Linux input event stream for a
-short foreground test. They require a unique mouse interface on the selected
-USB device and existing access to its event node. The app only processes
-relative motion and frame boundaries from this stream. It never grabs the
-device or stores input events. No additional permissions are installed.
-
 ## Local files and network access
 
 The application has no account, telemetry client or automatic report upload. Desktop preferences normally live under `~/.config/atk-control/` or the equivalent XDG configuration directory. Onboard settings remain on the mouse. The support and web driver actions open external pages in the browser.

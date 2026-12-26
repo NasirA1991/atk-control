@@ -94,29 +94,6 @@ support or test persistence. Save a [support report](DEVICE_REPORTS.md),
 switch connections, then open the check again to collect a separate report.
 Review each file before sharing it.
 
-### Diagnostics
-
-Choose a test and select **Start test**. Motion tests start after a three-second
-countdown and run for five seconds. Stop the test or close the dialog to end
-it early. Click and scroll tests end after 30 seconds.
-
-- **Polling rate** measures the average rate of Linux motion frames during
-  continuous movement. Pauses and event batching can lower the result.
-  The configured USB rate and the delivered motion rate can differ.
-- **Buttons and double clicks** counts presses over the test area and pairs
-  on the same button within 250 ms. Intentional fast clicks also count.
-- **Scroll wheel** counts desktop steps over the test area. Both pointer
-  tests accept input from other pointing devices over that area.
-- **DPI accuracy** estimates horizontal DPI from a single measured 10 cm
-  stroke to the right. Start and end with the same point on the mouse.
-- **Sensor angle** estimates vertical drift during a straight rightward
-  stroke. Use equal X and Y DPI and repeat before adjusting rotation.
-  The result includes any correction already active on the mouse.
-
-Motion tests require read access to one matching Linux mouse input device.
-The app does not change input permissions. If access is blocked or the match
-is ambiguous, button and scroll tests still work.
-
 ### Change notifications
 
 Under **Preferences → Notifications**, enable **DPI changes** or **Profile

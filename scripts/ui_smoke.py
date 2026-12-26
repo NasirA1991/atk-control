@@ -143,7 +143,7 @@ def check(window: MainWindow) -> None:
         assert switch.get_active()
         switch.set_active(False)
     with patch.object(window.worker, "submit") as submit:
-        for action in ("snapshot", "snapshot", "verify", "diagnostics"):
+        for action in ("snapshot", "snapshot", "verify"):
             dialog = open_tool(window, action)
             controls = list(walk(dialog))
             labels = {c.get_label(): c for c in controls if isinstance(c, Gtk.Button)}
@@ -161,33 +161,6 @@ def check(window: MainWindow) -> None:
                 assert labels["Replace snapshot"].get_label() == "Confirm replacement"
             elif action == "verify":
                 assert "Save support report" in labels
-            else:
-                picker = next(c for c in controls if isinstance(c, Gtk.DropDown))
-                for index in range(5):
-                    picker.set_selected(index)
-                    assert picker.get_selected() == index
-                # Open a synthetic pipe instead of a real device and force the
-                # countdown to elapse. Closing must release the reader.
-                reader, writer = os.pipe()
-                try:
-                    with (
-                        patch.object(window, "get_visible", return_value=True),
-                        patch.object(window, "is_active", return_value=True),
-                        patch("atk_control.input_tests._open_motion", return_value=reader) as opened,
-                        patch("atk_control.input_tests.time") as clock,
-                    ):
-                        clock.monotonic.side_effect = [0, 4, 4]
-                        labels["Start test"].emit("clicked")
-                        opened.assert_called_once()
-                        dialog.emit("unmap")
-                        try:
-                            os.fstat(reader)
-                        except OSError:
-                            pass
-                        else:
-                            raise AssertionError("Diagnostics left an input reader open")
-                finally:
-                    os.close(writer)
             dialog.close()
         submit.assert_not_called()
 

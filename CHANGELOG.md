@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Device → Mouse tools** lets you compare a saved settings snapshot, export a text copy, check mouse readings and test motion, clicks or scrolling.
+- **Device → Mouse tools** lets you compare a saved settings snapshot, export a text copy and check mouse readings.
 - Enable DPI and profile notifications separately under **Preferences**.
 - Inspect settings on the **ATK F1 Ultimate 2.0** and **ATK A9 Mini+** on compatible Compx connections. Both are read-only.
 - Corrected lift-off distances for supported Compx PAW3950 Ultra and PAW3955 Master mice. The scale runs from 0.7 to 1.7 mm in 0.1 mm steps.

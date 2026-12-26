@@ -72,7 +72,6 @@ SHOTS = (
     ("device.png", "device", 1080, 1120, "demo"),
     ("settings-comparison.png", "device", 1080, 880, "snapshot"),
     ("mouse-check.png", "device", 1080, 880, "verify"),
-    ("diagnostics.png", "device", 1080, 880, "diagnostics"),
     ("game-profiles.png", "game_profiles", 1080, 880, "game-profiles"),
     ("game-hint.png", "game_profiles", 1080, 880, "game-hint"),
     ("game-temporary.png", "game_profiles", 1080, 880, "game-temporary"),
@@ -294,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         if mode in ("game-profiles", "game-hint", "game-temporary", "game-active"):
             worker._state.polling_rate = 1000
             service.capture_snapshot(worker.state)
-        if mode in ("demo", "tray-chooser", "snapshot", "verify", "diagnostics"):
+        if mode in ("demo", "tray-chooser", "snapshot", "verify"):
             window.on_link(True, None)
             window.on_state(worker.state, set(), worker.capabilities)
             if service is not None:
@@ -374,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
                 return False
 
             GLib.timeout_add(700, open_chooser)
-        if mode in ("snapshot", "verify", "diagnostics"):
+        if mode in ("snapshot", "verify"):
             from atk_control.mouse_tools import save_snapshot, snapshot_path
 
             if mode == "snapshot":

@@ -2258,7 +2258,6 @@ class MainWindow(Adw.ApplicationWindow):
         for label, detail, action in (
             ("Settings snapshot", "Save, compare or export the active profile.", "snapshot"),
             ("Verify your mouse", "Check readings and save a support report.", "verify"),
-            ("Diagnostics", "Test motion, clicks and scrolling.", "diagnostics"),
         ):
             button = Gtk.Button(label="Open")
             button.add_css_class("pill")

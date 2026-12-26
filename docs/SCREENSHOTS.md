@@ -29,8 +29,6 @@ configuration and DemoWorker.
 | --- | --- |
 | ![Saved and current profile values](screenshots/settings-comparison.png) | ![Read-only connection checks](screenshots/mouse-check.png) |
 
-![On-demand motion diagnostics](screenshots/diagnostics.png)
-
 ## Game Profiles (Beta)
 
 The local profile names, game library, linked target, launch options
