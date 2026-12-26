@@ -98,7 +98,7 @@ def _candidate_lines(interfaces) -> list[str]:
         lines.append(f"  - Interface: `{info.interface or 'unknown'}`")
         lines.append(
             f"  - USB device revision: {info.bcd_device or 'unknown'}; "
-            f"hidraw node: `{info.path}`"
+            f"hidraw node: `{_node_name(info.path)}`"
         )
         if info.usage_pages:
             pages = ", ".join(f"0x{page:04x}" for page in info.usage_pages)
@@ -236,7 +236,9 @@ def report_text(state: MouseState, device_path: str | None = None,
             f"{state.receiver_name} (0x{state.receiver_pid:04x})"
             if state.receiver_pid else "unknown"
         )
-        rf_prefix = state.rf_id.split()[0] if state.rf_id else ""
+        rf_prefix = (state.rf_id or "").strip()[:2]
+        if len(rf_prefix) != 2 or any(c not in "0123456789abcdefABCDEF" for c in rf_prefix):
+            rf_prefix = ""
         lines.append(f"- Receiver: {receiver}")
         lines.append(f"- Receiver RF id: {rf_prefix + ' ••••••' if rf_prefix else 'unknown'}")
         lines.append(f"- Receiver online: {_safe(state.receiver_online)}")
