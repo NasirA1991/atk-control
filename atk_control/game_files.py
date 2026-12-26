@@ -87,7 +87,7 @@ def unsupported_launch_form(path: str) -> bool:
     return _unsupported_launch_form_cached(
         path,
         (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
-         stat.S_IFMT(info.st_mode)),
+         info.st_ctime_ns, stat.S_IFMT(info.st_mode)),
     )
 
 
@@ -132,6 +132,10 @@ def shortcut_file(command: str) -> str:
     return args[0] if game_file(args[0]) else ""
 
 
+# Per-sample only. A symlink or executable can change between scans.
+_ARGUMENT_CACHE_LIMIT = 512
+
+
 def running_files(
     paths: frozenset[str], proc: Path = Path("/proc"), *, tracked: set[str] | None = None,
 ) -> tuple[frozenset[str], frozenset[str]]:
@@ -148,6 +152,7 @@ def running_files(
         runners.update(_WINE)
     if any(Path(path).suffix.lower() in _ROM for path in wanted):
         runners.update(_EMULATORS)
+    argument_cache: dict[str, set[str] | None] = {}
     found: set[str] = set()
     native: set[str] = set()
     uid = os.getuid()
@@ -162,8 +167,8 @@ def running_files(
                     if tracked and entry.name in tracked:
                         raise PermissionError
                     continue
-                directory = Path(entry.path)
-                exe = os.readlink(directory / "exe")
+                directory = entry.path
+                exe = os.readlink(directory + "/exe")
                 runner = os.path.basename(exe).casefold()
                 if exe.endswith(" (deleted)") and tracked and entry.name in tracked:
                     raise OSError("Game executable changed")
@@ -179,15 +184,21 @@ def running_files(
                         if not path.casefold().endswith(".exe"):
                             native.add(path)
                 elif runner in runners:
-                    with (directory / "cmdline").open("rb") as stream:
+                    with open(directory + "/cmdline", "rb") as stream:
                         argv = stream.read(16384).split(b"\0")[:-1]
                     for raw in argv:
                         arg = os.fsdecode(raw)
                         if runner in _WINE and arg[:3].lower() == "z:\\":
                             arg = arg[2:].replace("\\", "/")
-                        targets = {arg} if arg in wanted else canonical.get(
-                            os.path.realpath(arg), set()
-                        )
+                        targets: set[str] | None
+                        if arg in wanted:
+                            targets = {arg}
+                        elif arg in argument_cache:
+                            targets = argument_cache[arg]
+                        else:
+                            targets = canonical.get(os.path.realpath(arg))
+                            if len(argument_cache) < _ARGUMENT_CACHE_LIMIT and len(arg) <= 512:
+                                argument_cache[arg] = targets
                         if targets:
                             matched.add(entry.name)
                             found.update(targets)

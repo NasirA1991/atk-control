@@ -1,5 +1,6 @@
 """Synthetic process directories only. No actual launchers are invoked."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +23,22 @@ from atk_control.game_files import (
     shortcut_file,
     unsupported_launch_form,
 )
+
+ELF = b"\x7fELF\x02\x01\x01" + b"\x00" * 24
+
+
+def _process(proc: Path, pid: int, exe: str, args=()) -> Path:
+    """Create one synthetic /proc/<pid> entry."""
+    root = proc / str(pid)
+    root.mkdir(parents=True, exist_ok=True)
+    link = root / "exe"
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(exe)
+    (root / "cmdline").write_bytes(
+        b"".join(os.fsencode(arg) + b"\0" for arg in args)
+    )
+    return root
 
 
 class FileDetectionTests(unittest.TestCase):
@@ -204,3 +221,200 @@ class FileDetectionTests(unittest.TestCase):
             self.assertFalse(callback.call_args.args[0].eligible)
             sample.assert_not_called()
             observer.stop()
+
+    def test_non_ascii_and_symlinked_parent_paths_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "游戏" / "目录"
+            real.mkdir(parents=True)
+            binary = real / "启动-é.bin"
+            binary.write_bytes(ELF)
+            linkdir = root / "链接"
+            linkdir.symlink_to(real)
+            selected = str(linkdir / "启动-é.bin")
+            proc = root / "proc"
+            proc.mkdir()
+            _process(proc, 11, str(binary))
+            hits, eligible = running_files(frozenset({selected}), proc)
+            self.assertEqual(hits, {selected})
+            self.assertEqual(eligible, {selected})
+
+    def test_archive_member_is_matched_through_emulator_argument_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            container = root / "bundle.zip"
+            container.write_bytes(b"PK")
+            plain = root / "plain.gba"
+            plain.write_bytes(ELF)
+            member = str(container) + "#game.gba"
+            lost = str(root / "missing.zip") + "#game.gba"
+            proc = root / "proc"
+            proc.mkdir()
+            _process(proc, 1, "/usr/bin/retroarch", [member])
+            _process(proc, 2, "/usr/bin/retroarch", [str(plain)])
+            _process(proc, 3, "/usr/bin/retroarch", [lost])
+            hits, eligible = running_files(frozenset({member, str(plain), lost}), proc)
+        self.assertEqual(hits, {member, str(plain)})
+        self.assertEqual(eligible, frozenset())
+        self.assertFalse(detectable_file(lost))
+
+    def test_ambiguous_interpreter_and_wrapper_launches_are_not_matched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / "Game.bin"
+            game.write_bytes(ELF)
+            (root / "sh").write_bytes(ELF)
+            (root / "foo.desktop").write_bytes(ELF)
+            (root / "python3-wrapper").write_bytes(ELF)
+            proc = root / "proc"
+            proc.mkdir()
+            for pid, (exe, args) in enumerate([
+                ("/usr/bin/python3", [str(game)]),
+                ("/bin/sh", ["-c", str(game)]),
+                ("/usr/bin/env", [str(game)]),
+                ("/usr/bin/flatpak", ["run", str(game)]),
+                ("/usr/bin/lutris", [str(game)]),
+                ("/usr/bin/steam", [str(game)]),
+            ], start=1):
+                _process(proc, pid, exe, args)
+            hits, eligible = running_files(frozenset({str(game)}), proc)
+        self.assertEqual(hits, frozenset())
+        self.assertEqual(eligible, frozenset())
+        self.assertTrue(detectable_file(str(game)))
+        for wrapper in ("sh", "foo.desktop", "python3-wrapper"):
+            with self.subTest(wrapper=wrapper):
+                self.assertFalse(detectable_file(str(root / wrapper)))
+
+    def test_argument_matching_preserves_relative_symlink_and_odd_forms(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            games = work / "games"
+            games.mkdir(parents=True)
+            flag_target = games / "flag-target.gba"
+            flag_target.write_bytes(ELF)
+            relative = games / "relative.gba"
+            relative.write_bytes(ELF)
+            nonascii = games / "игра.gba"
+            nonascii.write_bytes(ELF)
+            selected_dir = work / "dir.gba"
+            selected_dir.mkdir()
+            (work / "-v").symlink_to(flag_target)
+            (work / "link-to-flag").symlink_to(flag_target)
+            alias = work / "-v"
+            arguments = [
+                (1, ["-v"]), (2, ["games/relative.gba"]),
+                (3, ["../work/games/relative.gba"]),
+                (4, ["missing/none.gba"]), (5, [str(flag_target)]),
+                (6, [""]), (7, ["."]), (8, [".."]),
+                (9, [str(selected_dir) + "/"]), (10, ["link-to-flag"]),
+                (11, ["games/игра.gba"]),
+            ]
+            proc = root / "proc"
+            proc.mkdir()
+            for pid, args in arguments:
+                _process(proc, pid, "/usr/bin/retroarch", args)
+            wanted = frozenset({
+                str(alias), str(relative), str(selected_dir), str(work),
+                str(root), str(nonascii),
+            })
+            previous = os.getcwd()
+            os.chdir(work)
+            try:
+                hits, eligible = running_files(wanted, proc)
+            finally:
+                os.chdir(previous)
+        self.assertEqual(hits, wanted)
+        self.assertEqual(eligible, frozenset())
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read mode-000 cmdline files")
+    def test_denied_cmdline_read_is_not_a_game_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rom = root / "game.gba"
+            rom.write_bytes(ELF)
+            proc = root / "proc"
+            proc.mkdir()
+            _process(proc, 31, "/usr/bin/retroarch", [str(rom)])
+            tracked: set[str] = set()
+            hits, eligible = running_files(frozenset({str(rom)}), proc, tracked=tracked)
+            self.assertEqual(hits, {str(rom)})
+            self.assertEqual(tracked, {"31"})
+            cmdline = proc / "31" / "cmdline"
+            cmdline.chmod(0)
+            try:
+                with self.assertRaises(PermissionError):
+                    running_files(frozenset({str(rom)}), proc, tracked=tracked)
+                self.assertEqual(tracked, {"31"})
+            finally:
+                cmdline.chmod(0o600)
+            _process(proc, 32, "/usr/bin/retroarch", [str(rom)])
+            (proc / "32" / "cmdline").chmod(0)
+            try:
+                hits, _ = running_files(frozenset({str(rom)}), proc, tracked=set())
+            finally:
+                (proc / "32" / "cmdline").chmod(0o600)
+        self.assertEqual(hits, {str(rom)})
+
+    def test_pid_reuse_tracked_exit_and_deleted_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "first.bin"
+            second = root / "second.bin"
+            first.write_bytes(ELF)
+            second.write_bytes(ELF)
+            proc = root / "proc"
+            proc.mkdir()
+            tracked: set[str] = set()
+            _process(proc, 7, str(first))
+            hits, eligible = running_files(
+                frozenset({str(first)}), proc, tracked=tracked
+            )
+            self.assertEqual(hits, {str(first)})
+            self.assertEqual(tracked, {"7"})
+            _process(proc, 7, str(second))
+            hits, eligible = running_files(
+                frozenset({str(first), str(second)}), proc, tracked=tracked
+            )
+            self.assertEqual(hits, {str(second)})
+            self.assertEqual(eligible, {str(second)})
+            self.assertEqual(tracked, {"7"})
+            _process(proc, 7, str(second) + " (deleted)")
+            with self.assertRaises(OSError):
+                running_files(frozenset({str(first), str(second)}), proc, tracked=tracked)
+            self.assertEqual(tracked, {"7"})
+            (proc / "7" / "exe").unlink()
+            hits, eligible = running_files(
+                frozenset({str(first), str(second)}), proc, tracked=tracked
+            )
+            self.assertEqual(hits, frozenset())
+            self.assertEqual(eligible, frozenset())
+            self.assertEqual(tracked, set())
+
+    def test_launch_form_cache_refreshes_when_replaced_file_keeps_mtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "run-game"
+            path.write_bytes(ELF)
+            self.assertFalse(unsupported_launch_form(str(path)))
+            self.assertTrue(detectable_file(str(path)))
+            info = path.stat()
+            script = b"#!/bin/sh\nexec /games/Game\n"
+            script += b"\n" * (len(ELF) - len(script))
+            path.write_bytes(script)
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+            self.assertEqual(path.stat().st_size, info.st_size)
+            self.assertEqual(path.stat().st_mtime_ns, info.st_mtime_ns)
+            self.assertTrue(unsupported_launch_form(str(path)))
+            self.assertFalse(detectable_file(str(path)))
+            proc = root / "proc"
+            proc.mkdir()
+            _process(proc, 3, str(path))
+            path.write_bytes(ELF)
+            hits, _ = running_files(frozenset({str(path)}), proc)
+            self.assertEqual(hits, {str(path)})
+            info = path.stat()
+            path.write_bytes(script)
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+            hits, _ = running_files(frozenset({str(path)}), proc)
+            self.assertEqual(hits, frozenset())
