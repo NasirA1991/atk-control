@@ -1133,12 +1133,12 @@ class R1SNKControllerTests(unittest.TestCase):
         session.transport = _R1SNKTransport()
         return session
 
-    def test_experimental_identity_and_supported_features(self) -> None:
+    def test_verified_identity_and_supported_features(self) -> None:
         session = self._controller()
         state = session.read_full()
         self.assertEqual(state.model_name, "VXE R1 S NK")
         self.assertEqual(state.sensor, "PAW3311")
-        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
         self.assertFalse(state.read_only)
         self.assertEqual(state.stage_count, 4)
         self.assertTrue(state.supports_button_remap)

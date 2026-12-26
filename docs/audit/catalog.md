@@ -227,7 +227,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,6 | VXE V3 PRO NK | 373b:1214 | PAW3395SE | noZeroKeyDebounce, middleDpiButton | AthleticsMax, XyDpi, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,7 | VXE V3 Plus | 373b:1215 | PAW3395Ultra | noZeroKeyDebounce, middleDpiButton | AthleticsMax, FarDistance, DpiRgb, SensorAngle | Unlisted |
 | 2,8 | VXE R1 NK | 373b:124c | PAW3395SE | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 NK (experimental) |
-| 2,9 | VXE R1 S NK | 373b:124d | PAW3311 | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 S NK (experimental) |
+| 2,9 | VXE R1 S NK | 373b:124d | PAW3311 | noZeroKeyDebounce | AthleticsMax, XyDpi, FarDistance, SensorAngle | VXE R1 S NK (verified) |
 | 2,13 | ATK A9 Plus NK | 373b:1263 | PAW3950Ultra | MouseBhop, noZeroKeyDebounce | AthleticsMax, FarDistance, DpiRgb | Unlisted |
 | 2,14 | ATK A9 Pro Max 2.0 NK | 373b:1264 | PAW3950Ultra | noZeroKeyDebounce | FarDistance, DpiRgb | ATK Dragonfly A9 Pro Max 2.0 (experimental) |
 | 2,15 | VXE V3 PRO Max | 373b:127b | CORE26K | noZeroKeyDebounce, middleDpiButton | AthleticsMax, FarDistance, DpiRgb, SensorAngle, XyDpi | Unlisted |

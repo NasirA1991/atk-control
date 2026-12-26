@@ -14,7 +14,7 @@ On GitHub, type part of your model name in the filter above the table. Try `MAD 
 
 Check **Device → Hardware** for the sensor and the **CID / MID** pair. These are two numbers the mouse reports. A receiver can work with several mice, so its USB ID alone cannot identify yours.
 
-For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. **R1 S NK** also has several identities: only `2,9` (PAW3311) is experimental, while the others are read-only. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
+For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. **R1 S NK** also has several identities: only `2,9` (PAW3311) is verified, while the others are read-only. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
 
 The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 58 local profiles. The other 173 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
 
@@ -28,6 +28,7 @@ The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 ge
 | ATK A9 Plus 3.0 | USB cable and 1K receiver | ID 2,34. No rotation, lighting or performance mode. |
 | VXE R1 Pro | 1K and 4K receivers | ID 2,8 on `0xFF02`. Other R1 Pro variants are experimental. |
 | VXE R1 NK (NearLink) | USB cable and 1K receiver | ID 2,67. X and Y DPI must match in 0.10. Lighting and stage colours are available. The other R1 NK below differs. |
+| VXE R1 S NK | USB cable and 1K receiver | ID 2,9 on `0xFF05`. PAW3311. No lighting, stage colours, rotation, performance mode, split-axis DPI or 0 ms debounce. Button reset and observed physical movement remain untested. |
 | VXE R1 SE+ (HyperCore 26K) | USB cable and 1K receiver | ID 2,22. X and Y DPI must match in 0.10. The lowest available debounce is 1 ms. |
 
 ## Experimental
@@ -38,7 +39,6 @@ The [full list](devices.csv) includes the MAD R family, other R1 variants, X1 Pr
 | --- | --- |
 | Dragonfly A9 Pro Max 2.0 | USB and 8K receiver. The sensor varies by ID. Stage count is fixed and rotation is unavailable. |
 | R1 NK, ID 2,8 on `0xFF05` | USB and 1K receiver. No lighting, rotation or performance mode. |
-| R1 S NK, ID 2,9 on `0xFF05` | USB and 1K receiver. PAW3311. The experimental profile disables lighting, rotation and performance mode. Writes and persistence are not yet verified. |
 | R1 SE+, IDs 2,31 and 2,32 | 1K receiver. Polling and DPI were tested on 2,31. The 2,32 entry is based on a report; owner-sequence feedback reported one intermittent sensor-mode save error, so it remains experimental pending a targeted retest. |
 | F1 V3 Ultimate+ | 8K receiver. PAW3955 DPI support awaits owner verification of changes. |
 | A9 NB Ultra | 8K receiver. No performance mode. |

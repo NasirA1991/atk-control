@@ -146,7 +146,7 @@ Observations below apply to the recorded hardware and firmware. For the current 
 | ATK A9 Ultimate | [Sensor decoding](#newer-0xff02-identities) · [Owner verification](#a9-ultimate-verification) |
 | VXE R1 SE+ | [PAW3395SE variants](#other-0xff02-identities) · [HyperCore 26K](#r1-se-hypercore-26k) |
 | VXE R1 NK | [V1 lighting and controls](#r1-nk-v1) · [V2 stage and button quirks](#r1-nk-v2) |
-| VXE R1 S NK | [V2 experimental report](#r1-s-nk-v2) |
+| VXE R1 S NK | [V2 report](#r1-s-nk-v2) |
 | ATK Dragonfly A9 Pro Max 2.0 | [V2 owner report](#a9-pro-max-20) |
 | ATK A9 Ultra Max, A9 Plus, F1 V3 and VXE R2 | [Model notes](#model-notes) |
 
@@ -364,15 +364,38 @@ on 2026-12-26 identified a VXE R1 S NK (CID/MID `2,9`, PAW3311, firmware
 `1.0.12`) through both the shared `373b:1216` NANO receiver (dongle firmware
 `1.0.16`) and the `373b:124d` USB cable. Both links advertised the `0xFF05`
 protocol and the receiver reported the fixed reply format. The HUB entry marks
-out split-axis DPI, performance and rotation modes and a 0 ms debounce. This
-entry assumes the R1 NK V2 frame and class-0 default-button decoding; confirming
-those assumptions is part of the owner test.
+out split-axis DPI, performance and rotation modes and a 0 ms debounce. The R1
+NK V2 frame and class-0 default-button decoding were exercised on both links.
 
-Both 0.10.2 reports were read-only because the model was not registered, so
-**no setting, write, button reset or persistence check has been completed**.
-The model is experimental in 0.10.3 and becomes verified only after the owner
-confirms writes, restoration and persistence on the documented links. The
-receiver is shared; the model is selected from CID/MID, never from the USB id.
+Both 0.10.2 reports were read-only because the model was not registered. An
+early 0.10.3 single-setting test on 2026-12-26 found that a polling change
+persisted through the receiver but reverted on the cable after reconnecting;
+the reporter's independent test through the official ATK Hub web app matched
+that result. The app reads `config[2]` back after every polling write, and
+`0xFF05` writes the active profile directly with no separate commit command.
+The reporter then ran
+[scripts/verify-r1-s-nk.sh](../scripts/verify-r1-s-nk.sh) on 0.10.3 on both
+links (logs attached to [issue #36](https://github.com/NasirA1991/atk-control/issues/36)).
+The script changed each advertised setting, checked immediate readback,
+power-cycled the mouse, checked persistence, restored the original value and
+power-cycled again:
+
+- polling (1000 → 500 → 1000 Hz), DPI (800 → 1200 → 800), lift-off, debounce,
+  sleep, Motion Sync, ripple control, straight-line correction and the
+  Forward-button slot passed readback, persistence and restoration on both
+  links;
+- profile switches 1 → 2 → 1 and active DPI stage changes persisted on both
+  links. On the cable the mouse did not answer immediately after one
+  stage-test power cycle, so the script's restore command was rejected and
+  the mouse remained on stage 1; the receiver completed the full 1 → 2 → 1
+  stage cycle;
+- the full run kept polling on the cable across a power cycle; the earlier
+  single-setting cable revert did not reproduce.
+
+Not covered: the factory button reset, observed physical movement or clicks,
+and the lighting, stage-colour, rotation, performance-mode and split-axis DPI
+controls that the HUB entry marks unavailable. The receiver is shared; the
+model is selected from CID/MID, never from the USB id. The model is verified.
 
 ### A9 Pro Max 2.0
 
