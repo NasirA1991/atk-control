@@ -156,7 +156,8 @@ its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 ### Automatic GameMode switching — opt in, default off
 
-Under **Temporary profile**, turn on **Start automatically with GameMode** to use the selected profile
+Choose a profile under **Temporary profile**. Under **When a game starts**,
+turn on **Start automatically with GameMode** to use that profile
 during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
 when this setting is on and a writable mouse is connected.

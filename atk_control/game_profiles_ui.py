@@ -332,7 +332,7 @@ class GameProfilesPage:
         self.gamemode_options.append(Gtk.Separator())
         self.gamemode_options.append(self.window._setting_row(
             "Start automatically with GameMode",
-            "Any app using GameMode can activate this profile, even outside your library.",
+            "Any app using GameMode can activate the profile selected under Temporary profile.",
             self.auto_switch,
         ))
 
@@ -362,7 +362,9 @@ class GameProfilesPage:
         detection.append(self.include_files)
         detection.append(self.launch_mode)
         body.append(detection)
-        body.append(Gtk.Separator())
+        # Automatic-switching controls live with the launch-mode row that
+        # governs them, not inside the manual-session expander below.
+        body.append(self.gamemode_options)
         self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         body.append(self.options)
         self.root.append(card)
@@ -474,7 +476,6 @@ class GameProfilesPage:
         actions.set_valign(Gtk.Align.CENTER)
         session_row.append(actions)
         body.append(session_row)
-        body.append(self.gamemode_options)
         self.session_actions = actions
         self.session_card = card
         self.manual = Gtk.Expander(label="Temporary profile")
@@ -1178,7 +1179,7 @@ class GameProfilesPage:
                 self.window.toast(
                     "End the current session, then turn off GameMode switching."
                     if self._target_locked(self._session_view())
-                    else "Turn off “Start automatically with GameMode” under Temporary profile."
+                    else "Turn off “Start automatically with GameMode” under “When a game starts”."
                 )
                 return
             if not (identity and identity.has_strong and self.window.worker.can_switch_profiles):
@@ -1473,7 +1474,6 @@ class GameProfilesPage:
             self.session_detail.set_text(" + ".join(sorted(hint)) + " · Game title unknown")
             self.session_detail.set_visible(True)
             self._set_session_pill("SUGGESTION", "")
-            self.start_button.set_label(f"Use {profile_name(names, target)}")
             self.start_button.add_css_class("suggested-action")
         elif self._detected_action_kind == "use" and view and view.can_start_manual:
             # Offer a second action only if it selects a different bank.
@@ -1483,10 +1483,8 @@ class GameProfilesPage:
                 if not view.auto_enabled and not view.message:
                     self.session_detail.set_visible(False)
             elif target is not None:
-                self.start_button.set_label(f"Start with {profile_name(names, target)}")
                 self.start_button.remove_css_class("suggested-action")
         else:
-            self.start_button.set_label("Start session")
             self.start_button.add_css_class("suggested-action")
 
         busy = self._target_locked(view)

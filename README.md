@@ -96,7 +96,7 @@ falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
 when the game is unknown.
 
 Detection and automatic switching are opt-in. Flatpak supports manual sessions
-and the optional shared GameMode signal under **Temporary profile**.
+and the optional shared GameMode signal under **When a game starts**.
 
 Profile names never go to the mouse and are not synced. The full behavior,
 compatibility matrix, Flatpak limits, privacy notes and recovery rules are in

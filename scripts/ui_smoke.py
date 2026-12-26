@@ -480,6 +480,12 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert not page.session_status_row.get_visible()
         assert page.manual.get_label() == "Temporary profile"
         assert page.gamemode_options.get_visible()
+        # The GameMode opt-in is grouped with the launch-mode card, not
+        # buried inside the manual-session expander.
+        ancestor = page.gamemode_options.get_parent()
+        while ancestor is not None and ancestor is not page.manual:
+            ancestor = ancestor.get_parent()
+        assert ancestor is None, "GameMode row must not live inside the session expander"
         assert page.auto_switch.get_active() is False
         assert page.auto_switch.get_sensitive()
         assert page.start_button.get_visible()
@@ -495,7 +501,9 @@ def check_game_profiles(application: Adw.Application) -> None:
             assert page.detected_action.get_label() == "Use Adventure"
             assert "Start a temporary session" in page.detected_detail.get_text()
             assert page._detected_target == 3
-            assert page.start_button.get_label() == "Start with Everyday"
+            # The manual action keeps one stable label; the suggestion card
+            # owns the contextual "Use <profile>" wording.
+            assert page.start_button.get_label() == "Start session"
             with patch.object(service, "target_slot", return_value=3):
                 page.refresh()
                 assert not page.start_button.get_visible()
@@ -545,7 +553,7 @@ def check_game_profiles(application: Adw.Application) -> None:
                 observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset()))
                 page.refresh()
                 assert page.session_pill.get_text() == "SUGGESTION"
-                assert page.start_button.get_label() == "Use Everyday"
+                assert page.start_button.get_label() == "Start session"
                 assert manager.view.phase == "idle"
                 observers[-1].emit(TitleObservation(TITLE_WATCHING, frozenset({"730"})))
                 assert page.detected_action.get_label() == "Use Adventure"

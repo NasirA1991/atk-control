@@ -293,7 +293,7 @@ class GameProfilesReadinessTests(unittest.TestCase):
         dropdown.get_selected.return_value = 2
         GameProfilesPage._launch_mode_changed(page, dropdown, None)
         page.window.toast.assert_called_once_with(
-            "Turn off “Start automatically with GameMode” under Temporary profile."
+            "Turn off “Start automatically with GameMode” under “When a game starts”."
         )
         page.window.toast.reset_mock()
         page._session_view.return_value = SimpleNamespace(source="manual", phase="active")

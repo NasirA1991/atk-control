@@ -32,7 +32,7 @@ observation view; it never writes the mouse.
 
 | Game Profiles | Temporary profile |
 | --- | --- |
-| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with the When a game starts control, linked games and a simulated running Steam title"> | <img src="screenshots/game-temporary.png" width="430" alt="Temporary profile expanded with Switch to, Start session and Start automatically with GameMode"> |
+| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with the When a game starts control, linked games and a simulated running Steam title"> | <img src="screenshots/game-temporary.png" width="430" alt="Temporary profile expanded with Switch to and Start session"> |
 | **Current session** | **Game library** |
 | <img src="screenshots/game-active.png" width="430" alt="Current session with Return to and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
 | **Profile settings preview** | **Manual game entry** |

@@ -165,7 +165,7 @@ portal is shared; other applications can set it.
 - [ ] With **Start automatically with GameMode** off, launch a GameMode session.
   Confirm no profile switch and the session status stays off with the
   shared-signal limitation explained.
-- [ ] Under **Temporary profile**, enable **Start automatically with GameMode**
+- [ ] In the **When a game starts** card, enable **Start automatically with GameMode**
   with target != current. Launch a GameMode client. After the 1-second start
   debounce and confirmed readback, confirm the target is active. Open the app
   and verify the status and tray action.
