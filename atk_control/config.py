@@ -13,7 +13,7 @@ from typing import Any
 
 APP_ID = "io.github.atkcontrol.AtkControl"
 APP_NAME = "ATK Control"
-VERSION = "0.10.4"
+VERSION = "0.11.0"
 REPO_URL = "https://github.com/NasirA1991/atk-control"
 ISSUES_URL = f"{REPO_URL}/issues"
 SUPPORT_URL = f"{ISSUES_URL}/new?template=device-report.yml"
@@ -38,7 +38,7 @@ TRAY_STYLES = [
 ]
 DEFAULT_TRAY_STYLE = "hex"
 TRAY_COLOR_MODES = [
-    ("color", "Colour"),
+    ("color", "Colour (dark panels)"),
     ("light", "Light monochrome (dark panels)"),
     ("dark", "Dark monochrome (light panels)"),
 ]
@@ -46,6 +46,8 @@ DEFAULT_TRAY_COLOR_MODE = "color"
 
 DEFAULTS: dict[str, Any] = {
     "start_hidden": False,
+    "dpi_notifications": False,
+    "profile_notifications": False,
     "low_battery_notifications": True,
     "low_battery_threshold": 15,
     "tray_icon_style": DEFAULT_TRAY_STYLE,
@@ -103,6 +105,8 @@ def sanitize(stored: object) -> dict:
     if not isinstance(stored, dict):
         return data
     data["start_hidden"] = _valid_bool(stored.get("start_hidden"), DEFAULTS["start_hidden"])
+    for key in ("dpi_notifications", "profile_notifications"):
+        data[key] = _valid_bool(stored.get(key), False)
     data["low_battery_notifications"] = _valid_bool(
         stored.get("low_battery_notifications"), DEFAULTS["low_battery_notifications"]
     )
@@ -125,7 +129,7 @@ def sanitize(stored: object) -> dict:
         stored.get("full_refresh_seconds"), DEFAULTS["full_refresh_seconds"], 10.0, 1800.0
     )
     data["live_refresh_seconds"] = live
-    data["full_refresh_seconds"] = live * 5 if full < live else full
+    data["full_refresh_seconds"] = max(full, live)
     return data
 
 
@@ -250,7 +254,7 @@ def autostart_content() -> str:
 
 def autostart_supported() -> bool:
     """Flatpak cannot create a host autostart entry from its sandbox."""
-    return not os.environ.get("FLATPAK_ID")
+    return not in_flatpak()
 
 
 def _autostart_disabled(content: str) -> bool:
@@ -354,3 +358,8 @@ def data_dir() -> Path:
     if local.exists():
         return local
     return Path("/usr/share/atk-control")
+
+
+def in_flatpak() -> bool:
+    """Check the runtime marker even if the launch environment was cleared."""
+    return bool(os.environ.get("FLATPAK_ID") or Path("/.flatpak-info").is_file())

@@ -46,6 +46,12 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("MAD R", text)
         self.assertNotIn("A4 19 7C", text)
         self.assertIn("A4 ••••••", text)
+        state = self._state()
+        for value in ("A4197C", "A4:19:7C", "A4-19-7C"):
+            state.rf_id = value
+            text = diagnostics.report_text(state)
+            self.assertNotIn(value, text)
+            self.assertIn("A4 ••••••", text)
 
     def test_report_includes_experimental_readbacks(self) -> None:
         state = self._state()
@@ -181,6 +187,8 @@ class DiscoveryReportTests(unittest.TestCase):
             [self._unsupported()],
         )
         self.assertIn("# ATK Control discovery report", text)
+        self.assertNotIn("/dev/hidraw-a9", text)
+        self.assertIn("hidraw-a9", text)
         self.assertIn("373b:1216", text)
         self.assertIn("ATK A9 Plus 2.0", text)
         self.assertIn("0xff05", text)

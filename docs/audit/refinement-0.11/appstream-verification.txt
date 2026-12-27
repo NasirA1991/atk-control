@@ -1,0 +1,31 @@
+AppStream diagnosis and resolution
+
+Environment:
+- appstreamcli 1.2.3
+- libvips 8.19.0 with dynamic modules in /usr/lib/vips-modules-8.19/
+- The shell used for local validation exported VIPSHOME=/target.
+
+Initial symptom:
+- `appstreamcli compose ...` failed in asc-mediaworker with:
+  "The libvips library was built without JPEG-XL (libjxl) support."
+- This initially looked like a host libvips build limitation.
+
+Diagnosis:
+- The host package is built with JPEG-XL: /usr/lib/vips-modules-8.19/
+  vips-jxl.so exists and links libjxl.so.0.13.
+- With VIPSHOME=/target, `vips -l` searched
+  /target/lib/vips-modules-8.19 and showed no jxlload/jxlsave operations.
+- With `env -u VIPSHOME`, `vips -l` shows VipsForeignLoadJxl and
+  VipsForeignSaveJxl operations.
+- `env -u VIPSHOME appstreamcli compose --no-net --image-format=png ...`
+  returned "Success!".
+- The remaining VIPS warnings are for optional heif, ImageMagick and
+  OpenSlide modules that are not installed; they do not affect AppStream.
+
+Resolution:
+- packaging/flatpak/build.sh unsets VIPSHOME before invoking flatpak-builder.
+- `VIPSHOME=/target ./packaging/flatpak/build.sh 0.10.0 ...` completed the
+  full build, AppStream compose, debug export and the .flatpak bundle.
+- The full build log is flatpak-full-build.log.
+- A host whose AppStream media worker still lacks JPEG-XL, or whose libvips
+  modules are otherwise unavailable, still needs the CI validation path.

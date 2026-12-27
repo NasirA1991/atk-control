@@ -1,0 +1,24 @@
+Name: SyntheticBottle
+Path: SyntheticBottle
+Arch: win64
+Windows: win10
+Runner: synthetic-wine
+Environment: ''
+Custom_Path: ''
+External_Programs:
+  3f6d0e0b-7c7a-4a1e-a0b1-6b9a2d5e7f01:
+    id: 3f6d0e0b-7c7a-4a1e-a0b1-6b9a2d5e7f01
+    name: Synthetic Game
+    executable: Synthetic Game.exe
+    path: 'C:\Program Files\Synthetic\Synthetic Game.exe'
+    folder: 'C:\Program Files\Synthetic'
+    arguments: ''
+    arguments_enabled: true
+  1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d:
+    id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+    name: Synthetic Utility
+    executable: Synthetic Utility.exe
+    path: 'C:\Program Files\Synthetic\Synthetic Utility.exe'
+    folder: 'C:\Program Files\Synthetic'
+    arguments: ''
+    arguments_enabled: true

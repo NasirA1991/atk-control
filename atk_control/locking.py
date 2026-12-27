@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import stat
 import tempfile
 from pathlib import Path
@@ -63,8 +64,8 @@ class DeviceLock:
             owner = "another process"
             try:
                 raw = os.read(fd, 128).decode("utf-8", "replace").strip()
-                if raw:
-                    owner = raw
+                if match := re.fullmatch(r"(PID [1-9][0-9]{0,9}) \([^()\r\n]+\)", raw):
+                    owner = match[1]
             except OSError:
                 pass
             os.close(fd)

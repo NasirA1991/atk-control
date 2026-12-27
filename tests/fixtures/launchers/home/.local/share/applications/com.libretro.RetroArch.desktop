@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=RetroArch
+GenericName=Emulator frontend
+TryExec=retroarch
+Exec=retroarch %F
+Icon=com.libretro.RetroArch
+Categories=Game;Emulator;
+NoDisplay=false

@@ -1,0 +1,119 @@
+{
+  "suite": "hid",
+  "device": "in-memory MAD R+ profile (no physical HID access)",
+  "read_cost": {
+    "read_full": {
+      "read_identity": 2,
+      "read_firmware": 1,
+      "read_profile": 2,
+      "read_eeprom": 15,
+      "read_battery": 1,
+      "receiver_online": 1
+    },
+    "read_live": {
+      "calls_per_poll": {
+        "read_battery": 1,
+        "read_eeprom": 1,
+        "receiver_online": 1,
+        "read_profile": 1,
+        "read_identity": 1
+      },
+      "samples": [
+        {
+          "read_battery": 1,
+          "read_eeprom": 1,
+          "receiver_online": 1,
+          "read_profile": 1,
+          "read_identity": 1
+        },
+        {
+          "read_battery": 1,
+          "read_eeprom": 1,
+          "receiver_online": 1,
+          "read_profile": 1,
+          "read_identity": 1
+        },
+        {
+          "read_battery": 1,
+          "read_eeprom": 1,
+          "receiver_online": 1,
+          "read_profile": 1,
+          "read_identity": 1
+        },
+        {
+          "read_battery": 1,
+          "read_eeprom": 1,
+          "receiver_online": 1,
+          "read_profile": 1,
+          "read_identity": 1
+        },
+        {
+          "read_battery": 1,
+          "read_eeprom": 1,
+          "receiver_online": 1,
+          "read_profile": 1,
+          "read_identity": 1
+        }
+      ]
+    },
+    "writes_observed": 0,
+    "transport_calls_total": 47
+  },
+  "worker_visible": {
+    "device_present": true,
+    "foreground": true,
+    "elapsed_s": 35.00006831786595,
+    "connected": true,
+    "discover_calls": 1,
+    "device_path_exists_calls": 47,
+    "link_events": 3,
+    "state_events": 13,
+    "transport_calls": {
+      "read_identity": 16,
+      "read_firmware": 3,
+      "read_profile": 16,
+      "read_eeprom": 55,
+      "read_battery": 13,
+      "receiver_online": 13
+    },
+    "writes_observed": 0,
+    "worker_process_cpu_s": 0.009350812
+  },
+  "worker_hidden": {
+    "device_present": true,
+    "foreground": false,
+    "elapsed_s": 35.00006048893556,
+    "connected": true,
+    "discover_calls": 1,
+    "device_path_exists_calls": 36,
+    "link_events": 3,
+    "state_events": 2,
+    "transport_calls": {
+      "read_identity": 3,
+      "read_firmware": 1,
+      "read_profile": 3,
+      "read_eeprom": 16,
+      "read_battery": 2,
+      "receiver_online": 2
+    },
+    "writes_observed": 0,
+    "worker_process_cpu_s": 0.0038275130000000046
+  },
+  "worker_no_device_visible": {
+    "device_present": false,
+    "foreground": true,
+    "elapsed_s": 15.00006489502266,
+    "connected": false,
+    "discover_calls": 7,
+    "device_path_exists_calls": 0,
+    "link_events": 3,
+    "state_events": 0,
+    "transport_calls": {},
+    "writes_observed": 0,
+    "worker_process_cpu_s": 0.000773449999999995
+  },
+  "notes": {
+    "writes": "The fake transport records every write; successful read paths must show zero.",
+    "physical": "Physical read-only device runs are opt-in separately; this probe never opens a real device."
+  }
+}

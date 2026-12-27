@@ -16,7 +16,7 @@ Check **Device → Hardware** for the sensor and the **CID / MID** pair. These a
 
 For example, **R1 SE+** covers the verified HyperCore 26K version and two experimental PAW3395SE versions. **R1 S NK** also has several identities: only `2,9` (PAW3311) is verified, while the others are read-only. If you see more than one match, compare **Configuration protocol** and **CID/MID** in a [local report](DEVICE_REPORTS.md). There is no need to upload it.
 
-The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 58 local profiles. The other 173 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
+The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 generic entries. The app has 69 local profiles. The other 162 named entries are **Read-only (HUB identity)**. Compx HUB filters use FF04, while ATK Control requires the FF02 report-8 interface for V1. Matching a name cannot establish connectivity. See [how access is decided](CAPABILITIES.md).
 
 ## Verified
 
@@ -55,27 +55,38 @@ The VXE R2 SE NK (also reported as Dragonfly R2) and other recognised variants c
 | --- | --- |
 | **Overview** | Battery, charging, active DPI, polling rate and profile |
 | **DPI** | A stage is a saved sensitivity. Set X and Y together or separately, select the active stage and adjust stage colours where available. |
-| **Performance** | Polling rate, debounce, sleep timer, Motion Sync, ripple control, straight-line correction, rotation and lift-off distance |
+| **Performance** | Polling rate, Ultra Long Range Mode, debounce, sleep timer, Motion Sync, ripple control, straight-line correction, rotation and lift-off distance |
 | **Buttons** | Standard clicks, back and forward, DPI actions and disabled buttons. Some mice have a sixth button underneath. |
 | **Lighting** | Turn the DPI indicator off or choose steady or breathing effects. |
 | **Device** | Select the active cable or receiver, inspect firmware, switch among up to four profiles or save a support report. |
+| **Game Profiles** | Name the four profiles locally, add or scan games, assign a profile beside each game and preview last-observed settings. Optional temporary-profile and GameMode sessions use the writable profile control. On native installs, linked launches can also suggest or switch profiles when detection is enabled. See [Game Profiles](GAME_PROFILES.md). |
 | **Preferences** | Choose a tray style, colour or monochrome appearance, startup behaviour, refresh intervals and low-battery alerts. |
 
 The receiver sets an upper bound on polling. A 1K receiver tops out at 1,000 Hz, a 4K at 4,000 Hz and an 8K at 8,000 Hz. The mouse may impose a lower limit. Use [`atkctl caps`](CLI.md#read-only-commands) to check this connection.
+
+## Change notifications
+
+Under **Preferences → Notifications**, enable **DPI changes** or **Profile
+changes** independently. Both default to off. Alerts follow the existing
+refresh schedule, so brief changes between readings may be missed.
+The profile alert can show a linked game's name in desktop notifications.
 
 ## Experimental readings
 
 Open **Device** to see available experimental readings. Wheel guard is the delay used to prevent unintended scrolling. Some Compx mice also expose DPI toggle and left or right fast trigger. Off is a valid reading. A missing row means the app could not establish a value.
 
-For locally profiled Bitmouse devices, `atkctl caps --probe` can query advertised features. It does not change settings. Normal startup skips this request. See the [feature rules and hardware checks](CAPABILITIES.md#read-only-research) and [vendor inventory](audit/catalog.md).
+For locally profiled Bitmouse V2 devices, `atkctl caps --probe` can query advertised features. For eligible Compx V1 devices it reads Ultra Long Range Mode. Neither probe changes settings, and normal startup skips them. The Performance page reads the range value when you open it. See the [feature rules and hardware checks](CAPABILITIES.md#ultra-long-range-mode-fardistance) and [vendor inventory](audit/catalog.md).
 
 ## Limitations
 
 - SE, 3311 and 3315 sensors keep X and Y linked. Bitmouse (FF05) has fixed stage count and no rotation control.
 - Use USB or the paired receiver for configuration. Bluetooth configuration is unavailable.
 - Sensor modes include Basic, Competitive and Competitive MAX where supported. Competitive MAX 13K is display-only.
-- A lift-off reading such as **level 6 (unmapped)** has no confirmed distance. The app locks this setting to preserve the original value.
+- On Bitmouse V2, a lift-off reading such as **level 6 (unmapped)** has no confirmed distance. The app locks this setting to preserve the original value.
 - Changing a custom button assignment or restoring defaults can erase a shortcut or macro. ATK Control cannot recreate it.
-- Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control also lacks configuration import/export, receiver pairing and factory reset.
+- Use [ATK HUB](https://hub.atk.pro/) for firmware updates and macros. ATK Control does not restore settings files, pair receivers or perform factory resets.
+- Game Profiles names and links never enter the mouse. The page cannot prove per-field profile storage across banks, so it warns that some preview settings may be shared.
+- **Automatic switching.** GameMode's shared signal is opt-in and can be set by any GameMode-enabled app; it does not identify a title. On native installs, linked Steam launches and exact native executable matches can switch profiles when detection is enabled. Wine, ROM, Steam-scope and shared-activity matches only suggest a profile. A source loss moves the session to review rather than restoring from stale evidence.
+- A Flatpak cannot scan host launcher files or host icon directories; add games manually or use a native install.
 
 [Model evidence and USB IDs](PROTOCOL.md#hardware-evidence) · [How support levels are assigned](TESTING.md#promotion-criteria) · [Back to all guides](README.md)

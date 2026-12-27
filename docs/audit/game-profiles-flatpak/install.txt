@@ -1,0 +1,2 @@
+Installing app/io.github.atkcontrol.AtkControl/x86_64/game-profiles
+F: No matching appdata for io.github.atkcontrol.AtkControl

@@ -1,0 +1,3 @@
+auto_enabled True observer_state inactive observer_version 4 phase waiting message Watching GameMode. Automatic switching is ready for a new session.
+worker profile 2 target 1
+recovery None pending None

@@ -14,6 +14,7 @@ DOCS = [ROOT / "README.md", CHANGELOG, *sorted((ROOT / "docs").rglob("*.md"))]
 VERSION_RE = re.compile(r"atk-control-(\d+\.\d+\.\d+)-x86_64")
 PLACEHOLDER_RE = re.compile(r"atk-control-X\.Y\.Z")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+IMG_SRC_RE = re.compile(r"<img\b[^>]*\bsrc=[\"']([^\"']+)[\"']", re.IGNORECASE)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
 
@@ -73,6 +74,17 @@ def main() -> int:
                 elif fragment not in anchors(target_path):
                     problems.append(f"{doc.relative_to(ROOT)}: missing anchor {target}")
 
+        for match in IMG_SRC_RE.finditer(text):
+            target = match.group(1)
+            if target.startswith(("data:", "http://", "https://")):
+                continue
+            checked_links += 1
+            target_path = (doc.parent / target).resolve()
+            if not target_path.exists():
+                problems.append(
+                    f"{doc.relative_to(ROOT)}: missing image {target}"
+                )
+
         if doc == CHANGELOG:  # Historical downloads retain their own versions.
             continue
         for match in VERSION_RE.finditer(text):
@@ -96,7 +108,7 @@ def main() -> int:
 
     print(
         f"documentation checks passed: {len(DOCS)} files, "
-        f"{checked_links} local links, {checked_versions} pinned versions, "
+        f"{checked_links} local links and images, {checked_versions} pinned versions, "
         f"{checked_placeholders} version placeholders"
     )
     return 0

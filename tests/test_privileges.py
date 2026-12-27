@@ -75,6 +75,33 @@ class PermissionFixUiTests(unittest.TestCase):
             self.assertNotIn("/tmp", " ".join(argv))
             self.assertEqual(argv[3], udev_install_script(RULE_TEXT))
 
+    def test_manual_command_uses_the_bundled_rule_for_installed_builds(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            rule = Path(folder) / "udev" / "71-atk-control.rules"
+            rule.parent.mkdir()
+            rule.write_text(RULE_TEXT, encoding="utf-8")
+            owner = MainWindow.__new__(MainWindow)
+            with patch("atk_control.ui.config.data_dir", return_value=Path(folder)), \
+                    patch.dict(os.environ, {"APPIMAGE": ""}):
+                text = MainWindow._permission_manual_text(owner, False)
+            self.assertIn(str(rule), text)
+            self.assertNotIn("checkout", text)
+            self.assertNotIn("~/Downloads", text)
+
+    def test_manual_command_for_flatpak_and_appimage_uses_saved_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            owner = MainWindow.__new__(MainWindow)
+            with patch("atk_control.ui.config.data_dir", return_value=Path(folder)), \
+                    patch.dict(os.environ, {"APPIMAGE": ""}):
+                flatpak = MainWindow._permission_manual_text(owner, True)
+            with patch("atk_control.ui.config.data_dir", return_value=Path(folder)), \
+                    patch.dict(os.environ, {"APPIMAGE": "/tmp/ATK.AppImage"}):
+                appimage = MainWindow._permission_manual_text(owner, False)
+            for text in (flatpak, appimage):
+                self.assertIn("Save the rule file", text)
+                self.assertIn("71-atk-control.rules", text)
+                self.assertNotIn(folder, text)
+
 
 if __name__ == "__main__":
     unittest.main()

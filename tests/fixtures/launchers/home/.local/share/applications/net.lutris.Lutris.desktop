@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Lutris
+StartupWMClass=net.lutris.Lutris
+Categories=Game;PackageManager;
+Exec=lutris %U
+Icon=net.lutris.Lutris
+Terminal=false
+Type=Application
+StartupNotify=true
+MimeType=x-scheme-handler/lutris;application/x-lutris;

@@ -5,12 +5,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from atk_control import cli, devices
+from atk_control.game_profiles import GameProfileStore, identity_from_device
 from atk_control.protocol import (
     DeviceInfo,
     DeviceNotFound,
@@ -583,6 +585,99 @@ class V2CliTests(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(cli.main(["scan", "--all"]), 0)
         self.assertIn("supported (0xFF05)", out.getvalue())
+
+
+class LocalProfileCliTests(unittest.TestCase):
+    class Controller:
+        path = "/dev/hidraw-named"
+        caps = devices.default_capabilities()
+
+        def __init__(self) -> None:
+            self.info = DeviceInfo(
+                path=self.path,
+                vendor_id=0x373B,
+                product_id=0x1040,
+                product_name="MAD 8K Dongle",
+                unique_id="",
+            )
+            self.state = MouseState(
+                vendor_id=0x373B,
+                product_id=0x1040,
+                cid=2,
+                mid=54,
+                model_name="MAD R +",
+                via_receiver=True,
+                receiver_pid=0x1040,
+                rf_id="A4 19 7C",
+                profile=2,
+            )
+
+        def read_full(self):
+            return self.state
+
+        def read_live(self):
+            return self.state
+
+        def set_profile(self, profile):
+            self.state.profile = profile
+            return profile
+
+        def close(self):
+            pass
+
+    def _write_names(self, folder: str, names: list[str]) -> None:
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}):
+            store = GameProfileStore.load()
+            identity = identity_from_device(self.Controller().state, self.Controller().info)
+            assert identity is not None
+            enrollment_id = store.create_enrollment(identity)
+            assert enrollment_id is not None
+            self.assertTrue(store.set_names(enrollment_id, names))
+
+    def test_status_shows_local_names_for_a_strongly_identified_mouse(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            self._write_names(folder, ["Everyday", "Competitive", "Adventure", "Creative"])
+            controller = self.Controller()
+            out = io.StringIO()
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}), \
+                    patch("atk_control.cli._open", return_value=controller):
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cli.main(["status"]), 0)
+        self.assertIn("Profile    : 2 · Competitive", out.getvalue())
+
+    def test_status_json_keeps_numeric_profile_and_omits_names(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            self._write_names(folder, ["Everyday", "Competitive", "Adventure", "Creative"])
+            controller = self.Controller()
+            out = io.StringIO()
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}), \
+                    patch("atk_control.cli._open", return_value=controller):
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cli.main(["status", "--json"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["profile"], 2)
+        self.assertNotIn("Competitive", out.getvalue())
+
+    def test_profile_command_reports_the_name_after_a_successful_switch(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            self._write_names(folder, ["Everyday", "Competitive", "Adventure", "Creative"])
+            controller = self.Controller()
+            out = io.StringIO()
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}), \
+                    patch("atk_control.cli._open", return_value=controller):
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cli.main(["profile", "3"]), 0)
+        self.assertIn("Profile: 3 · Adventure", out.getvalue())
+
+    def test_status_still_works_without_local_names(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            controller = self.Controller()
+            out = io.StringIO()
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}), \
+                    patch("atk_control.cli._open", return_value=controller):
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cli.main(["status"]), 0)
+        self.assertIn("Profile    : Profile 2", out.getvalue())
 
 
 class V2SupportReportTests(unittest.TestCase):

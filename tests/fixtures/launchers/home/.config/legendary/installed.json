@@ -1,0 +1,32 @@
+{
+  "SyntheticLegendaryGame": {
+    "app_name": "SyntheticLegendaryGame",
+    "title": "Synthetic Legendary Game",
+    "version": "1.0.0",
+    "install_path": "/home/synthetic/Games/Legendary/SyntheticLegendaryGame",
+    "executable": "SyntheticLegendaryGame.exe",
+    "platform": "Windows",
+    "is_dlc": false,
+    "launch_parameters": "",
+    "install_size": 123456,
+    "can_run_offline": true,
+    "requires_ot": false,
+    "needs_verification": false,
+    "is_preloaded": false
+  },
+  "SyntheticLegendaryDlc": {
+    "app_name": "SyntheticLegendaryDlc",
+    "title": "Synthetic Legendary Game - Extra Content",
+    "version": "1.0.0",
+    "install_path": "/home/synthetic/Games/Legendary/SyntheticLegendaryDlc",
+    "executable": "",
+    "platform": "Windows",
+    "is_dlc": true,
+    "launch_parameters": "",
+    "install_size": 1234,
+    "can_run_offline": true,
+    "requires_ot": false,
+    "needs_verification": false,
+    "is_preloaded": false
+  }
+}

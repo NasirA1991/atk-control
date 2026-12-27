@@ -1,0 +1,255 @@
+hub_model,range_group,protocol,cid,mid,hub_filter_usb,sensor,hub_feature_flag,local_model,local_model_tier
+ATK A9,candidate,v1,2,99,373b:1157,PAW3395SE,default,ATK A9,recognised
+ATK A9 2.0 NK,excluded,v2,2,3,373b:1223,PAW3395SE,explicit off,,label only
+ATK A9 3.0 NK,excluded,v2,2,29,373b:1305,CORE26K,explicit off,,label only
+ATK A9 3.0 NK,excluded,v2,2,38,373b:134e,CORE26K,explicit off,,label only
+ATK A9 Air,candidate,v1,1,21,373b:120a,PAW3950Ultra,default,,label only
+ATK A9 Air,candidate,v2,1,26,373b:1343,PAW3950Ultra,default,,label only
+ATK A9 Air +,candidate,v1,1,40,373b:127f,PAW3955MASTER,default,,label only
+ATK A9 Air +,candidate,v1,1,54,373b:1293,PAW3955MASTER,default,,label only
+ATK A9 Air +,candidate,v2,1,6,373b:1288,PAW3955MASTER,default,,label only
+ATK A9 MAG,candidate,v1,2,134,373b:1340,PAW3955MASTER,default,,label only
+ATK A9 Mini,candidate,v1,1,27,373b:1256,PAW3950Ultra,default,,label only
+ATK A9 Mini,candidate,v1,1,28,373b:125a,PAW3950Ultra,default,,label only
+ATK A9 Mini,candidate,v2,1,16,373b:1268,PAW3950Ultra,default,,label only
+ATK A9 Mini +,candidate,v1,1,31,373b:1269,PAW3955MASTER,default,,label only
+ATK A9 Mini +,candidate,v1,1,52,373b:128e,PAW3955MASTER,default,,label only
+ATK A9 Mini +,candidate,v2,1,4,373b:1251,PAW3955MASTER,default,,label only
+ATK A9 Mini SPRIGATITO Edition,candidate,v1,1,91,373b:133b,PAW3955MASTER,default,,label only
+ATK A9 NB,candidate,v1,2,120,373b:1245,PAW3395SE,default,,label only
+ATK A9 NB ULTRA,candidate,v1,2,115,373b:11f3,PAW3950Ultra,default,ATK A9 NB Ultra,experimental
+ATK A9 NB ULTRA,excluded,v2,2,20,373b:12d0,PAW3950Ultra,explicit off,,label only
+ATK A9 NB ULTRA +,candidate,v1,2,129,373b:12ab,PAW3955MASTER,default,,label only
+ATK A9 NK,excluded,v1,2,84,373b:1116,PAW3395SE,explicit off,,label only
+ATK A9 Plus 3.0 NK,excluded,v2,2,34,373b:1337,PAW3950Ultra,explicit off,ATK A9 Plus 3.0,verified
+ATK A9 Plus 3.0 NK,excluded,v2,2,40,373b:134f,PAW3950Ultra,explicit off,,label only
+ATK A9 Plus NK,excluded,v1,2,83,373b:1115,PAW3395,explicit off,ATK A9 Plus NearLink,experimental
+ATK A9 Plus NK,excluded,v2,2,4,373b:1224,PAW3395Ultra,explicit off,,label only
+ATK A9 Plus NK,excluded,v2,2,13,373b:1263,PAW3950Ultra,explicit off,,label only
+ATK A9 Plus NK,excluded,v2,2,26,373b:1300,PAW3950DM,explicit off,,label only
+ATK A9 Pro Max,candidate,v1,2,85,373b:1117,PAW3395Ultra,default,ATK A9 Pro Max,recognised
+ATK A9 Pro Max 2.0 NK,excluded,v2,2,1,373b:11db,PAW3395Ultra,explicit off,ATK Dragonfly A9 Pro Max 2.0,experimental
+ATK A9 Pro Max 2.0 NK,excluded,v2,2,14,373b:1264,PAW3950Ultra,explicit off,ATK Dragonfly A9 Pro Max 2.0,experimental
+ATK A9 Pro Max 2.0 NK,excluded,v2,2,27,373b:1301,PAW3950DM,explicit off,ATK Dragonfly A9 Pro Max 2.0,experimental
+ATK A9 Pro Max 3.0 NK,excluded,v2,2,35,373b:1338,PAW3950Ultra,explicit off,,label only
+ATK A9 Pro Max 3.0 NK,excluded,v2,2,41,373b:1350,PAW3950Ultra,explicit off,,label only
+ATK A9 SE 3.0 NK,excluded,v2,2,32,373b:130f,PAW3315,explicit off,,label only
+ATK A9 SE 3.0 NK,excluded,v2,2,39,373b:134d,PAW3315,explicit off,,label only
+ATK A9 SE NK,excluded,v1,2,88,373b:1135,PAW3311,explicit off,,label only
+ATK A9 SE NK,excluded,v2,2,2,373b:1222,PAW3311,explicit off,,label only
+ATK A9 Ultimate,candidate,v1,1,3,373b:11b6,PAW3950Ultra,default,ATK A9 Ultimate,verified
+ATK A9 Ultimate,candidate,v2,1,22,373b:1314,PAW3950Ultra,default,,label only
+ATK A9 Ultimate +,candidate,v1,1,39,373b:127e,PAW3955MASTER,default,,label only
+ATK A9 Ultimate +,candidate,v1,1,53,373b:1292,PAW3955MASTER,default,,label only
+ATK A9 Ultimate +,candidate,v2,1,9,373b:1287,PAW3955MASTER,default,,label only
+ATK A9 Ultimate +,candidate,v2,1,15,373b:12f1,PAW3955MASTER,default,,label only
+ATK A9 Ultimate 3.0,candidate,v2,1,2,373b:1211,PAW3950Ultra,default,,label only
+ATK A9 Ultimate Silent,candidate,v1,1,75,373b:12b3,PAW3955MASTER,default,,label only
+ATK A9 Ultra,candidate,v1,2,87,373b:1119,PAW3950Ultra,default,ATK A9 Ultra,recognised
+ATK A9 ULTRA MAX 2.0,candidate,v1,1,6,373b:11dd,PAW3395Ultra,default,,label only
+ATK A9 ULTRA MAX 2.0,candidate,v1,1,38,373b:126f,PAW3950Ultra,default,,label only
+ATK A9 ULTRA MAX 2.0,candidate,v2,1,7,373b:128f,PAW3950Ultra,default,,label only
+ATK A9 Ultra Max 2.0 Tri-Mode,candidate,v1,1,15,373b:11f2,PAW3395Ultra,default,,label only
+ATK A9 Ultra Max 2.0 Tri-Mode,candidate,v1,1,37,373b:1270,PAW3950Ultra,default,ATK A9 Ultra Max 2.0 Tri-Mode,verified
+ATK A9 Wireless Charging,candidate,v1,1,71,373b:12c6,PAW3955MASTER,default,,label only
+ATK A9 X,candidate,v1,2,107,373b:11a0,PAW3395SE,default,,label only
+ATK ARC 01 ULTIMATE+,candidate,v1,1,80,373b:12f7,PAW3955MASTER,default,,label only
+ATK Dragonfly Dragonfly F1S,candidate,v1,2,20,3554:f50a,PAW3395,default,,label only
+ATK Dragonfly F1 MOBA,candidate,v1,2,5,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 MOBA,candidate,v1,2,6,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 MOBA,candidate,v1,2,33,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 MOBA,candidate,v1,2,106,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 PRO,candidate,v1,2,1,3554:f502,PAW3395,default,,label only
+ATK Dragonfly F1 PRO,candidate,v1,2,2,3554:f502,PAW3395,default,,label only
+ATK Dragonfly F1 PRO,candidate,v1,2,104,3554:f502,PAW3395,default,,label only
+ATK Dragonfly F1 PRO MAX,candidate,v1,2,3,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 PRO MAX,candidate,v1,2,4,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 PRO MAX,candidate,v1,2,105,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 PRO MAX Elden,candidate,v1,2,48,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1 PRO MAX JOJO,candidate,v1,2,52,3554:f506,PAW3395,default,,label only
+ATK Dragonfly F1S,candidate,v1,2,19,3554:f50a,PAW3395,default,,label only
+ATK Duckbill EXTREME,candidate,v1,1,25,373b:1230,PAW3950Ultra,default,,label only
+ATK Duckbill Ultra,candidate,v1,1,2,373b:11a6,PAW3950Ultra,default,,label only
+ATK F1 EXTREME,candidate,v1,2,50,373b:1045,PAW3950Ultra,default,ATK F1 Extreme,recognised
+ATK F1 EXTREME 2.0,candidate,v1,1,7,373b:11e3,PAW3950Ultra,default,,label only
+ATK F1 LEVIATAN,candidate,v1,2,56,373b:105b,PAW3950Ultra,default,,label only
+ATK F1 LEVIATAN 2.0,candidate,v1,1,13,373b:11f0,PAW3950Ultra,default,,label only
+ATK F1 PRO,candidate,v1,2,36,373b:1014,PAW3950,default,ATK F1 Pro,recognised
+ATK F1 PRO MAX,candidate,v1,2,37,373b:1015,PAW3950,default,ATK F1 Pro Max,recognised
+ATK F1 Ultimate,candidate,v1,2,42,373b:102e,PAW3950Ultra,default,ATK F1 Ultimate,recognised
+ATK F1 Ultimate 2.0,candidate,v1,1,8,373b:11e4,PAW3950Ultra,default,,label only
+ATK F1 Ultimate 2.0 +,candidate,v1,1,59,373b:129c,PAW3955MASTER,default,,label only
+ATK F1 Ultra,candidate,v1,2,45,373b:103c,PAW3950Ultra,default,ATK F1 Ultra,recognised
+ATK F1 Ultra Max 2.0,candidate,v1,1,12,373b:11ed,PAW3395Ultra,default,,label only
+ATK F1 Ultra Max 2.0,candidate,v1,1,33,373b:126e,PAW3950Ultra,default,,label only
+ATK F1 V3 EXTREME +,candidate,v1,1,58,373b:129b,PAW3955MASTER,default,,label only
+ATK F1 V3 LEVIATAN +,candidate,v1,1,60,373b:129d,PAW3955MASTER,default,,label only
+ATK F1 V3 PIKACHU Edition,candidate,v1,1,90,373b:132a,PAW3955MASTER,default,,label only
+ATK F1 V3 ULTIMATE,candidate,v1,1,85,373b:12fa,PAW3950Ultra,default,,label only
+ATK F1 V3 ULTIMATE,excluded,v2,1,27,373b:1344,PAW3950Ultra,explicit off,,label only
+ATK F1 V3 ULTIMATE +,candidate,v1,1,62,373b:12a7,PAW3955MASTER,default,ATK F1 V3 Ultimate+,experimental
+ATK F1 V3 ULTIMATE +,candidate,v1,1,63,373b:12a8,PAW3955MASTER,default,,label only
+ATK F1 V3 ULTIMATE +,candidate,v1,1,64,373b:12a9,PAW3955MASTER,default,,label only
+ATK F1 V3 ULTIMATE+,candidate,v2,1,17,373b:1304,PAW3955MASTER,default,,label only
+ATK F1 V3 ULTIMATE+,candidate,v2,1,18,373b:1308,PAW3955MASTER,default,,label only
+ATK F1 V3 ULTIMATE+,excluded,v2,1,28,373b:1345,PAW3955MASTER,explicit off,,label only
+ATK F1 V3 ULTRA MAX,candidate,v2,1,19,373b:1307,PAW3950Ultra,default,,label only
+ATK FIERCE X,candidate,v1,2,44,373b:1030,PAW3950Ultra,default,,label only
+ATK Flux 9,candidate,v2,1,35,373b:1372,PAW3955MASTER,default,,label only
+ATK Flux 9 EX,candidate,v2,1,42,373b:1387,PAW3955MASTER,default,,label only
+ATK Ghost EXTREME,candidate,v1,1,23,373b:120d,PAW3950Ultra,default,,label only
+ATK Ghost EXTREME +,candidate,v1,1,48,373b:128a,PAW3955MASTER,default,,label only
+ATK Ghost Ultimate,candidate,v1,1,24,373b:120e,PAW3950Ultra,default,,label only
+ATK Ghost Ultimate,candidate,v2,1,3,373b:123a,PAW3950Ultra,default,,label only
+ATK Ghost Ultimate +,candidate,v1,1,49,373b:128b,PAW3955MASTER,default,,label only
+ATK PHANTOM EXTREME,candidate,v1,1,30,373b:1266,PAW3955MASTER,default,,label only
+ATK PHANTOM ULTIMATE,candidate,v1,1,55,373b:1296,PAW3955MASTER,default,,label only
+ATK PHANTOM ULTIMATE,candidate,v2,1,10,373b:12ce,PAW3955MASTER,default,,label only
+ATK PHANTOM ULTIMATE,candidate,v2,1,21,373b:1312,PAW3955MASTER,default,,label only
+ATK PHANTOM ULTIMATE,candidate,v2,1,36,373b:137e,PAW3955MASTER,default,,label only
+ATK U2,candidate,v1,2,109,373b:11aa,PAW3395SE,default,,label only
+ATK U2 MINI,candidate,v1,2,64,373b:1086,PAW3950,default,ATK U2 Mini,recognised
+ATK U2 Mini 2.0,candidate,v1,1,17,373b:11f6,PAW3950Ultra,default,,label only
+ATK U2 Mini 2.0 +,candidate,v1,1,51,373b:128d,PAW3955MASTER,default,,label only
+ATK U2 NK,excluded,v1,2,79,373b:110e,PAW3395SE,explicit off,,label only
+ATK U2 Plus NK,excluded,v1,2,78,373b:110d,PAW3395,explicit off,,label only
+ATK U2 Plus NK,excluded,v1,2,124,373b:126c,PAW3950Ultra,explicit off,,label only
+ATK U2 Plus NK,excluded,v2,2,25,373b:12e3,PAW3950Ultra,explicit off,,label only
+ATK U2 Pro Max,candidate,v1,2,100,373b:1158,PAW3395Ultra,default,ATK U2 Pro Max,recognised
+ATK U2 Pro Max,candidate,v1,2,128,373b:126d,PAW3950Ultra,default,,label only
+ATK U2 SE NK,excluded,v1,2,92,373b:1149,PAW3311,explicit off,,label only
+ATK U2 Ultimate,candidate,v1,2,65,373b:1087,PAW3950Ultra,default,ATK U2 Ultimate,recognised
+ATK U2 Ultimate 2.0,candidate,v1,1,16,373b:11f5,PAW3950Ultra,default,,label only
+ATK U2 Ultimate 2.0 +,candidate,v1,1,50,373b:128c,PAW3955MASTER,default,,label only
+ATK U2 Ultra,candidate,v1,2,66,373b:10ac,PAW3950,default,ATK U2 Ultra,recognised
+ATK U2 Ultra Max 2.0,candidate,v1,1,18,373b:11f7,PAW3395Ultra,default,,label only
+ATK X1 Air +,candidate,v1,1,42,373b:127c,PAW3955MASTER,default,,label only
+ATK X1 Air +,candidate,v1,1,61,373b:12a2,PAW3955MASTER,default,,label only
+ATK X1 Air+,candidate,v2,1,14,373b:12ec,PAW3955MASTER,default,,label only
+ATK X1 EXTREME,candidate,v1,2,70,373b:10e9,PAW3950Ultra,default,,label only
+ATK X1 EXTREME 2.0,candidate,v1,1,9,373b:11e5,PAW3950Ultra,default,,label only
+ATK X1 EXTREME 2.0 +,candidate,v1,1,45,373b:1285,PAW3955MASTER,default,,label only
+ATK X1 EXTREME GT,candidate,v1,1,22,373b:120b,PAW3950Ultra,default,,label only
+ATK X1 Lite,excluded,v1,2,89,373b:113e,PAW3395,explicit off,,label only
+ATK X1 MAG,candidate,v1,2,135,373b:1341,PAW3955MASTER,default,,label only
+ATK X1 PRO,candidate,v1,2,38,373b:1016,PAW3950,default,ATK X1 Pro,recognised
+ATK X1 PRO MAX,candidate,v1,2,39,373b:1017,PAW3950,default,ATK X1 Pro Max,experimental
+ATK X1 S NK,excluded,v1,2,76,373b:1106,PAW3395,explicit off,,label only
+ATK X1 S NK,excluded,v1,2,132,373b:131a,PAW3950Ultra,explicit off,,label only
+ATK X1 SE Nearlink,excluded,v2,2,16,373b:1299,PAW3395SE,explicit off,,label only
+ATK X1 SE NK,excluded,v1,2,77,373b:1107,PAW3395SE,explicit off,,label only
+ATK X1 SE NK,excluded,v2,2,33,373b:130e,CORE26K,explicit off,,label only
+ATK X1 Ultimate,candidate,v1,2,46,373b:103d,PAW3950Ultra,default,ATK X1 Ultimate,recognised
+ATK X1 Ultimate 2.0,candidate,v1,1,10,373b:11e7,PAW3950Ultra,default,,label only
+ATK X1 Ultimate 2.0 +,candidate,v1,1,46,373b:1286,PAW3955MASTER,default,,label only
+ATK X1 Ultimate 2.0 Silent,candidate,v1,1,76,373b:12b4,PAW3955MASTER,default,,label only
+ATK X1 ULTIMATE 2.0+,candidate,v2,1,12,373b:12d9,PAW3955MASTER,default,,label only
+ATK X1 Ultra,candidate,v1,2,43,373b:102f,PAW3950Ultra,default,ATK X1 Ultra,recognised
+ATK X1 Ultra Max 2.0,candidate,v1,1,11,373b:11ec,PAW3395Ultra,default,,label only
+ATK X1 Ultra Max 2.0,candidate,v1,1,32,373b:1274,PAW3950Ultra,default,,label only
+ATK X1 Ultra Max 2.0,candidate,v1,1,87,373b:12ff,PAW3950DM,default,,label only
+ATK X1 Ultra Max 2.0 + Tri-Mode,candidate,v2,1,13,373b:12de,PAW3955MASTER,default,,label only
+ATK X1 V3 SE NK,excluded,v2,2,50,373b:1376,CORE26K,explicit off,,label only
+ATK X1E,candidate,v1,2,90,373b:113f,PAW3395SE,default,,label only
+ATK Y9 NK,excluded,v1,2,97,373b:115c,PAW3395SE,explicit off,,label only
+ATK Y9 Plus NK,excluded,v1,2,96,373b:115b,PAW3395,explicit off,,label only
+ATK Y9 PRO MAX,candidate,v1,2,108,373b:10fd,PAW3950,default,,label only
+ATK Y9 SE NK,excluded,v1,2,98,373b:115d,PAW3311,explicit off,,label only
+ATK Y9 Ultimate,candidate,v1,1,5,373b:11cf,PAW3950Ultra,default,,label only
+ATK Y9 Ultimate +,candidate,v1,1,66,373b:12af,PAW3955MASTER,default,,label only
+ATK Z1 PRO,candidate,v1,2,40,373b:1018,PAW3950,default,ATK Z1 Pro,recognised
+ATK Z1 PRO MAX,candidate,v1,2,41,373b:1019,PAW3950,default,ATK Z1 Pro Max,recognised
+ATK Z1 Ultimate 2.0,candidate,v1,1,19,373b:1201,PAW3950Ultra,default,,label only
+ATK Z1 Ultimate 2.0 +,candidate,v1,1,67,373b:12b0,PAW3955MASTER,default,,label only
+ATK Z1 Ultra,candidate,v1,2,53,373b:104a,PAW3950Ultra,default,ATK Z1 Ultra,recognised
+ATK ZERO,candidate,v1,1,26,373b:124e,PAW3950Ultra,default,,label only
+ATK ZERO,candidate,v2,1,1,373b:1154,PAW3950Ultra,default,,label only
+ATK ZERO +,candidate,v2,1,8,373b:129e,PAW3955MASTER,default,,label only
+ATK ZERO +,candidate,v2,8,1,373b:129e,PAW3955MASTER,default,,label only
+ATK ZERO + GENGAR EDITION,candidate,v2,1,24,373b:1331,PAW3955MASTER,default,,label only
+ATK ZERO EX,candidate,v1,1,4,373b:11cc,PAW3950Ultra,default,,label only
+ATK ZERO EX +,candidate,v1,1,47,373b:1289,PAW3955MASTER,default,,label only
+DRAGONFLY F1 V2 NK,excluded,v1,2,94,373b:114b,PAW3395SE,explicit off,,label only
+DRAGONFLY F1 V2 Plus NK,excluded,v1,2,93,373b:114a,PAW3395,explicit off,,label only
+DRAGONFLY F1 V2 PRO MAX,candidate,v1,2,110,373b:11ab,PAW3395Ultra,default,,label only
+DRAGONFLY F1 V2 SE NK,excluded,v1,2,95,373b:114c,PAW3311,explicit off,,label only
+Flow 7,candidate,v1,2,131,373b:12d7,PAW3950Ultra,default,,label only
+MAD R,candidate,v1,2,49,373b:103f,PAW3395,default,MAD R,experimental
+MAD R +,candidate,v1,2,54,373b:104b,PAW3395,default,MAD R +,verified
+MAD R MAJOR,candidate,v1,2,47,373b:103e,PAW3950,default,MAD R MAJOR,experimental
+MAD R MAJOR+,candidate,v1,2,55,373b:104c,PAW3950,default,MAD R MAJOR+,experimental
+MAD R+,candidate,v1,2,133,373b:132b,PAW3950Ultra,default,MAD R+,experimental
+Mouse,anonymous,v1,1,84,373b:12f9,PAW3955MASTER,default,,none
+Mouse,anonymous,v1,1,86,373b:12fb,PAW3955MASTER,default,,none
+Mouse,anonymous,v1,1,88,373b:1316,PAW3955MASTER,default,,none
+Mouse,anonymous,v1,1,92,373b:1363,PAW3955MASTER,default,,none
+Mouse,anonymous,v1,1,94,373b:0005,PAW3955MASTER,default,,none
+Mouse,anonymous,v1,1,95,373b:1391,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,11,373b:12d8,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,20,373b:130b,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,23,373b:1324,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,25,373b:1326,PAW3950Ultra,default,,none
+Mouse,anonymous,v2,1,29,373b:1325,PAW3950Ultra,default,,none
+Mouse,anonymous,v2,1,30,373b:1357,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,31,373b:135a,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,33,373b:1371,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,34,373b:1374,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,38,373b:1385,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,1,40,373b:137f,PAW3955MASTER,default,,none
+Mouse,anonymous,v2,2,18,373b:12a3,PAW3950Ultra,explicit off,,none
+Mouse,anonymous,v2,2,23,373b:12e1,PAW3950Ultra,explicit off,,none
+Mouse,anonymous,v2,2,36,373b:133d,PAW3950Ultra,explicit off,,none
+Mouse,anonymous,v2,2,37,373b:134c,PAW3950Ultra,explicit on,,none
+Mouse,anonymous,v2,2,47,373b:1369,CORE26K,explicit off,,none
+Mouse,anonymous,v2,5,3,373b:133c,PAW3955MASTER,default,,none
+VXE R1,candidate,v1,2,11,3554:f58f,PAW3395,default,VXE R1,experimental
+VXE R1,candidate,v1,2,12,3554:f58f,PAW3395,default,VXE R1,experimental
+VXE R1,candidate,v1,2,127,373b:1271,PAW3950Ultra,default,VXE R1,experimental
+VXE R1 NK,excluded,v1,2,57,373b:1065,PAW3395SE,explicit off,,label only
+VXE R1 NK,excluded,v1,2,67,373b:10c7,PAW3395SE,explicit off,VXE R1 NK,verified
+VXE R1 NK,excluded,v2,2,8,373b:124c,PAW3395SE,explicit off,VXE R1 NK,experimental
+VXE R1 NK,excluded,v2,2,28,373b:1311,CORE26K,explicit off,,label only
+VXE R1 NK,excluded,v2,2,43,373b:135c,CORE26K,explicit off,,label only
+VXE R1 PRO,candidate,v1,2,7,3554:f58c,PAW3395,default,VXE R1 Pro,experimental
+VXE R1 PRO,candidate,v1,2,8,3554:f58c,PAW3395,default,VXE R1 Pro,verified
+VXE R1 PRO,candidate,v1,2,125,373b:1272,PAW3950Ultra,default,VXE R1 Pro,experimental
+VXE R1 PRO MAX,candidate,v1,2,27,3554:f58c,PAW3395,default,VXE R1 Pro Max,experimental
+VXE R1 PRO MAX,candidate,v1,2,28,3554:f58c,PAW3395,default,VXE R1 Pro Max,experimental
+VXE R1 PRO MAX,candidate,v1,2,34,3554:f58c,PAW3395,default,,label only
+VXE R1 PRO MAX,candidate,v1,2,126,373b:1273,PAW3950Ultra,default,VXE R1 Pro Max,experimental
+VXE R1 PRO MAX 2.0 NK,excluded,v2,2,17,373b:129a,PAW3950Ultra,explicit off,,label only
+VXE R1 S NK,excluded,v1,2,117,373b:121f,PAW3311,explicit off,,label only
+VXE R1 S NK,excluded,v2,2,9,373b:124d,PAW3311,explicit off,,label only
+VXE R1 S NK,excluded,v2,2,31,373b:1310,PAW3315,explicit off,,label only
+VXE R1 S NK,excluded,v2,2,44,373b:135b,PAW3315,explicit off,,label only
+VXE R1 SE+,excluded,v2,2,22,373b:12dc,CORE26K,explicit off,VXE R1 SE+ (HyperCore 26K),verified
+VXE R1 SE+,excluded,v2,2,42,373b:1368,CORE26K,explicit off,,label only
+VXE R1 Ultra,candidate,v1,1,20,373b:11f9,PAW3395Ultra,default,,label only
+VXE R1 UlTRA,candidate,v1,2,114,373b:11d2,PAW3395,default,VXE R1 Ultra,experimental
+VXE R1S+,candidate,v1,2,63,373b:1084,PAW3311,default,VXE R1S+,recognised
+VXE R1SE,candidate,v1,2,29,3554:f58f,PAW3395SE,default,VXE R1 SE,recognised
+VXE R1SE,candidate,v1,2,30,3554:f58f,PAW3395SE,default,,label only
+VXE R1SE+,candidate,v1,2,31,3554:f58f,PAW3395SE,default,VXE R1 SE+,experimental
+VXE R1SE+,candidate,v1,2,32,3554:f58f,PAW3395SE,default,VXE R1 SE+,experimental
+VXE R1SE+,candidate,v1,2,116,3554:f58f,PAW3395SE,default,,label only
+VXE R1SE+,candidate,v1,2,136,373b:1358,CORE26K,default,,label only
+VXE R1SE+ Silent,excluded,v1,2,130,373b:12bf,PAW3395SE,explicit off,,label only
+VXE R1SE+ Silent,candidate,v1,2,137,373b:1359,CORE26K,default,,label only
+VXE R2 SE NK,excluded,v2,2,19,373b:12b1,PAW3315,explicit off,VXE R2 SE NK,recognised
+VXE V3 NK,excluded,v1,2,72,373b:10e7,PAW3311,explicit off,VXE V3,recognised
+VXE V3 NK,excluded,v2,2,5,373b:1213,PAW3311,explicit off,,label only
+VXE V3 NK,excluded,v2,2,21,373b:12d2,PAW3315,explicit off,,label only
+VXE V3 NK,excluded,v2,2,45,373b:135d,PAW3315,explicit off,,label only
+VXE V3 Plus,excluded,v2,2,7,373b:1215,PAW3395Ultra,explicit off,,label only
+VXE V3 PRO Max,excluded,v2,2,15,373b:127b,CORE26K,explicit off,,label only
+VXE V3 PRO NK,excluded,v1,2,73,373b:10e8,PAW3395SE,explicit off,VXE V3 Pro,recognised
+VXE V3 PRO NK,excluded,v2,2,6,373b:1214,PAW3395SE,explicit off,,label only
+VXE V3 PRO NK,excluded,v2,2,30,373b:1306,CORE26K,explicit off,,label only
+VXE V3 Pro NK,excluded,v2,2,46,373b:135e,CORE26K,explicit off,,label only
+VXE V3 Pro Silent NK ,excluded,v2,2,49,373b:1367,CORE26K,explicit off,,label only
+VXE V3 Pro Tact NK,excluded,v2,2,52,373b:1384,CORE26K,explicit off,,label only
+VXE V3 Silent NK,excluded,v2,2,48,373b:1366,PAW3315,explicit off,,label only
+VXE V3 Silent NK,excluded,v2,2,51,373b:1383,PAW3315,explicit off,,label only
+VXE X3,candidate,v1,2,121,373b:1248,PAW3315,default,VXE X3,recognised
+VXE X3 Pro,candidate,v1,2,122,373b:1249,PAW3395SE,default,VXE X3 Pro,recognised
+VXE X3 Turbo,candidate,v1,2,123,373b:124a,PAW3395SE,default,VXE X3 Turbo,recognised

@@ -5,8 +5,50 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from atk_control import protocol
+
+
+class ReceiverPairingTests(unittest.TestCase):
+    def test_mad_fixed_rf_requires_verified_layout_and_checksum(self):
+        transport = protocol.CompxTransport("/unused")
+        def decode(token=b"\xaa\xbb\xcc", *, length=1, online=1, reserved=0, corrupt=False):
+            body = bytes([3, 0, 0, 0, length, online]) + token + bytes(5) + bytes([reserved])
+            frame = body + bytes([protocol.checksum(body) ^ int(corrupt)])
+            transport._simple_command = lambda command: frame
+            return transport.receiver_online()["rf_id"]
+
+        self.assertEqual(decode(), "")
+        transport.fixed_status_rf = True
+        self.assertEqual(decode(), "CC BB AA")
+        self.assertEqual(decode(online=0), "")
+        self.assertEqual(decode(length=2), "")
+        self.assertEqual(decode(length=3), "")
+        self.assertEqual(decode(corrupt=True), "")
+        self.assertEqual(decode(reserved=1), "")
+        self.assertEqual(decode(bytes(3)), "")
+        self.assertEqual(decode(b"\xff" * 3), "")
+
+    def test_status_padding_cannot_become_an_identity(self):
+        for length, expected in ((1, ""), (3, ""), (4, "CC BB AA")):
+            reply = bytes([3, 0, 0, 0, length, 1, 0xAA, 0xBB, 0xCC])
+            transport = SimpleNamespace(_simple_command=lambda _, frame=reply: frame)
+            status = protocol.CompxTransport.receiver_online(transport)
+            self.assertTrue(status["online"])
+            self.assertEqual(status["rf_id"], expected)
+
+    def test_zero_or_oversized_status_declarations_are_not_evidence(self):
+        for length in (0, 11, 255):
+            reply = bytes([3, 0, 0, 0, length, 1, 0xAA, 0xBB, 0xCC])
+            transport = SimpleNamespace(_simple_command=lambda _, frame=reply: frame)
+            self.assertIsNone(protocol.CompxTransport.receiver_online(transport))
+
+    def test_trailing_frame_bytes_are_not_pairing_identity(self):
+        frame = bytes([3, 0, 0, 0, 10, 1, 0xAA, 0xBB, 0xCC, 0, 0, 0, 0, 0, 0, 0])
+        transport = SimpleNamespace(_simple_command=lambda _, frame=frame: frame)
+        status = protocol.CompxTransport.receiver_online(transport)
+        self.assertEqual(status["rf_id"], "CC BB AA")
 
 
 class ChecksumTests(unittest.TestCase):
@@ -41,11 +83,71 @@ class ChecksumTests(unittest.TestCase):
         self.assertEqual(protocol.checksum(frame[:15]), frame[15])
 
 
+class UltraLongRangeReplyTests(unittest.TestCase):
+    @staticmethod
+    def reply(value=0, length=1, command=protocol.CMD_FAR_DISTANCE, status=0):
+        payload = bytearray(protocol.PAYLOAD_SIZE)
+        payload[0] = command
+        payload[1] = status
+        payload[4] = length
+        payload[5] = value
+        payload[15] = protocol.checksum(bytes(payload[:15]))
+        return bytes(payload)
+
+    def test_explicit_zero_and_one_are_accepted(self) -> None:
+        for value, length in ((0, 1), (0, 10), (1, 1), (1, 10)):
+            with self.subTest(value=value, length=length):
+                self.assertEqual(protocol.far_distance_from_reply(
+                    self.reply(value, length)
+                ), (bool(value), length))
+
+    def test_missing_length_is_not_off(self) -> None:
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.far_distance_from_reply(self.reply(value=0, length=0))
+
+    def test_length_and_value_are_validated(self) -> None:
+        for kwargs in (
+            {"length": 11},
+            {"value": 2},
+            {"value": 255},
+            {"command": protocol.CMD_BATTERY},
+            {"status": 1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(protocol.ProtocolError):
+                protocol.far_distance_from_reply(self.reply(**kwargs))
+
+    def test_short_reply_is_rejected(self) -> None:
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.far_distance_from_reply(b"\x17\x00")
+
+    def test_setter_frame_matches_vendor_layout(self) -> None:
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                frame = protocol.build_far_distance(enabled)
+                self.assertEqual(len(frame), protocol.PAYLOAD_SIZE)
+                self.assertEqual(frame[0], protocol.CMD_SET_FAR_DISTANCE)
+                self.assertEqual(frame[1:4], b"\x00\x00\x00")
+                self.assertEqual(frame[4], protocol.MAX_EEPROM_CHUNK)
+                self.assertEqual(frame[5], int(enabled))
+                self.assertEqual(frame[6:15], bytes(9))
+                self.assertEqual(protocol.checksum(frame[:15]), frame[15])
+
+
 class DpiTests(unittest.TestCase):
     def test_step50_roundtrip(self) -> None:
         for dpi in (100, 400, 800, 1200, 3200, 1600, 30000):
             packed = protocol.pack_dpi_stage(dpi, dpi, "step50")
             self.assertEqual(protocol.unpack_dpi_stage(packed, "step50"), (dpi, dpi))
+
+    def test_master_stage_is_little_endian_with_independent_doubling(self) -> None:
+        for flags, expected in ((0, (400, 800)), (1, (800, 800)),
+                                (16, (400, 1600)), (17, (800, 1600)), (2, None)):
+            payload = bytes.fromhex("8f 01 1f 03") + bytes([flags])
+            row = payload + bytes([(0x55 - sum(payload)) & 255])
+            self.assertEqual(protocol.unpack_master_dpi_stage(row), expected)
+            self.assertIsNone(protocol.unpack_master_dpi_stage(row[:-1]))
+            self.assertIsNone(protocol.unpack_master_dpi_stage(row + b"\x00"))
+            self.assertIsNone(protocol.unpack_master_dpi_stage(bytes([0]) + row[1:]))
 
     def test_known_800_stage(self) -> None:
         self.assertEqual(
@@ -266,12 +368,14 @@ class V2BatteryTests(unittest.TestCase):
 
 class DiscoveryTests(unittest.TestCase):
     def _interface(self, root: Path, name: str, descriptor: bytes,
-                   vendor: int = 0x373B, product: int = 0x1216) -> Path:
+                   vendor: int = 0x373B, product: int = 0x1216,
+                   unique_id: str = "") -> Path:
         device = root / name / "device"
         device.mkdir(parents=True)
         (device / "uevent").write_text(
             f"HID_ID=0003:{vendor:08X}:{product:08X}\n"
-            "HID_NAME=ATK A9 Plus 2.0\n",
+            "HID_NAME=ATK A9 Plus 2.0\n"
+            + (f"HID_UNIQ={unique_id}\n" if unique_id else ""),
             encoding="utf-8",
         )
         (device / "report_descriptor").write_bytes(descriptor)
@@ -292,6 +396,18 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(info.usage_pages, (0xFF05,))
         self.assertEqual(info.report_ids, (8,))
         self.assertIn("373b:11dc", f"{info.vendor_id:04x}:{info.product_id:04x}")
+
+    def test_hid_unique_identifier_is_kept_for_local_enrollment(self) -> None:
+        descriptor = bytes.fromhex("0602ff09028508951075088102")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._interface(
+                root, "hidraw-unique", descriptor, 0x373B, 0x1040,
+                unique_id="LOCAL-ONLY-IDENTIFIER",
+            )
+            found = protocol.discover_all(base=root)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].unique_id, "LOCAL-ONLY-IDENTIFIER")
 
     def test_incomplete_ff05_interface_is_explained(self) -> None:
         descriptor = bytes.fromhex("0605ff0902850895407508")

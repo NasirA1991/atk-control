@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Synthetic Faugus Game
+Exec=faugus-launcher --game synthetic-faugus-game
+Icon=/home/synthetic/.local/share/faugus-launcher/icons/synthetic-faugus-game.png
+Type=Application
+Categories=Game;
+Path=/home/synthetic/Games/Faugus/SyntheticGame

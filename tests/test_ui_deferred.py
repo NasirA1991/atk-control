@@ -156,5 +156,60 @@ class DeferredEditTests(unittest.TestCase):
         self.assertTrue(MainWindow._target_changed(harness, previous, previous, 2))
 
 
+@unittest.skipIf(MainWindow is None, "GTK/Adwaita unavailable")
+class RangeProbeRequestTests(unittest.TestCase):
+    @staticmethod
+    def _harness(state, generation=1):
+        harness = types.SimpleNamespace(
+            _state=state,
+            _connected=True,
+            _loading=False,
+            _range_probe_key=None,
+            stack=types.SimpleNamespace(get_visible_child_name=lambda: "performance"),
+            worker=types.SimpleNamespace(submit=Mock(), generation=generation),
+        )
+        harness._worker_generation = lambda: MainWindow._worker_generation(harness)
+        return harness
+
+    @staticmethod
+    def _candidate():
+        return MouseState(
+            cid=2,
+            mid=54,
+            profile=1,
+            feature_access={"ultra_long_range": "unavailable"},
+            feature_reasons={"ultra_long_range": "not probed yet"},
+        )
+
+    def test_probe_runs_only_for_eligible_unprobed_state_once(self) -> None:
+        harness = self._harness(self._candidate())
+        MainWindow._request_range_probe(harness)
+        harness.worker.submit.assert_called_once_with(
+            "probe_ultra_long_range", key="ultra_long_range_probe"
+        )
+        MainWindow._request_range_probe(harness)
+        harness.worker.submit.assert_called_once()
+        MainWindow._request_range_probe(harness, force=True)
+        self.assertEqual(harness.worker.submit.call_count, 2)
+
+    def test_probe_skips_excluded_and_read_only_devices(self) -> None:
+        excluded = MouseState(
+            cid=2,
+            mid=67,
+            profile=1,
+            feature_access={"ultra_long_range": "unavailable"},
+            feature_reasons={"ultra_long_range": "HUB excludes this feature for this model"},
+        )
+        harness = self._harness(excluded)
+        MainWindow._request_range_probe(harness)
+        harness.worker.submit.assert_not_called()
+
+        read_only = self._candidate()
+        read_only.read_only = True
+        harness = self._harness(read_only)
+        MainWindow._request_range_probe(harness)
+        harness.worker.submit.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

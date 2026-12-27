@@ -1,0 +1,7 @@
+0b8f6c62-1c9a-4d63-a0ca-0c5f8f2c4a11:
+  bottle:
+    name: SyntheticBottle
+    path: SyntheticBottle
+  name: Synthetic Game
+  id: 3f6d0e0b-7c7a-4a1e-a0b1-6b9a2d5e7f01
+  icon: '/home/synthetic/.local/share/bottles/bottles/SyntheticBottle/icons/Synthetic Game.png'

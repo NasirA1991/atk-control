@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import cairo
 import dbus
@@ -19,6 +20,7 @@ from atk_control.tray import (
     ID_POLLING,
     ID_PROFILE,
     ID_RIPPLE,
+    ID_SESSION,
     ID_STRAIGHT,
     ID_STYLE,
     ID_STYLE_BASE,
@@ -176,6 +178,57 @@ class TrayIconTests(unittest.TestCase):
         tray.style = "hex"
         tray.caps = None
         return Tray._items(tray)
+
+    def test_profile_names_and_mnemonics_are_shown_and_escaped(self) -> None:
+        tray = object.__new__(Tray)
+        tray.connected = True
+        tray.state = MouseState(profile=2)
+        tray._message = "MAD R"
+        tray.polling_rates = [1000]
+        tray.style = "hex"
+        tray.caps = None
+        tray.profile_names = ("Everyday", "Under_score", "Adventure", "Creative")
+        items = Tray._items(tray)
+        profile = self._item(items, ID_PROFILE)
+        labels = {child["id"]: child["label"] for child in profile["children"]}
+        self.assertEqual(labels[61], "1 · Everyday")
+        self.assertEqual(labels[62], "2 · Under__score")
+        self.assertEqual(profile["label"], "2 · Under__score")
+
+    def test_straight_line_menu_label_matches_the_control(self) -> None:
+        items = self._menu_items()
+        self.assertEqual(
+            self._item(items, ID_STRAIGHT)["label"],
+            "Straight-line correction",
+        )
+
+    def test_set_profile_names_invalidates_the_menu_cache(self) -> None:
+        tray = object.__new__(Tray)
+        tray.profile_names = ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
+        tray.visible = True
+        tray.connected = True
+        tray.state = MouseState(profile=2)
+        tray._menu_key = ("old",)
+        tray._revision = 3
+        tray.menu = SimpleNamespace(LayoutUpdated=Mock())
+        tray._emit_menu_properties = Mock()
+        Tray.set_profile_names(
+            tray, ("Everyday", "Competitive", "Adventure", "Creative")
+        )
+        self.assertIsNone(tray._menu_key)
+        self.assertEqual(tray._revision, 4)
+        tray.menu.LayoutUpdated.assert_called_once_with(4, 0)
+        tray._emit_menu_properties.assert_called_once()
+
+        tray._revision = 4
+        tray._menu_key = None
+        tray.menu.LayoutUpdated.reset_mock()
+        tray._emit_menu_properties.reset_mock()
+        Tray.set_profile_names(
+            tray, ("Everyday", "Competitive", "Adventure", "Creative")
+        )
+        self.assertEqual(tray._revision, 4)
+        tray.menu.LayoutUpdated.assert_not_called()
 
     @staticmethod
     def _item(items, item_id):
@@ -338,6 +391,55 @@ class TrayMenuUpdateTests(unittest.TestCase):
             True,
         )
         self.assertIn("charging", tray._message)
+
+    def test_game_session_action_is_present_only_while_a_session_is_owned(self) -> None:
+        tray = self._tray()
+        view = SimpleNamespace(
+            phase="active",
+            source="gamemode",
+            baseline=2,
+            target=4,
+            can_end=True,
+            auto_enabled=True,
+        )
+        tray.on_end_session = Mock()
+        tray.set_game_session(view)
+        items = tray._items()
+        session_item = next(item for item in items if item["id"] == ID_SESSION)
+        self.assertIn("End gaming session", session_item["label"])
+        self.assertIn("Profile 2", session_item["label"])
+        self.assertTrue(session_item["enabled"])
+
+        view.source = "linked"
+        view.can_end = False
+        tray.set_game_session(view)
+        items = tray._items()
+        session_item = next(item for item in items if item["id"] == ID_SESSION)
+        self.assertFalse(session_item["enabled"])
+
+        tray.set_game_session(None)
+        self.assertNotIn(ID_SESSION, [item["id"] for item in tray._items()])
+
+    def test_review_session_action_opens_the_game_profiles_page(self) -> None:
+        tray = self._tray()
+        tray.on_game_session_review = Mock()
+        tray.set_game_session(SimpleNamespace(
+            phase="review",
+            source=None,
+            baseline=None,
+            target=None,
+            can_end=False,
+            auto_enabled=True,
+        ))
+        session_item = next(
+            item for item in tray._items() if item["id"] == ID_SESSION
+        )
+        self.assertEqual(
+            session_item["label"], "Previous gaming session needs review"
+        )
+        self.assertTrue(session_item["enabled"])
+        Tray.Event(tray, ID_SESSION, "clicked", 0, 0)
+        tray.on_game_session_review.assert_called_once_with()
 
     def test_style_and_appearance_changes_do_not_unlock_read_only_actions(self) -> None:
         tray = self._tray("hex")

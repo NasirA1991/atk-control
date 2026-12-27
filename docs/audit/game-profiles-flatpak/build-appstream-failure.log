@@ -1,0 +1,38 @@
+Emptying app dir '/tmp/atk-gp-fpbuild/build-dir'
+Downloading sources
+Starting build of io.github.atkcontrol.AtkControl
+Cache hit for dbus-python, skipping build
+Cache miss, checking out last cache hit
+========================================================================
+Building module atk-control in /tmp/atk-gp-fpbuild/state/build/atk-control-1
+========================================================================
+Running: install -d /app/share/atk-control
+Running: cp -r atk_control data /app/share/atk-control/
+Running: find /app/share/atk-control -name __pycache__ -type d -prune -exec rm -rf {} +
+Running: install -Dm755 packaging/flatpak/atk-control.sh /app/bin/atk-control
+Running: install -Dm755 packaging/flatpak/atkctl /app/bin/atkctl
+Running: install -Dm644 packaging/flatpak/launcher.py /app/share/atk-control/launcher.py
+Running: install -Dm644 data/applications/io.github.atkcontrol.AtkControl.desktop /app/share/applications/io.github.atkcontrol.AtkControl.desktop
+Running: install -Dm644 data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml /app/share/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml
+Running: install -Dm644 data/icons/hicolor/scalable/apps/atk-control.svg /app/share/icons/hicolor/scalable/apps/atk-control.svg
+Running: install -Dm644 LICENSE /app/share/licenses/atk-control/LICENSE
+Running: install -Dm644 data/icons/hicolor/scalable/apps/atk-control.svg /app/share/icons/hicolor/scalable/apps/io.github.atkcontrol.AtkControl.svg
+Running: install -Dm644 data/icons/hicolor/256x256/apps/atk-control.png /app/share/icons/hicolor/256x256/apps/atk-control.png
+Running: install -Dm644 data/icons/hicolor/256x256/apps/atk-control.png /app/share/icons/hicolor/256x256/apps/io.github.atkcontrol.AtkControl.png
+Recording license file LICENSE
+Committing stage build-atk-control to cache
+Cleaning up
+Running appstreamcli compose
+Only accepting components: io.github.atkcontrol.AtkControl, io.github.atkcontrol.AtkControl.desktop
+Processing directory: /tmp/atk-gp-fpbuild/state/rofiles/rofiles-E4lYKF/files
+Composing metadata...
+asc-mediaworker: The libvips library was built without JPEG-XL (libjxl) support. Please rebuild libvips with JPEG-XL support enabled or contact your distributor to enable it for you.
+Run failed, some data was ignored.
+Errors were raised during this compose run:
+[1mgeneral[0m
+  E: [31mfilters-but-no-output[0m
+
+[1mio.github.atkcontrol.AtkControl[0m
+  E: [31mmedia-worker-error[0m
+Refer to the generated issue report data for details on the individual problems.
+Error: ERROR: appstreamcli compose failed: Child process exited with code 1

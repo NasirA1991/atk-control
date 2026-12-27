@@ -20,6 +20,9 @@ class FakeTransport:
         self.writes: list[tuple[int, bytes]] = []
         self.profile = 1
         self.closed = False
+        self.ultra_long_range = False
+        self.far_distance_reads = 0
+        self.far_distance_writes = []
         self._fill()
 
     def _fill(self) -> None:
@@ -66,6 +69,14 @@ class FakeTransport:
 
     def read_firmware(self, attempts=1):
         return "3.00"  # MAD R+ rotation minimum in HUB 3.2.37
+
+    def read_far_distance(self):
+        self.far_distance_reads += 1
+        return self.ultra_long_range, 1
+
+    def set_far_distance(self, enabled: bool) -> None:
+        self.far_distance_writes.append(bool(enabled))
+        self.ultra_long_range = bool(enabled)
 
     def read_profile(self):
         return self.profile

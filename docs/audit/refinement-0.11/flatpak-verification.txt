@@ -1,0 +1,45 @@
+Flatpak verification (isolated user installations, not production)
+
+Environment:
+- Host flatpak-builder 1.4.12, Flatpak 1.18.6
+- Host appstreamcli 1.2.3, libvips 8.19
+- Isolated user installation: /tmp/atk-fp/home (HOME override)
+- Runtime/SDK: org.gnome.Platform / org.gnome.Sdk 50
+- Full bundle: atk-control-0.10.0-x86_64.flatpak, installed as branch master
+- A full repository build was also installed as branch refinement-full for
+  comparison.
+
+Build:
+- `VIPSHOME=/target ./packaging/flatpak/build.sh 0.10.0 ...` succeeded after
+  the script cleared VIPSHOME. It ran the full finish phase, AppStream compose
+  printed "Success!", and flatpak build-bundle produced the bundle.
+- AppStream exported catalog branches; the installed app contains
+  share/app-info/xmls/io.github.atkcontrol.AtkControl.xml.gz.
+- The source metadata passes appstreamcli validate --no-net.
+- VIPS warnings for optional heif, ImageMagick and OpenSlide modules were
+  unrelated to the build result.
+- The new Python modules are included; no explicit module list was needed.
+- No new permissions. The manifest remains:
+  [Context]
+  shared=ipc;
+  sockets=fallback-x11;wayland;
+  devices=all;
+  [Session Bus Policy]
+  org.kde.StatusNotifierWatcher=talk
+  io.github.atkcontrol.AtkControl.StatusNotifierItem.*=own
+  io.github.atkcontrol.AtkControl.StatusNotifierItem=own
+  org.freedesktop.Notifications=talk
+
+Runtime checks (all with --nodevice=all unless noted):
+- Package import check: game_detection and game_steam_log load; FLATPAK_ID and
+  /.flatpak-info are present; steam_log_candidates() returns 0;
+  scan_installed_games() reports the expected Flatpak unavailability.
+- `atkctl version` and `atk-control --version` both report 0.10.0.
+- `atkctl detect-games --duration 1` exits 1 with the expected "no linked
+  Steam games" message in the fresh test store.
+- The demo app started (startup log recorded) and was killed after the
+  controlled 5-second check; no sandbox test process remained.
+- The packaged UI smoke passed for the bundle's master branch and for the
+  refinement-full repository build, using the host display and an isolated
+  HOME. See flatpak-ui-smoke.txt.
+- The production Flatpak installation and its branches were not modified.

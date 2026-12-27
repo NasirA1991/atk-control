@@ -9,6 +9,7 @@
 | Check my exact mouse or receiver | [Compatibility and model differences](HARDWARE.md) |
 | Choose a package or update an existing install | [Installation](INSTALLATION.md) |
 | Get started with DPI, profiles or the tray | [First steps](../README.md#getting-started) and [full gallery](SCREENSHOTS.md) |
+| Name profiles locally, build a game library and manage sessions | [Game Profiles](GAME_PROFILES.md) |
 | See what I can adjust | [Features and limits](HARDWARE.md#features) |
 | Use a keybinding or status bar | [Command line and scripts](CLI.md) |
 
@@ -24,6 +25,7 @@
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | Run from source, test a change and prepare a pull request |
 | [Hardware testing](TESTING.md) | Collect evidence and verify a model without losing existing settings |
+| [Game Profiles manual test plan](GAME_PROFILES_TESTING.md) | Run local, Flatpak and, with owner approval, controlled switch and recovery checks |
 | [Hardware capabilities](CAPABILITIES.md) | Feature access, firmware checks and catalog generation |
 | [Feature parity](FEATURE_PARITY.md) | Compare HUB features and local support before proposing a change |
 | [Engineering review archive](audit/README.md) | Technical reviews, HUB research, safety evidence and historical decisions |

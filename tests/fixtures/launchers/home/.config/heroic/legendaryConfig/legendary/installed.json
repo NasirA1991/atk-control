@@ -1,0 +1,33 @@
+{
+  "SyntheticEpicApp": {
+    "app_name": "SyntheticEpicApp",
+    "title": "Synthetic Epic Game",
+    "version": "1.0.0",
+    "install_path": "/home/synthetic/Games/Heroic/SyntheticEpicGame",
+    "executable": "SyntheticGame.exe",
+    "platform": "Windows",
+    "is_dlc": false,
+    "launch_parameters": "--synthetic",
+    "install_size": 123456,
+    "manifest_path": "/home/synthetic/Games/Heroic/SyntheticEpicGame/.egstore",
+    "can_run_offline": true,
+    "requires_ot": false,
+    "needs_verification": false,
+    "is_preloaded": false
+  },
+  "SyntheticEpicDlc": {
+    "app_name": "SyntheticEpicDlc",
+    "title": "Synthetic Epic Game - Extra Content",
+    "version": "1.0.0",
+    "install_path": "/home/synthetic/Games/Heroic/SyntheticEpicGameDlc",
+    "executable": "",
+    "platform": "Windows",
+    "is_dlc": true,
+    "launch_parameters": "",
+    "install_size": 1234,
+    "can_run_offline": true,
+    "requires_ot": false,
+    "needs_verification": false,
+    "is_preloaded": false
+  }
+}

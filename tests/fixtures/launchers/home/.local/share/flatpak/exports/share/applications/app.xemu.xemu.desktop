@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=xemu
+Exec=xemu
+Icon=xemu
+Categories=Game;Emulator;

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Heroic Games Launcher
+Exec=heroic-run %u
+Terminal=false
+SingleMainWindow=true
+Type=Application
+Icon=com.heroicgameslauncher.hgl
+StartupWMClass=heroic
+MimeType=x-scheme-handler/heroic;
+Categories=Game;

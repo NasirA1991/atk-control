@@ -1,0 +1,24 @@
+[Context]
+shared=ipc;
+sockets=fallback-x11;wayland;
+devices=all;
+
+[Session Bus Policy]
+org.kde.StatusNotifierWatcher=talk
+io.github.atkcontrol.AtkControl.StatusNotifierItem.*=own
+io.github.atkcontrol.AtkControl.StatusNotifierItem=own
+org.freedesktop.Notifications=talk
+            ID: io.github.atkcontrol.AtkControl
+           Ref: app/io.github.atkcontrol.AtkControl/x86_64/game-profiles
+          Arch: x86_64
+        Branch: game-profiles
+        Origin: gp-test
+    Collection:
+  Installation: user
+Installed Size: 2.2 MB
+       Runtime: org.gnome.Platform/x86_64/50
+           Sdk: org.gnome.Sdk/x86_64/50
+
+        Commit: 75ebb060865a06db00eac681c7a76c18a0d60a721857809ca4f5b1a7556b1015
+       Subject: Export io.github.atkcontrol.AtkControl
+          Date: 2026-12-20 19:57:48 +0000

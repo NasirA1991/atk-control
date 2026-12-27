@@ -1,0 +1,33 @@
+{
+  "version": "1.5",
+  "default_core_path": "",
+  "default_core_name": "Synthetic Core",
+  "label_display_mode": 0,
+  "right_thumbnail_mode": 0,
+  "left_thumbnail_mode": 0,
+  "sort_mode": 0,
+  "items": [
+    {
+      "path": "/home/synthetic/roms/synthetic-platform/Amber Quest.gba",
+      "label": "Amber Quest",
+      "core_path": "DETECT",
+      "core_name": "Synthetic Core",
+      "crc32": "",
+      "db_name": "Synthetic"
+    },
+    {
+      "path": "/home/synthetic/roms/synthetic-platform/Blue Quest.gba",
+      "label": "",
+      "core_path": "DETECT",
+      "core_name": "Synthetic Core"
+    },
+    {
+      "path": "https://example.invalid/stream/remote.gba",
+      "label": "Synthetic Remote Stream"
+    },
+    {
+      "path": "/home/synthetic/roms/synthetic-platform/Missing Quest.gba",
+      "label": "Synthetic Missing Quest"
+    }
+  ]
+}

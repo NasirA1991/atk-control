@@ -16,6 +16,7 @@ from dbus.mainloop.glib import DBusGMainLoop
 
 from . import capabilities, devices
 from .config import DEFAULT_TRAY_COLOR_MODE, DEFAULT_TRAY_STYLE, TRAY_COLOR_MODES, TRAY_STYLES
+from .game_profiles import default_profile_names, profile_choice_label
 from .state import MouseState
 from .tray_icons import ICON_SIZE as ICON_SIZE
 from .tray_icons import _argb_pixmap as _argb_pixmap
@@ -43,6 +44,7 @@ ID_REFRESH = 10
 ID_STYLE = 11
 ID_QUIT = 12
 ID_STRAIGHT = 13
+ID_SESSION = 14
 ID_POLLING_BASE = 30
 ID_DPI_BASE = 40
 ID_PROFILE_BASE = 60
@@ -119,6 +121,8 @@ class TrayMenu(dbus.service.Object):
 class Tray(dbus.service.Object):
     """Small SNI host with a native DBusMenu quick panel."""
 
+    profile_names = default_profile_names()
+
     def __init__(
         self,
         app_name: str,
@@ -136,6 +140,8 @@ class Tray(dbus.service.Object):
         on_unavailable: Callable[[], None] | None = None,
         color_mode: str = DEFAULT_TRAY_COLOR_MODE,
         status_colors: bool = True,
+        on_end_session: Callable[[], None] | None = None,
+        on_game_session_review: Callable[[], None] | None = None,
     ) -> None:
         DBusGMainLoop(set_as_default=True)
         self.bus = dbus.SessionBus()
@@ -158,6 +164,8 @@ class Tray(dbus.service.Object):
         self.on_straight = on_straight
         self.on_profile = on_profile
         self.on_style = on_style
+        self.on_end_session = on_end_session
+        self.on_game_session_review = on_game_session_review
         self.style = style if style in STYLE_KEYS else DEFAULT_TRAY_STYLE
         self.color_mode = color_mode if color_mode in dict(TRAY_COLOR_MODES) else DEFAULT_TRAY_COLOR_MODE
         self.status_colors = status_colors
@@ -167,6 +175,9 @@ class Tray(dbus.service.Object):
         self.polling_rates = [125, 250, 500, 1000]
         self._dpi_values: list[int] = []
         self._message = "Waiting for an ATK/VXE mouse"
+        self._game_session = None
+        self._game_session_key: tuple[object, ...] | None = None
+        self.profile_names = default_profile_names()
         self._icon = self._render_icon()
         self._icon_key: tuple[object, ...] = self._current_icon_key()
         self._menu_key: tuple[object, ...] | None = None
@@ -282,6 +293,45 @@ class Tray(dbus.service.Object):
         self.stop()
         return False
 
+    def set_profile_names(self, names: tuple[str, ...]) -> None:
+        """Refresh local submenu labels even without a telemetry change.
+
+        The DBusMenu revision is bumped so a host that cached the previous
+        layout asks for it again.  No profile is switched here.
+        """
+        names = tuple(names)
+        if names == self.profile_names:
+            return
+        self.profile_names = names
+        if not self.visible or not self.connected or not self.state:
+            return
+        self._menu_key = None
+        self._revision += 1
+        self.menu.LayoutUpdated(self._revision, 0)
+        self._emit_menu_properties()
+
+    def set_game_session(self, view) -> None:
+        """Refresh the single optional End-session tray action."""
+        key = None
+        if view is not None:
+            key = (
+                getattr(view, "phase", None),
+                getattr(view, "source", None),
+                getattr(view, "baseline", None),
+                getattr(view, "target", None),
+                getattr(view, "can_end", None),
+                getattr(view, "auto_enabled", None),
+            )
+        if key == getattr(self, "_game_session_key", None):
+            return
+        self._game_session = view
+        self._game_session_key = key
+        self._menu_key = None
+        self._revision += 1
+        if getattr(self, "menu", None) is not None:
+            self.menu.LayoutUpdated(self._revision, 0)
+            self._emit_menu_properties()
+
     def update(self, state: MouseState | None, connected: bool,
                message: str | None = None,
                caps: devices.Capabilities | None = None) -> None:
@@ -332,6 +382,8 @@ class Tray(dbus.service.Object):
             state.read_only if state else None,
             state.telemetry_only if state else None,
             state.dpi_writable if state else None,
+            tuple(self.profile_names),
+            getattr(self, "_game_session_key", None),
             self._message,
         )
         if menu_key != self._menu_key:
@@ -552,6 +604,11 @@ class Tray(dbus.service.Object):
             candidates = {value for value in candidates if value in options or value == current}
         return sorted(candidates)
 
+    @staticmethod
+    def _menu_label(text: str) -> str:
+        """Escape underscores so host mnemonics never consume profile names."""
+        return text.replace("_", "__")
+
     def _items(self) -> list[dict]:
         state = self.state
         connected = self.connected and state is not None
@@ -608,17 +665,47 @@ class Tray(dbus.service.Object):
             for number in range(1, 5):
                 profile_children.append({
                     "id": ID_PROFILE_BASE + number,
-                    "label": f"Profile {number}",
+                    "label": self._menu_label(
+                        profile_choice_label(self.profile_names, number)
+                    ),
                     "enabled": permitted("profile"),
                     "toggle-type": "radio",
                     "toggle-state": 1 if state.profile == number else 0,
                 })
             items.append({
                 "id": ID_PROFILE,
-                "label": f"Profile {state.profile} of 4",
+                "label": self._menu_label(
+                    profile_choice_label(self.profile_names, state.profile)
+                ),
                 "enabled": permitted("profile"),
                 "children": profile_children,
                 "children-display": "submenu",
+            })
+        session = getattr(self, "_game_session", None)
+        if session is not None and getattr(session, "phase", None) == "review":
+            items.append({
+                "id": ID_SESSION,
+                "label": "Previous gaming session needs review",
+                "enabled": True,
+            })
+        elif (
+            session is not None
+            and getattr(session, "phase", None) in ("starting", "active", "ending")
+            and getattr(session, "source", None) in ("manual", "gamemode", "linked")
+        ):
+            if getattr(session, "can_end", False) and getattr(session, "baseline", None):
+                label = (
+                    "End gaming session · restore "
+                    + profile_choice_label(
+                        self.profile_names, int(session.baseline)
+                    )
+                )
+            else:
+                label = "Gaming session · switching"
+            items.append({
+                "id": ID_SESSION,
+                "label": self._menu_label(label),
+                "enabled": bool(getattr(session, "can_end", False)),
             })
         items.append({
             "id": ID_MOTION,
@@ -636,7 +723,7 @@ class Tray(dbus.service.Object):
         })
         items.append({
             "id": ID_STRAIGHT,
-            "label": "Angle snapping",
+            "label": "Straight-line correction",
             "enabled": permitted("straight_line") and state is not None and state.straight_line is not None,
             "toggle-type": "checkmark",
             "toggle-state": 1 if connected and state is not None and state.straight_line else 0,
@@ -748,6 +835,13 @@ class Tray(dbus.service.Object):
             self.on_open()
         elif item_id == ID_REFRESH:
             self.on_refresh()
+        elif item_id == ID_SESSION:
+            session = getattr(self, "_game_session", None)
+            if getattr(session, "phase", None) == "review":
+                if self.on_game_session_review is not None:
+                    self.on_game_session_review()
+            elif self.on_end_session is not None:
+                self.on_end_session()
         elif item_id == ID_QUIT:
             self.on_quit()
         elif item_id == ID_MOTION and self.state is not None:

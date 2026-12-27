@@ -1,0 +1,153 @@
+{
+  "captured": "2026-12-21",
+  "synthetic": true,
+  "notice": "Synthetic local records and processes only. No launcher, game, Steam account or mouse was started. Numbers are single-machine observations, not release gates.",
+  "environment": {
+    "python": "3.14.2",
+    "gtk": "4",
+    "libadwaita": "1.10",
+    "ui_backend": "X11 via GDK_BACKEND=x11",
+    "display": "local X11 :0",
+    "platform": "Linux"
+  },
+  "store_scaling": {
+    "method": "temp GameProfileStore; median of 3 runs; merge complete scans; Python 3.14.2",
+    "sizes": [
+      {
+        "games": 10,
+        "file_bytes": 3914,
+        "initial_merge_ms": 0.26,
+        "load_ms": 0.18,
+        "rescan_ms": 0.3,
+        "partial_rescan_ms": 0.28,
+        "list_sort_ms": 0.02,
+        "filter_ms": 0.0,
+        "filter_hits": 10
+      },
+      {
+        "games": 100,
+        "file_bytes": 38126,
+        "initial_merge_ms": 1.63,
+        "load_ms": 0.81,
+        "rescan_ms": 2.14,
+        "partial_rescan_ms": 1.96,
+        "list_sort_ms": 0.17,
+        "filter_ms": 0.01,
+        "filter_hits": 10
+      },
+      {
+        "games": 500,
+        "file_bytes": 190926,
+        "initial_merge_ms": 7.89,
+        "load_ms": 4.21,
+        "rescan_ms": 9.47,
+        "partial_rescan_ms": 9.95,
+        "list_sort_ms": 0.81,
+        "filter_ms": 0.04,
+        "filter_hits": 10
+      },
+      {
+        "games": 1000,
+        "file_bytes": 381925,
+        "initial_merge_ms": 17.42,
+        "load_ms": 8.45,
+        "rescan_ms": 20.03,
+        "partial_rescan_ms": 20.59,
+        "list_sort_ms": 2.0,
+        "filter_ms": 0.1,
+        "filter_hits": 10
+      },
+      {
+        "games": 5000,
+        "file_bytes": 1907926,
+        "initial_merge_ms": 81.66,
+        "load_ms": 40.91,
+        "rescan_ms": 96.86,
+        "partial_rescan_ms": 94.12,
+        "list_sort_ms": 8.87,
+        "filter_ms": 0.35,
+        "filter_hits": 10
+      }
+    ]
+  },
+  "ui_scaling": {
+    "method": "One run per size. MainWindow construction with a temporarily attached GameProfileService and no store writes from the measurement. Filtered refresh sets search text to 'Game 0000' and rebuilds the visible page. Peak RSS includes the Python and GTK process baseline.",
+    "sizes": [
+      {
+        "games": 10,
+        "window_construct_ms": 50.07,
+        "filtered_refresh_ms": 9.6,
+        "visible_rows": 10,
+        "total_games": 10,
+        "window_process_maxrss_kib": 131052
+      },
+      {
+        "games": 100,
+        "window_construct_ms": 48.11,
+        "filtered_refresh_ms": 9.64,
+        "visible_rows": 10,
+        "total_games": 100,
+        "window_process_maxrss_kib": 131596
+      },
+      {
+        "games": 500,
+        "window_construct_ms": 54.22,
+        "filtered_refresh_ms": 10.03,
+        "visible_rows": 10,
+        "total_games": 500,
+        "window_process_maxrss_kib": 131580
+      },
+      {
+        "games": 1000,
+        "window_construct_ms": 51.26,
+        "filtered_refresh_ms": 10.16,
+        "visible_rows": 10,
+        "total_games": 1000,
+        "window_process_maxrss_kib": 132880
+      },
+      {
+        "games": 5000,
+        "window_construct_ms": 58.46,
+        "filtered_refresh_ms": 10.88,
+        "visible_rows": 10,
+        "total_games": 5000,
+        "window_process_maxrss_kib": 140416
+      }
+    ]
+  },
+  "file_scan": {
+    "method": "Synthetic /proc-like directories; selected files and processes both scale to the same count. Two consecutive calls to running_files; the second benefits from the process state being cached by the kernel.",
+    "sizes": [
+      {
+        "processes": 10,
+        "selected_files": 10,
+        "first_ms": 0.3,
+        "second_ms": 0.2
+      },
+      {
+        "processes": 100,
+        "selected_files": 100,
+        "first_ms": 1.8,
+        "second_ms": 1.4
+      },
+      {
+        "processes": 500,
+        "selected_files": 500,
+        "first_ms": 8.5,
+        "second_ms": 6.9
+      },
+      {
+        "processes": 1000,
+        "selected_files": 1000,
+        "first_ms": 15.7,
+        "second_ms": 13.6
+      },
+      {
+        "processes": 5000,
+        "selected_files": 5000,
+        "first_ms": 87.5,
+        "second_ms": 86.5
+      }
+    ]
+  }
+}

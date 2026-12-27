@@ -10,9 +10,22 @@ import math
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
 
 from . import capabilities, config, devices, diagnostics
-from .controller import BUTTON_ACTION_ORDER, Controller, V2Controller, controller_for
+from .controller import (
+    BUTTON_ACTION_ORDER,
+    Controller,
+    V2Controller,
+    controller_for,
+    probe_range_for_report,
+)
+from .game_profiles import (
+    GameProfileStore,
+    names_for_device,
+    profile_choice_label,
+)
 from .logging_setup import configure as configure_logging
 from .protocol import (
     DeviceNotFound,
@@ -24,6 +37,16 @@ from .protocol import (
 from .state import MouseState, read_only_reason
 
 logger = logging.getLogger(__name__)
+
+
+def _local_profile_names(controller, state) -> tuple[str, ...] | None:
+    """Resolve automatically matched local names without writing any data."""
+    try:
+        store = GameProfileStore.load()
+        return names_for_device(store, state, getattr(controller, "info", None))
+    except Exception:
+        logger.debug("local profile names unavailable", exc_info=True)
+        return None
 
 
 def _state_dict(state: MouseState) -> dict:
@@ -38,7 +61,11 @@ class _PersistingController:
 
     # Keep this facade in step with the controller's write map.  Selecting a
     # profile is a bank switch, not a setting, so it does not need a commit.
-    WRITE_METHODS = set(capabilities.WRITE_FEATURE) - {"commit_settings", "set_profile"}
+    WRITE_METHODS = (
+        set(capabilities.WRITE_FEATURE)
+        - {"commit_settings", "set_profile"}
+        - set(capabilities.NO_PROFILE_COMMIT)
+    )
 
     def __init__(self, inner: Controller | V2Controller) -> None:
         self._inner = inner
@@ -164,6 +191,8 @@ def _caps_text(caps: devices.Capabilities) -> str:
 
 
 def _print_discovery(state: MouseState) -> None:
+    if state.ultra_long_range is not None:
+        print(f"Ultra Long Range Mode: {_onoff(state.ultra_long_range)}")
     if state.wheel_guard_ms is not None:
         guard = f"{state.wheel_guard_ms} ms" if state.wheel_guard_ms else "off"
         print(f"Wheel guard: {guard} (experimental readback)")
@@ -199,6 +228,14 @@ def _status(controller: Controller | V2Controller, as_json: bool) -> int:
     print(f"Link       : {state.link_label}")
     print(f"Battery    : {state.battery if state.battery is not None else '?'}%"
           + (" charging" if state.charging else ""))
+    if state.profile is not None:
+        names = _local_profile_names(controller, state)
+        label = (
+            profile_choice_label(names, state.profile)
+            if names
+            else f"Profile {state.profile}"
+        )
+        print(f"Profile    : {label}")
     if state.voltage_mv:
         print(f"Voltage    : {state.voltage_mv} mV")
     firmware = state.firmware or (
@@ -297,6 +334,193 @@ def _watch(controller: Controller | V2Controller, interval: float, count: int | 
     return 0
 
 
+def _detect_games(args) -> int:
+    """Observe local Steam title activity.  No mouse or launcher is opened."""
+    if config.in_flatpak():
+        print("atkctl: Steam launch detection is unavailable inside Flatpak.", file=sys.stderr)
+        return 1
+    import signal
+
+    import gi
+
+    gi.require_version("GLib", "2.0")
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import GLib, GLibUnix
+
+    from .game_detection import (
+        TITLE_CONNECTING,
+        TITLE_DISCONNECTED,
+        TITLE_OFF,
+        TITLE_UNAVAILABLE,
+        TITLE_UNKNOWN,
+        TITLE_WATCHING,
+        SteamScopeObserver,
+        TitleDetectionController,
+        TitleDetectionRule,
+        TitleLink,
+        detectable_title,
+    )
+    from .game_steam_log import SteamProcessLogObserver
+
+    store = GameProfileStore.load()
+    if not store.writable and store.error:
+        print(f"atkctl: {store.error}", file=sys.stderr)
+        return 1
+    records = {game.id: game for game in store.game_records()}
+    linked_slots: dict[str, int] = {}
+    for summary in store.summaries():
+        for game_id, slot in store.links(summary.id).items():
+            linked_slots.setdefault(game_id, slot)
+    selected = records.values() if args.all else (
+        records[game_id] for game_id in linked_slots if game_id in records
+    )
+    links: list[TitleLink] = []
+    titles: dict[str, list[str]] = {}
+    for game in selected:
+        if not detectable_title(game.provider, game.provider_id):
+            continue
+        links.append(
+            TitleLink(
+                game.provider,
+                game.provider_id,
+                game.title,
+                linked_slots.get(game.id, 1),
+            )
+        )
+        bucket = titles.setdefault(game.provider_id, [])
+        if game.title not in bucket:
+            bucket.append(game.title)
+    if not links:
+        scope = "Steam games in the local library" if args.all else "linked Steam games"
+        print(
+            f"atkctl: no {scope} were found. Add or link a Steam title first "
+            "in Game Profiles, or use --all.",
+            file=sys.stderr,
+        )
+        return 1
+
+    def log_factory(callback, wanted):
+        return SteamProcessLogObserver(
+            callback,
+            path=args.log,
+            wanted_app_ids=wanted,
+        )
+
+    def scope_factory(callback, wanted):
+        return SteamScopeObserver(callback, wanted_app_ids=wanted)
+
+    factories: tuple[Callable[..., Any], ...]
+    if args.log is not None or args.source == "log":
+        factories = (log_factory,)
+    elif args.source == "scopes":
+        factories = (scope_factory,)
+    else:
+        factories = (log_factory, scope_factory)
+
+    rule = TitleDetectionRule(
+        enabled=True,
+        enrollment_id="cli",
+        links=tuple(links),
+    )
+    previous: dict[str, Any] = {
+        "state": TITLE_OFF,
+        "running": frozenset(),
+        "reason": "",
+        "source": "",
+    }
+
+    def label_for(app_id: str) -> str:
+        names = titles.get(app_id, [])
+        return ", ".join(names) if names else f"Steam AppID {app_id}"
+
+    def on_change(view) -> None:
+        stamp = datetime.now().strftime("%H:%M:%S")
+        current = (
+            frozenset(view.running)
+            if view.state == TITLE_WATCHING
+            else frozenset()
+        )
+        if view.state == TITLE_WATCHING:
+            if previous["state"] != TITLE_WATCHING:
+                source = view.source or "Steam"
+                print(f"[{stamp}] watching via {source}", flush=True)
+                for app_id in sorted(current):
+                    print(
+                        f"[{stamp}] already running: {label_for(app_id)} ({app_id})",
+                        flush=True,
+                    )
+            else:
+                for app_id in sorted(current - previous["running"]):
+                    print(
+                        f"[{stamp}] started: {label_for(app_id)} ({app_id})",
+                        flush=True,
+                    )
+                for app_id in sorted(previous["running"] - current):
+                    print(
+                        f"[{stamp}] ended: {label_for(app_id)} ({app_id})",
+                        flush=True,
+                    )
+        elif (
+            view.state != previous["state"]
+            or view.reason != previous["reason"]
+            or view.source != previous["source"]
+        ):
+            names = {
+                TITLE_CONNECTING: "connecting",
+                TITLE_UNAVAILABLE: "unavailable",
+                TITLE_UNKNOWN: "unknown",
+                TITLE_DISCONNECTED: "disconnected",
+                TITLE_OFF: "off",
+            }
+            label = names.get(view.state, view.state)
+            detail = f": {view.reason}" if view.reason else ""
+            print(f"[{stamp}] {label}{detail}", flush=True)
+        previous["state"] = view.state
+        previous["running"] = current
+        previous["reason"] = view.reason
+        previous["source"] = view.source
+
+    loop = GLib.MainLoop()
+    sources: list[int] = []
+
+    def stop(*_args) -> bool:
+        loop.quit()
+        return False
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        sources.append(
+            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, signum, stop)
+        )
+    if args.duration > 0:
+        sources.append(GLib.timeout_add(int(args.duration * 1000), stop))
+
+    controller = TitleDetectionController(
+        rule_provider=lambda: rule,
+        on_change=on_change,
+        observer_factories=factories,
+    )
+    print(
+        f"atkctl: observing {len(links)} Steam title(s); no mouse is opened. "
+        "Press Ctrl+C to stop.",
+        file=sys.stderr,
+        flush=True,
+    )
+    controller.set_link(True)
+    controller.refresh_rule()
+    try:
+        loop.run()
+    finally:
+        controller.close()
+        for source in sources:
+            try:
+                pending = GLib.MainContext.default().find_source_by_id(source)
+                if pending is not None:
+                    pending.destroy()
+            except (GLib.Error, TypeError, ValueError):
+                pass
+    return 0
+
+
 def _sensor_mode_label(mode: int) -> str:
     return {
         0: "Basic",
@@ -344,7 +568,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="include interfaces that do not match the supported protocol")
     caps_parser = sub.add_parser("caps", help="show supported features and ranges")
     caps_parser.add_argument("--probe", action="store_true",
-                             help="read Bitmouse feature advertisements (known V2 only)")
+                             help="read V1 Ultra Long Range Mode or known V2 advertisements")
 
     p = sub.add_parser("battery", help="show battery level and charging state")
     p.add_argument("--json", action="store_true")
@@ -354,6 +578,33 @@ def build_parser() -> argparse.ArgumentParser:
                    help="seconds between samples (default: 2)")
     p.add_argument("--count", type=int, help="stop after this many samples")
     p.add_argument("--json", action="store_true", help="one JSON object per sample")
+
+    p = sub.add_parser(
+        "detect-games",
+        help="observe Steam launch activity without opening a mouse",
+    )
+    p.add_argument(
+        "--source",
+        choices=("auto", "log", "scopes"),
+        default="auto",
+        help="local Steam signal to observe (default: auto)",
+    )
+    p.add_argument(
+        "--log",
+        type=Path,
+        help="read a specific Steam-format activity log (diagnostics/tests)",
+    )
+    p.add_argument(
+        "--all",
+        action="store_true",
+        help="include Steam games in the local library that are not linked",
+    )
+    p.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="stop after this many seconds (default: until interrupted)",
+    )
 
     p = sub.add_parser("polling", help="set the report rate")
     p.add_argument("hz", type=int)
@@ -367,6 +618,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("number", type=int)
 
     p = sub.add_parser("motion-sync", help="toggle Motion Sync")
+    p.add_argument("value", type=_parse_onoff)
+
+    p = sub.add_parser("ultra-long-range", help="toggle Ultra Long Range Mode")
     p.add_argument("value", type=_parse_onoff)
 
     p = sub.add_parser("ripple", help="toggle ripple control")
@@ -394,7 +648,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("add-stage", help="add a DPI stage (copies the last stage)")
     sub.add_parser("remove-stage", help="remove the last DPI stage")
 
-    p = sub.add_parser("lod", help="set lift-off distance in millimetres (1 or 2)")
+    p = sub.add_parser("lod", help="set lift-off distance in millimetres (model dependent)")
     p.add_argument("value")
 
     p = sub.add_parser("debounce", help="set button debounce in milliseconds")
@@ -451,6 +705,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "scan":
         return _print_scan(bool(getattr(args, "all", False)))
+    if args.command == "detect-games":
+        if not math.isfinite(args.duration) or not 0 <= args.duration <= 4294967 or 0 < args.duration < 0.1:
+            parser.error("--duration must be 0 or between 0.1 and 4294967 seconds")
+        if args.source == "scopes" and args.log is not None:
+            parser.error("--log cannot be combined with --source scopes")
+        return _detect_games(args)
 
     controller: Controller | V2Controller | None = None
     try:
@@ -467,6 +727,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ProtocolError("no controller was opened")
         if args.command in ("report", "support"):
             state = controller.read_full()
+            report_target: Controller | V2Controller = getattr(
+                controller, "_inner", controller
+            )
+            state = probe_range_for_report(report_target)
             raw = controller.collect_raw_registers() if getattr(args, "raw", False) else None
             text = diagnostics.report_text(
                 state, controller.path, controller.caps, raw_registers=raw
@@ -520,10 +784,10 @@ def main(argv: list[str] | None = None) -> int:
             return _status(controller, bool(getattr(args, "json", False)))
         if args.command == "caps":
             if args.probe:
-                target: object = getattr(controller, "_inner", controller)
-                if not isinstance(target, V2Controller):
-                    raise ProtocolError("Feature probe requires Bitmouse V2")
-                target.probe_features()
+                caps_target: Controller | V2Controller = getattr(
+                    controller, "_inner", controller
+                )
+                caps_target.probe_features()
             state = controller.state
             if state.telemetry_only:
                 print(f"{state.model_name} · {state.sensor} (read-only)")
@@ -543,6 +807,19 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.command == "polling":
             return _set_and_print("Polling", f"{controller.set_polling(args.hz)} Hz")
+        if args.command == "ultra-long-range":
+            if controller.state.feature_reasons.get("ultra_long_range") in (
+                "not probed yet",
+                "no valid response",
+            ):
+                range_target: Controller | V2Controller = getattr(
+                    controller, "_inner", controller
+                )
+                range_target.probe_features()
+            return _set_and_print(
+                "Ultra Long Range Mode",
+                _onoff(controller.set_ultra_long_range(args.value)),
+            )
         if args.command == "dpi":
             # 0 is a valid stage index, so test for None rather than truthiness.
             stage = (args.stage - 1) if args.stage is not None else controller.state.active_stage
@@ -582,7 +859,10 @@ def main(argv: list[str] | None = None) -> int:
             degrees, enabled = controller.set_angle(args.degrees, not args.off)
             return _set_and_print("Sensor rotation", f"{degrees} deg, {_onoff(enabled)}")
         if args.command == "profile":
-            return _set_and_print("Profile", controller.set_profile(args.number))
+            number = controller.set_profile(args.number)
+            names = _local_profile_names(controller, controller.state)
+            label = profile_choice_label(names, number) if names else str(number)
+            return _set_and_print("Profile", label)
         if args.command == "light":
             mode = {"off": 0, "steady": 1, "breathing": 2}[args.mode]
             brightness = {"low": 0, "medium": 1, "high": 2}[args.brightness]

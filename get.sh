@@ -34,7 +34,7 @@ Options:
   --method METHOD   aur, flatpak or tarball. Default: auto.
   --version VERSION Release to install, without the leading v (default: latest).
   --yes             Do not ask for confirmation. Requires a non-interactive plan.
-  --dry-run         Print the plan and exit without downloading or changing files.
+  --dry-run         Show the plan without installing. Queries GitHub unless --version is supplied.
   --uninstall       Undo the last get.sh install recorded in the state file.
   -h, --help        Show this help.
 
@@ -547,7 +547,7 @@ main() {
     fi
     confirm "Proceed?"
     if [ "$DRY_RUN" -eq 1 ]; then
-        log "dry run: no download or installation performed"
+        log "dry run: no package downloaded or installed"
         return 0
     fi
 

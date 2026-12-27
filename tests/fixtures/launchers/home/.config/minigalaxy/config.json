@@ -1,0 +1,5 @@
+{
+  "install_dir": "/home/synthetic/GOG Games",
+  "create_applications_file": true,
+  "platform_mode": "linux,windows"
+}

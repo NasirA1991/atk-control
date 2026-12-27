@@ -1,0 +1,12 @@
+{
+  "library": [
+    {
+      "runner": "legendary",
+      "app_name": "SyntheticOwnedEpic",
+      "title": "Synthetic Owned Epic Game",
+      "is_installed": false,
+      "install": {}
+    }
+  ],
+  "__timestamp.library": "2026-12-21T00:00:00.000Z"
+}

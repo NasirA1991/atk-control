@@ -1,0 +1,74 @@
+FFFFFF
+======================================================================
+FAIL: test_range_probe_preserves_automatic_return (tests.test_game_session_manager.GameSessionManagerTests.test_range_probe_preserves_automatic_return)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/atk-prefix-review/tests/test_game_session_manager.py", line 240, in test_range_probe_preserves_automatic_return
+    self.assertEqual([req.action for req in self.worker.requests], ["restore"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['restore']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'restore'
+
+- []
++ ['restore']
+
+======================================================================
+FAIL: test_same_model_swap_blocks_start (tests.test_game_automation_worker.AutomationWorkerTests.test_same_model_swap_blocks_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/atk-prefix-review/tests/test_game_automation_worker.py", line 140, in test_same_model_swap_blocks_start
+    self.assertEqual(self.outcomes[-1].status, "stale")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'applied' != 'stale'
+- applied
++ stale
+
+
+======================================================================
+FAIL: test_same_model_swap_blocks_restore_and_preserves_record (tests.test_game_automation_worker.AutomationWorkerTests.test_same_model_swap_blocks_restore_and_preserves_record)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/atk-prefix-review/tests/test_game_automation_worker.py", line 153, in test_same_model_swap_blocks_restore_and_preserves_record
+    self.assertEqual(self.outcomes[-1].status, "stale")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'applied' != 'stale'
+- applied
++ stale
+
+
+======================================================================
+FAIL: test_probe_does_not_cancel_queued_or_inflight_switch (tests.test_game_automation_worker.AutomationWorkerTests.test_probe_does_not_cancel_queued_or_inflight_switch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/atk-prefix-review/tests/test_game_automation_worker.py", line 177, in test_probe_does_not_cancel_queued_or_inflight_switch
+    self.assertTrue(self._request("start", 2))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_receiver_serial_alone_cannot_identify_a_paired_mouse (tests.test_game_profiles.IdentityTests.test_receiver_serial_alone_cannot_identify_a_paired_mouse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/atk-prefix-review/tests/test_game_profiles.py", line 162, in test_receiver_serial_alone_cannot_identify_a_paired_mouse
+    self.assertFalse(identity.has_strong)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_status_padding_cannot_become_an_identity (tests.test_protocol.ReceiverPairingTests.test_status_padding_cannot_become_an_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/atk-prefix-review/tests/test_protocol.py", line 20, in test_status_padding_cannot_become_an_identity
+    self.assertEqual(status["rf_id"], expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'CC BB AA' != ''
+- CC BB AA
+
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.007s
+
+FAILED (failures=6)

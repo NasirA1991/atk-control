@@ -7,11 +7,12 @@ import logging
 import os
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import capabilities, devices, diagnostics
+from . import capabilities, devices, diagnostics, session_recovery
 from .controller import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_ACTIONS,
@@ -19,10 +20,14 @@ from .controller import (
     PersistenceUncertain,
     StaleSession,
     V2Controller,
+    _check_target,
     controller_for,
+    probe_range_for_report,
 )
+from .game_profiles import DeviceIdentity, identity_from_device
 from .protocol import DeviceInfo, DeviceNotFound, PermissionDenied, ProtocolError, discover
 from .state import Button, MouseState, read_only_reason
+from .view_state import FORCE_STATE_REFRESH
 
 StateCallback = Callable[[MouseState, set[str]], None]
 LinkCallback = Callable[[bool, str | None], None]
@@ -32,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 _BARRIER_METHODS = frozenset({"profile", "buttons_reset", "add_stage", "remove_stage"})
 _ORDER_BARRIER_METHODS = frozenset({"buttons_reset", "add_stage", "remove_stage"})
+_READ_ONLY_METHODS = frozenset({"probe_ultra_long_range"})
+# Worker operation names corresponding to capabilities.NO_PROFILE_COMMIT.
+_NO_COMMIT_METHODS = frozenset({"ultra_long_range"})
 _METHOD_LABELS = {
     "active_stage": "active DPI stage",
     "add_stage": "DPI stages",
@@ -52,6 +60,8 @@ _METHOD_LABELS = {
     "stage_dpi": "DPI stage",
     "stage_dpi_active": "active DPI stage",
     "straight_line": "straight-line correction",
+    "ultra_long_range": "Ultra Long Range Mode",
+    "probe_ultra_long_range": "Ultra Long Range Mode detection",
 }
 
 
@@ -70,6 +80,40 @@ class _PendingOperation:
     args: tuple
     key: str
     guard: RequestGuard | None = None
+
+
+@dataclass(frozen=True)
+class AutomationOutcome:
+    """Completion result of one guarded start/restore request."""
+
+    request_id: str
+    session_id: str
+    action: str
+    status: str
+    target_profile: int | None
+    baseline_profile: int | None
+    current_profile: int | None
+    expected_current: int | None
+    generation: int | None
+    write_attempted: bool = False
+    interference: bool = False
+    reason: str = ""
+
+
+@dataclass
+class _AutomationRequest:
+    request_id: str
+    session_id: str
+    action: str
+    target: int
+    expected_current: int | None
+    generation: int
+    manual_revision: int
+    identity: DeviceIdentity | None
+    callback: Callable[[AutomationOutcome], None]
+    enrollment_id: str | None = None
+    source: str = "manual"
+    cancelled: bool = False
 
 
 def _prioritise_candidates(candidates, preferred: str | None):
@@ -106,7 +150,13 @@ class DeviceWorker:
         self._wake = threading.Event()
         self._lock = threading.Lock()
         self._pending: list[_PendingOperation] = []
+        self._automation_request: _AutomationRequest | None = None
+        self._automation_active: _AutomationRequest | None = None
+        self._manual_revision = 0
+        # Set by the app when a game session is watching manual device edits.
+        self.on_manual_intent: Callable[[str], None] | None = None
         self._generation = 0
+        self._connection_generation = 0
         self._force_full = False
         self._force_live = False
         self._refresh_id = 0
@@ -122,7 +172,9 @@ class DeviceWorker:
         self._controller: Controller | V2Controller | None = None
         self._connected = False
         self._last_link_error: str | None = None
-        self._last_link_key: tuple[bool, str | None] | None = None
+        self._waiting_path: str | None = None
+        self._waiting_model: tuple[int | None, int | None] | None = None
+        self._last_link_key: tuple[bool, str | None, bool] | None = None
         self._last_emit = 0.0
         self._last_full = 0.0
         self._query_misses = 0
@@ -151,6 +203,10 @@ class DeviceWorker:
             thread.join(timeout)
 
     @property
+    def waiting_for_mouse(self) -> bool:
+        return self._waiting_path is not None
+
+    @property
     def connected(self) -> bool:
         return self._connected
 
@@ -177,6 +233,17 @@ class DeviceWorker:
         return controller.path if controller else None
 
     @property
+    def device_info(self) -> DeviceInfo | None:
+        """The connected interface's discovery record, including HID_UNIQ.
+
+        Only local enrollment matching uses the unique identifier.  It is
+        intentionally not included in state snapshots or diagnostics.
+        """
+        with self._lock:
+            controller = self._controller
+        return controller.info if controller is not None else None
+
+    @property
     def capabilities(self):
         """The controller's own capabilities, snapshotted with the state.
 
@@ -186,6 +253,27 @@ class DeviceWorker:
         """
         with self._lock:
             return copy.deepcopy(self._caps)
+
+    @property
+    def can_switch_profiles(self) -> bool:
+        """Whether this connected state can be guarded into a profile change."""
+        with self._lock:
+            controller = self._controller
+            state = copy.deepcopy(self._state)
+            caps = copy.deepcopy(self._caps)
+        if controller is None or getattr(controller, "read_only", False):
+            return False
+        if (
+            state.cid is None
+            or state.profile not in (1, 2, 3, 4)
+            or state.read_only
+            or state.telemetry_only
+            or not caps.profiles
+        ):
+            return False
+        if not state.can_write("profile"):
+            return False
+        return True
 
     def _store_state(self, state: MouseState) -> None:
         """Publish state and capabilities together, under one lock."""
@@ -210,7 +298,14 @@ class DeviceWorker:
         layout changes are ordering barriers and are never coalesced.
         """
         operation = _PendingOperation(method, args, key or method, guard)
+        cancelled: _AutomationRequest | None = None
         with self._lock:
+            if self.waiting_for_mouse:
+                return
+            if method not in _READ_ONLY_METHODS:
+                self._manual_revision += 1
+                cancelled = self._automation_request
+                self._automation_request = None
             if method not in _BARRIER_METHODS:
                 coalesced = False
                 for index in range(len(self._pending) - 1, -1, -1):
@@ -228,7 +323,184 @@ class DeviceWorker:
                     self._pending.append(operation)
             else:
                 self._pending.append(operation)
+        if method not in _READ_ONLY_METHODS and self.on_manual_intent is not None:
+            try:
+                self.on_manual_intent(method)
+            except Exception:
+                logger.exception("manual-intent callback failed")
+        if cancelled is not None:
+            self._finish_request(
+                cancelled, "cancelled", reason="A manual action cancelled the queued request."
+            )
         self._wake.set()
+
+    def _has_edits_locked(self) -> bool:
+        return any(op.method not in _READ_ONLY_METHODS for op in self._pending)
+
+    @staticmethod
+    def _identity(controller, state: MouseState) -> DeviceIdentity | None:
+        info = controller.info
+        return identity_from_device(state, info if isinstance(info, DeviceInfo) else None)
+
+    def request_profile_transition(
+        self,
+        *,
+        session_id: str,
+        action: str,
+        target: int,
+        expected_current: int | None = None,
+        generation: int | None = None,
+        enrollment_id: str | None = None,
+        source: str = "manual",
+        expected_identity: DeviceIdentity | None = None,
+        callback: Callable[[AutomationOutcome], None],
+    ) -> bool:
+        """Queue one guarded automatic profile switch or restoration.
+
+        This is separate from the manual queue so it can never combine a
+        profile switch with queued setting edits.  The worker requires an
+        empty manual queue now and immediately before writing.  A manual
+        operation cancels a queued request and invalidates an in-flight one
+        before its write whenever possible.
+        """
+        if action not in ("start", "restore"):
+            return False
+        if source not in ("manual", "gamemode", "linked"):
+            return False
+        if not isinstance(target, int) or isinstance(target, bool) or not 1 <= target <= 4:
+            return False
+        if action == "restore":
+            if (
+                not isinstance(expected_current, int)
+                or isinstance(expected_current, bool)
+                or not 1 <= expected_current <= 4
+            ):
+                return False
+        with self._lock:
+            if self._controller is None or self.waiting_for_mouse:
+                return False
+            if self._automation_request is not None or self._automation_active is not None:
+                return False
+            if self._has_edits_locked():
+                return False
+            identity = self._identity(self._controller, self._state)
+            if source in ("gamemode", "linked") and (identity is None or not identity.has_strong):
+                return False
+            if expected_identity is not None and identity != expected_identity:
+                return False
+            current_generation = self._generation
+            if generation is not None and generation != current_generation:
+                return False
+            request = _AutomationRequest(
+                request_id=uuid.uuid4().hex,
+                session_id=session_id,
+                action=action,
+                target=target,
+                expected_current=expected_current,
+                generation=current_generation,
+                manual_revision=self._manual_revision,
+                identity=identity,
+                callback=callback,
+                enrollment_id=enrollment_id,
+                source=source,
+            )
+            self._automation_request = request
+        self._wake.set()
+        return True
+
+    def cancel_automation(self, request_id: str | None = None) -> bool:
+        """Cancel a queued request, or ask an in-flight request not to write."""
+        queued: _AutomationRequest | None = None
+        with self._lock:
+            if (
+                self._automation_request is not None
+                and (request_id is None or self._automation_request.request_id == request_id)
+            ):
+                queued = self._automation_request
+                self._automation_request = None
+            elif (
+                self._automation_active is not None
+                and (request_id is None or self._automation_active.request_id == request_id)
+            ):
+                self._automation_active.cancelled = True
+                return True
+            else:
+                return False
+        if queued is not None:
+            self._finish_request(
+                queued, "cancelled", reason="The automation request was cancelled."
+            )
+        return True
+
+    def _finish_request(
+        self,
+        request: _AutomationRequest,
+        status: str,
+        *,
+        baseline_profile: int | None = None,
+        current_profile: int | None = None,
+        write_attempted: bool = False,
+        interference: bool = False,
+        reason: str = "",
+    ) -> None:
+        self._deliver_outcome(
+            self._outcome(
+                request,
+                status,
+                baseline_profile=baseline_profile,
+                current_profile=current_profile,
+                write_attempted=write_attempted,
+                interference=interference,
+                reason=reason,
+            ),
+            request.callback,
+        )
+
+    @staticmethod
+    def _outcome(
+        request: _AutomationRequest,
+        status: str,
+        *,
+        baseline_profile: int | None = None,
+        current_profile: int | None = None,
+        write_attempted: bool = False,
+        interference: bool = False,
+        reason: str = "",
+    ) -> AutomationOutcome:
+        return AutomationOutcome(
+            request_id=request.request_id,
+            session_id=request.session_id,
+            action=request.action,
+            status=status,
+            target_profile=request.target,
+            baseline_profile=baseline_profile,
+            current_profile=current_profile,
+            expected_current=request.expected_current,
+            generation=request.generation,
+            write_attempted=write_attempted,
+            interference=interference,
+            reason=reason,
+        )
+
+    @staticmethod
+    def _deliver_outcome(
+        outcome: AutomationOutcome,
+        callback: Callable[[AutomationOutcome], None],
+    ) -> None:
+        try:
+            callback(outcome)
+        except Exception:
+            logger.exception("automation completion callback failed")
+
+    def _queued_automation(self) -> _AutomationRequest | None:
+        with self._lock:
+            return self._automation_request
+
+    def _pop_queued_automation(self) -> _AutomationRequest | None:
+        with self._lock:
+            request = self._automation_request
+            self._automation_request = None
+            return request
 
     def refresh(self, full: bool = True) -> None:
         with self._lock:
@@ -307,6 +579,12 @@ class DeviceWorker:
         with self._lock:
             return self._generation
 
+    @property
+    def connection_generation(self) -> int:
+        """Count connection sessions only; setting edits do not advance it."""
+        with self._lock:
+            return self._connection_generation
+
     def save_support_report(self, path: str, include_raw: bool = False) -> None:
         """Queue a read-only support report on the worker thread."""
         with self._lock:
@@ -314,14 +592,23 @@ class DeviceWorker:
         self._wake.set()
 
     # -- callbacks --------------------------------------------------------
-    def _emit_state(self, state: MouseState, changed: set[str] | None = None) -> None:
+    def _emit_state(
+        self,
+        state: MouseState,
+        changed: set[str] | None = None,
+        *,
+        force: bool = False,
+    ) -> None:
+        effective = set(changed or ())
+        if force:
+            effective.add(FORCE_STATE_REFRESH)
         try:
-            self.on_state(copy.deepcopy(state), changed or set())
+            self.on_state(copy.deepcopy(state), effective)
         except Exception:
             logger.exception("state callback failed")
 
     def _emit_link(self, connected: bool, error: str | None = None) -> None:
-        key = (connected, error)
+        key = (connected, error, self.waiting_for_mouse)
         self._connected = connected
         self._last_link_error = error
         if key == self._last_link_key:
@@ -344,6 +631,8 @@ class DeviceWorker:
     def _connect(self) -> bool:
         candidates = discover()
         with self._lock:
+            if not any(i.path == self._waiting_path and i.is_receiver for i in candidates):
+                self._waiting_path = None
             self._available = candidates
             self._permission_denied = False
             self._permission_path = None
@@ -364,6 +653,13 @@ class DeviceWorker:
             controller = controller_for(info)
             try:
                 state = controller.open()
+                still_missing = (
+                    info.path == self._waiting_path and state.profile is None
+                    and self._waiting_model == (state.cid, state.mid)
+                )
+                if info.is_receiver and (state.receiver_online is False or still_missing):
+                    controller.close()
+                    raise ProtocolError("The paired mouse is offline.")
             except PermissionDenied:
                 if denied_path is None:
                     denied_path = info.path
@@ -389,7 +685,9 @@ class DeviceWorker:
                 continue
             self._controller = controller
             with self._lock:
+                self._waiting_path = None
                 self._generation += 1
+                self._connection_generation += 1
             self._query_misses = 0
             self._online_misses = 0
             now = time.monotonic()
@@ -418,6 +716,8 @@ class DeviceWorker:
             with self._lock:
                 self._permission_denied = True
                 self._permission_path = denied_path
+                if self._waiting_path == denied_path:
+                    self._waiting_path = None
         self._emit_link(False, errors[0] if errors else "The mouse did not answer.")
         return False
 
@@ -435,14 +735,436 @@ class DeviceWorker:
         if controller is not None:
             controller.close()
         with self._lock:
+            self._waiting_path = (
+                controller.path if reason and controller is not None
+                and controller.info.is_receiver and not self._permission_denied
+                and os.path.exists(controller.path) else None
+            )
+            self._waiting_model = (
+                (self._state.cid, self._state.mid) if self._state.profile is not None else None
+            )
             self._state = MouseState()
             self._pending.clear()
             self._generation += 1
+            self._connection_generation += 1
+            queued = self._automation_request
+            self._automation_request = None
+            if self._automation_active is not None:
+                self._automation_active.cancelled = True
         self._query_misses = 0
         self._online_misses = 0
         self._emit_link(False, reason)
+        if queued is not None:
+            self._finish_request(
+                queued, "stale", reason="The mouse connection was lost."
+            )
 
     # -- operations -------------------------------------------------------
+    def _apply_automation(self) -> None:
+        """Run one accepted automatic transition before the next poll."""
+        with self._lock:
+            request = self._automation_request
+            if (
+                request is None
+                or self._automation_active is not None
+                or self._pending
+            ):
+                return
+            self._automation_request = None
+            self._automation_active = request
+        try:
+            try:
+                outcome = self._perform_automation(request)
+            except Exception:
+                logger.exception("automatic profile transition failed")
+                with self._lock:
+                    self._force_full = True
+                outcome = self._outcome(
+                    request,
+                    "failed",
+                    reason="The automatic profile transition failed unexpectedly.",
+                )
+        finally:
+            with self._lock:
+                if self._automation_active is request:
+                    self._automation_active = None
+        self._deliver_outcome(outcome, request.callback)
+
+    def _remember_fresh(self, state: MouseState) -> None:
+        self._last_full = time.monotonic()
+        self._store_state(state)
+        self._emit_state(state, set())
+
+    def _automation_check(
+        self,
+        request: _AutomationRequest,
+        controller,
+        baseline: MouseState | None = None,
+    ) -> tuple[str, str] | None:
+        with self._lock:
+            if (
+                request.cancelled
+                or self._has_edits_locked()
+                or self._manual_revision != request.manual_revision
+            ):
+                return ("cancelled", "A manual action interrupted the request.")
+            if (
+                controller is None
+                or self._controller is not controller
+                or self._generation != request.generation
+            ):
+                return ("stale", "The mouse connection changed.")
+            if self._identity(controller, self._state) != request.identity or (
+                baseline is not None and self._identity(controller, baseline) != request.identity
+            ):
+                self._force_full = True
+                return ("stale", "The mouse identity changed.")
+        return None
+
+    def _perform_automation(self, request: _AutomationRequest) -> AutomationOutcome:
+        with self._lock:
+            controller = self._controller
+        interrupted = self._automation_check(request, controller)
+        if interrupted is not None:
+            return self._outcome(request, interrupted[0], reason=interrupted[1])
+        if controller is None:
+            return self._outcome(request, "stale", reason="No mouse is connected.")
+        if getattr(controller, "read_only", False):
+            return self._outcome(
+                request, "unavailable", reason="This mouse is read-only."
+            )
+        try:
+            baseline = controller.read_full()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return self._outcome(
+                request, "unavailable", reason="Linux denied access to the mouse."
+            )
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return self._outcome(
+                request, "stale", reason="The mouse changed while reading it."
+            )
+        except (ProtocolError, OSError):
+            with self._lock:
+                self._force_full = True
+            return self._outcome(
+                request, "failed", reason="Could not read the current mouse profile."
+            )
+        except Exception:
+            logger.exception("automatic profile baseline read failed")
+            with self._lock:
+                self._force_full = True
+            return self._outcome(
+                request, "failed", reason="Could not read the current mouse profile."
+            )
+        interrupted = self._automation_check(request, controller, baseline)
+        if interrupted is not None:
+            return self._outcome(request, interrupted[0], reason=interrupted[1])
+        with self._lock:
+            caps = self._caps
+        if (
+            baseline.profile not in (1, 2, 3, 4)
+            or baseline.read_only
+            or baseline.telemetry_only
+            or not caps.profiles
+            or not baseline.can_write("profile")
+            or baseline.receiver_online is False
+        ):
+            return self._outcome(
+                request,
+                "unavailable",
+                baseline_profile=baseline.profile,
+                current_profile=baseline.profile,
+                reason="Profile switching is not available on this mouse.",
+            )
+
+        if request.action == "start":
+            if baseline.profile == request.target:
+                self._remember_fresh(baseline)
+                return self._outcome(
+                    request,
+                    "already_active",
+                    baseline_profile=baseline.profile,
+                    current_profile=baseline.profile,
+                    reason="The requested profile was already active.",
+                )
+        else:
+            if baseline.profile == request.target:
+                self._clear_recovery(request)
+                self._remember_fresh(baseline)
+                return self._outcome(
+                    request,
+                    "already_restored",
+                    baseline_profile=request.target,
+                    current_profile=baseline.profile,
+                    reason="The mouse was already back on the starting profile.",
+                )
+            if baseline.profile != request.expected_current:
+                self._clear_recovery(request)
+                self._remember_fresh(baseline)
+                return self._outcome(
+                    request,
+                    "manual_override",
+                    baseline_profile=request.target,
+                    current_profile=baseline.profile,
+                    reason="The active profile changed manually.",
+                )
+        restore_baseline = (
+            request.target if request.action == "restore" else baseline.profile
+        )
+
+        try:
+            _check_target(controller)
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return self._outcome(
+                request,
+                "unavailable",
+                baseline_profile=baseline.profile,
+                current_profile=baseline.profile,
+                reason="Linux denied access to the mouse.",
+            )
+        except StaleSession as exc:
+            return self._automation_guard_failed(
+                request, controller, baseline, exc
+            )
+        interrupted = self._automation_check(request, controller, baseline)
+        if interrupted is not None:
+            return self._outcome(request, interrupted[0], reason=interrupted[1])
+
+        if request.action == "start":
+            existing = session_recovery.load_record()
+            if session_recovery.record_exists() and existing is None:
+                return self._outcome(
+                    request,
+                    "failed",
+                    baseline_profile=baseline.profile,
+                    current_profile=baseline.profile,
+                    reason="The previous game-session record could not be read; no profile was switched.",
+                )
+            if existing is not None and existing["session_id"] != request.session_id:
+                return self._outcome(
+                    request,
+                    "failed",
+                    baseline_profile=baseline.profile,
+                    current_profile=baseline.profile,
+                    reason="An earlier game session still needs review before starting another.",
+                )
+            if not session_recovery.write_record(
+                session_id=request.session_id,
+                enrollment_id=request.enrollment_id,
+                source=request.source,
+                baseline=baseline.profile,
+                target=request.target,
+                generation=request.generation,
+            ):
+                return self._outcome(
+                    request,
+                    "failed",
+                    baseline_profile=baseline.profile,
+                    current_profile=baseline.profile,
+                    reason=session_recovery.recovery_error(),
+                )
+            interrupted = self._automation_check(request, controller, baseline)
+            if interrupted is not None:
+                self._clear_recovery(request)
+                return self._outcome(request, interrupted[0], reason=interrupted[1])
+
+        # The recovery file may have taken time to persist. CID/MID alone
+        # cannot distinguish two paired mice of the same model.
+        if baseline.via_receiver and baseline.rf_id:
+            try:
+                pairing = controller.transport.receiver_online()
+            except (OSError, ProtocolError):
+                pairing = None
+            if not pairing or not pairing.get("online") or pairing.get("rf_id") != baseline.rf_id:
+                self._force_full = True
+                if request.action == "start":
+                    self._clear_recovery(request)
+                return self._outcome(request, "stale", reason="Could not confirm the paired mouse.")
+            interrupted = self._automation_check(request, controller, baseline)
+            if interrupted is not None:
+                if request.action == "start":
+                    self._clear_recovery(request)
+                return self._outcome(request, interrupted[0], reason=interrupted[1])
+
+        write_attempted = True
+        try:
+            OPERATIONS["profile"](controller, request.target)
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=baseline.profile,
+                write_attempted=write_attempted,
+                reason="Linux denied access while switching the profile.",
+            )
+        except StaleSession as exc:
+            self._cancel_stale_edits(exc)
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=None,
+                write_attempted=write_attempted,
+                reason="The mouse changed while switching the profile.",
+            )
+        except (ProtocolError, ValueError, OSError):
+            self._force_full = True
+            self._recover_state(controller)
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=self.state.profile,
+                write_attempted=write_attempted,
+                reason="The profile switch could not be confirmed.",
+            )
+        except Exception:
+            logger.exception("automatic profile switch failed")
+            self._force_full = True
+            self._recover_state(controller)
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=self.state.profile,
+                write_attempted=write_attempted,
+                reason="The profile switch could not be confirmed.",
+            )
+        try:
+            fresh = controller.read_full()
+        except PermissionDenied as exc:
+            self._permission_failed(controller, exc)
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=None,
+                write_attempted=write_attempted,
+                reason="Linux denied access while checking the switch.",
+            )
+        except Exception:
+            logger.exception("automatic profile verification failed")
+            with self._lock:
+                self._force_full = True
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=None,
+                write_attempted=write_attempted,
+                reason="The new profile could not be verified.",
+            )
+        with self._lock:
+            same_device = (
+                self._controller is controller
+                and self._identity(controller, fresh) == request.identity
+                and self._generation == request.generation
+            )
+        if not same_device:
+            self._force_full = True
+            return self._outcome(
+                request,
+                "stale",
+                baseline_profile=restore_baseline,
+                current_profile=fresh.profile,
+                write_attempted=write_attempted,
+                reason="The mouse identity changed while switching the profile.",
+            )
+        self._remember_fresh(fresh)
+        if fresh.profile != request.target:
+            return self._outcome(
+                request,
+                "failed",
+                baseline_profile=restore_baseline,
+                current_profile=fresh.profile,
+                write_attempted=write_attempted,
+                reason="The mouse did not settle on the requested profile.",
+            )
+        if request.action == "restore":
+            self._clear_recovery(request)
+        with self._lock:
+            interference = (
+                request.cancelled
+                or self._has_edits_locked()
+                or self._manual_revision != request.manual_revision
+            )
+        return self._outcome(
+            request,
+            "applied",
+            baseline_profile=restore_baseline,
+            current_profile=fresh.profile,
+            write_attempted=write_attempted,
+            interference=interference,
+        )
+
+    @staticmethod
+    def _clear_recovery(request: _AutomationRequest) -> None:
+        if not session_recovery.clear_if_session(request.session_id):
+            logger.warning("could not clear the game-session recovery record")
+
+    def _automation_guard_failed(
+        self,
+        request: _AutomationRequest,
+        controller,
+        baseline: MouseState,
+        exc: StaleSession,
+    ) -> AutomationOutcome:
+        try:
+            fresh = controller.read_full()
+        except PermissionDenied as denied:
+            self._permission_failed(controller, denied)
+            return self._outcome(
+                request,
+                "unavailable",
+                baseline_profile=baseline.profile,
+                current_profile=baseline.profile,
+                reason="Linux denied access to the mouse.",
+            )
+        except Exception:
+            self._cancel_stale_edits(exc)
+            return self._outcome(
+                request,
+                "stale",
+                baseline_profile=baseline.profile,
+                current_profile=None,
+                reason="The mouse changed before the switch.",
+            )
+        with self._lock:
+            same_device = (
+                self._controller is controller
+                and self._identity(controller, fresh) == request.identity
+            )
+        if not same_device:
+            self._cancel_stale_edits(exc)
+            return self._outcome(
+                request,
+                "stale",
+                baseline_profile=baseline.profile,
+                current_profile=None,
+                reason="The mouse changed before the switch.",
+            )
+        self._remember_fresh(fresh)
+        self._force_full = True
+        status = "manual_override" if fresh.profile != baseline.profile else "failed"
+        return self._outcome(
+            request,
+            status,
+            baseline_profile=(
+                request.target if request.action == "restore" else baseline.profile
+            ),
+            current_profile=fresh.profile,
+            reason=(
+                "The active profile changed manually."
+                if fresh.profile != baseline.profile
+                else "The mouse could not confirm its active profile."
+            ),
+        )
+
     def _apply_pending(self) -> None:
         controller = self._controller
         if controller is None:
@@ -455,7 +1177,7 @@ class DeviceWorker:
                 self._toast(read_only_reason(controller.state) or "Device is read-only")
                 # A direct caller can change a bound control before the worker
                 # rejects the write. Re-emit so the window shows the real state.
-                self._emit_state(controller.state, set())
+                self._emit_state(controller.state, force=True)
             return
         with self._lock:
             pending = list(self._pending)
@@ -472,6 +1194,7 @@ class DeviceWorker:
                     "Discarded a stale edit after the device, profile or "
                     "stage layout changed."
                 )
+                self._emit_state(controller.state, force=True)
                 continue
             if queued.method == "profile":
                 if wrote:
@@ -489,7 +1212,10 @@ class DeviceWorker:
             if status == "fatal":
                 return
             if status == "ok":
-                if queued.method != "profile":
+                if (
+                    queued.method not in _READ_ONLY_METHODS
+                    and queued.method not in _NO_COMMIT_METHODS
+                ):
                     wrote = True
             elif queued.method in _ORDER_BARRIER_METHODS:
                 skipped = pending[index:]
@@ -550,26 +1276,38 @@ class DeviceWorker:
             return False
         self._last_full = time.monotonic()
         self._store_state(state)
-        self._emit_state(state, set())
+        self._emit_state(state, force=True)
         return True
 
     def _invalidate_edits(self) -> None:
         with self._lock:
             self._generation += 1
             self._pending.clear()
+            queued = self._automation_request
+            self._automation_request = None
+            if self._automation_active is not None:
+                self._automation_active.cancelled = True
+        if queued is not None:
+            self._finish_request(
+                queued, "stale", reason="The device session was invalidated."
+            )
 
     def _apply_operation(self, controller, queued: _PendingOperation) -> str:
         operation = OPERATIONS.get(queued.method)
         if operation is None:
             return "ok"
         try:
-            operation(controller, *queued.args)
+            result = operation(controller, *queued.args)
             full_refresh = queued.method in ("add_stage", "remove_stage")
             state = self._verified_refresh(controller) if full_refresh else controller.state
             if full_refresh:
                 self._last_full = time.monotonic()
             self._store_state(state)
             self._emit_state(state, set())
+            if queued.method == "probe_ultra_long_range" and result is False:
+                self._toast(
+                    "Could not read Ultra Long Range Mode. The current state is unknown."
+                )
             return "ok"
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
@@ -761,6 +1499,7 @@ class DeviceWorker:
                 return
             except ProtocolError:
                 state = controller.state
+            state = probe_range_for_report(controller)
             raw = controller.collect_raw_registers() if include_raw else None
             saved = diagnostics.write_report(
                 target,
@@ -805,7 +1544,7 @@ class DeviceWorker:
         now = time.monotonic()
         live_interval, _full_interval = self._intervals()
         with self._lock:
-            if self._pending:
+            if self._pending or self._automation_request is not None:
                 return 0.0
             force_requested = self._force_full or self._force_live
             if force_requested and now >= self._refresh_retry_at:
@@ -866,26 +1605,40 @@ class DeviceWorker:
         now = time.monotonic()
         _live_interval, full_interval = self._intervals()
         try:
-            if force_full or now - self._last_full >= full_interval:
+            if force_full or self.waiting_for_mouse or now - self._last_full >= full_interval:
                 state = controller.read_full()
                 self._last_full = now
             else:
                 state = controller.read_live()
-            if (self._state.profile, self._state.cid, self._state.mid) != (
-                state.profile, state.cid, state.mid
-            ):
-                self._invalidate_edits()
-            if controller.info.is_receiver and state.receiver_online is False:
+            # A receiver can answer while the mouse is asleep. Never publish
+            # a partial profile or allow edits to survive that gap.
+            lost_profile = (
+                self._state.profile is not None and state.profile is None
+                and (state.cid, state.mid) == (self._state.cid, self._state.mid)
+            )
+            if controller.info.is_receiver and (state.receiver_online is False or lost_profile):
                 self._query_misses += 1
                 self._last_emit = now
                 if self._query_misses >= 2:
                     self._disconnect(
                         "The paired mouse is offline; looking for another connected mouse."
                     )
-                    return False
-            else:
-                self._query_misses = 0
+                else:
+                    with self._lock:
+                        self._waiting_path = controller.path
+                        self._state = self._state.without_feature_access()
+                    self._invalidate_edits()
+                    self._emit_link(False, "Waiting for the paired mouse.")
+                return False
+            if (self._state.profile, self._state.cid, self._state.mid) != (
+                state.profile, state.cid, state.mid
+            ):
+                self._invalidate_edits()
+            self._query_misses = 0
             self._store_state(state)
+            if self.waiting_for_mouse:
+                self._waiting_path = None
+                self._emit_link(True, None)
             self._emit_state(state, set())
             self._last_emit = now
             return True
@@ -948,6 +1701,7 @@ class DeviceWorker:
                 rescan = self._rescan_devices
                 self._rescan_devices = False
                 has_pending = bool(self._pending)
+                has_automation = self._automation_request is not None
             if rescan:
                 try:
                     discovered = discover()
@@ -958,6 +1712,8 @@ class DeviceWorker:
                     self._available = discovered
             if has_pending:
                 self._apply_pending()
+            elif has_automation:
+                self._apply_automation()
             else:
                 live_interval, _full_interval = self._intervals()
                 now = time.monotonic()
@@ -1016,6 +1772,12 @@ def _set_led(controller: Controller, mode: int, brightness: int, speed: int) -> 
     controller.set_led_mode(int(mode), int(brightness), int(speed))
 
 
+def _probe_range(controller: Controller | V2Controller) -> bool:
+    if isinstance(controller, V2Controller):
+        raise ProtocolError("Ultra Long Range detection requires a V1 mouse")
+    return controller.probe_features(strict=False)
+
+
 OPERATIONS: dict[str, Callable[..., Any]] = {
     "polling": lambda c, hz: c.set_polling(int(hz)),
     "active_stage": lambda c, index: c.set_active_stage(int(index)),
@@ -1039,6 +1801,8 @@ OPERATIONS: dict[str, Callable[..., Any]] = {
     "remove_stage": lambda c: c.remove_last_stage(),
     "led": _set_led,
     "profile": lambda c, profile: c.set_profile(int(profile)),
+    "ultra_long_range": lambda c, enabled: c.set_ultra_long_range(bool(enabled)),
+    "probe_ultra_long_range": _probe_range,
 }
 
 
@@ -1052,6 +1816,9 @@ class DemoWorker:
         self.on_link = on_link
         self.on_toast = on_toast
         self._state = self._demo_state()
+        self.on_manual_intent: Callable[[str], None] | None = None
+        self._generation = 1
+        self._connection_generation = 1
         self._stop = threading.Event()
 
     @staticmethod
@@ -1113,6 +1880,9 @@ class DemoWorker:
             supports_button_remap=True,
             supports_lighting=True,
             supports_stage_colors=True,
+            ultra_long_range=False,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
         )
         model = devices.MODEL_BY_CIDMID.get((2, 54))
         receiver = devices.receiver_for(0x1040)
@@ -1125,12 +1895,33 @@ class DemoWorker:
         return True
 
     @property
+    def generation(self) -> int:
+        return self._generation
+
+    @property
+    def connection_generation(self) -> int:
+        return self._connection_generation
+
+    @property
+    def can_switch_profiles(self) -> bool:
+        return bool(
+            self._state.profile in (1, 2, 3, 4)
+            and not self._state.read_only
+            and not self._state.telemetry_only
+            and self._state.can_write("profile")
+        )
+
+    @property
     def state(self) -> MouseState:
         return copy.deepcopy(self._state)
 
     @property
     def device_path(self) -> str | None:
         return "/dev/hidraw-demo"
+
+    @property
+    def device_info(self) -> DeviceInfo | None:
+        return self.available_devices()[0] if self.available_devices() else None
 
     @property
     def capabilities(self):
@@ -1150,6 +1941,82 @@ class DemoWorker:
 
     def refresh(self, full: bool = True) -> None:
         self.on_state(copy.deepcopy(self._state), set())
+
+    def request_profile_transition(
+        self,
+        *,
+        session_id: str,
+        action: str,
+        target: int,
+        expected_current: int | None = None,
+        generation: int | None = None,
+        enrollment_id: str | None = None,
+        source: str = "manual",
+        expected_identity: DeviceIdentity | None = None,
+        callback: Callable[[AutomationOutcome], None],
+    ) -> bool:
+        """Simulate the guarded transaction without HID writes or recovery files."""
+        if action not in ("start", "restore") or target not in (1, 2, 3, 4):
+            return False
+        identity = identity_from_device(self._state, self.device_info)
+        if source in ("gamemode", "linked") and (identity is None or not identity.has_strong):
+            return False
+        if expected_identity is not None and identity != expected_identity:
+            return False
+        if generation is not None and generation != self._generation:
+            return False
+        if not self.can_switch_profiles:
+            return False
+        baseline = int(self._state.profile or 0)
+        write_attempted = False
+        interference = False
+        if action == "start":
+            if baseline == target:
+                status = "already_active"
+                baseline_profile = target
+            else:
+                self._state.profile = target
+                self.on_state(copy.deepcopy(self._state), set())
+                status = "applied"
+                baseline_profile = baseline
+                write_attempted = True
+        else:
+            if (
+                not isinstance(expected_current, int)
+                or isinstance(expected_current, bool)
+                or expected_current not in (1, 2, 3, 4)
+            ):
+                return False
+            if baseline == target:
+                status = "already_restored"
+                baseline_profile = target
+            elif baseline != expected_current:
+                status = "manual_override"
+                baseline_profile = target
+            else:
+                self._state.profile = target
+                self.on_state(copy.deepcopy(self._state), set())
+                status = "applied"
+                baseline_profile = target
+                write_attempted = True
+        outcome = AutomationOutcome(
+            request_id=uuid.uuid4().hex,
+            session_id=session_id,
+            action=action,
+            status=status,
+            target_profile=target,
+            baseline_profile=baseline_profile,
+            current_profile=self._state.profile,
+            expected_current=expected_current,
+            generation=self._generation,
+            write_attempted=write_attempted,
+            interference=interference,
+        )
+        callback(outcome)
+        return True
+
+    def cancel_automation(self, request_id: str | None = None) -> bool:
+        return False
 
     def available_devices(self) -> list[DeviceInfo]:
         return [DeviceInfo(
@@ -1189,6 +2056,11 @@ class DemoWorker:
         key: str | None = None,
         guard: RequestGuard | None = None,
     ) -> None:
+        if method not in _READ_ONLY_METHODS and self.on_manual_intent is not None:
+            try:
+                self.on_manual_intent(method)
+            except Exception:
+                logger.exception("demo manual-intent callback failed")
         state = self._state
         try:
             if method == "polling":
@@ -1274,6 +2146,12 @@ class DemoWorker:
                 state.led_mode, state.led_brightness, state.led_speed = map(int, args[:3])
             elif method == "profile":
                 state.profile = int(args[0])
+            elif method == "ultra_long_range":
+                state.ultra_long_range = bool(args[0])
+                state.ultra_long_range_checked = True
+                state.ultra_long_range_reply_length = 10
+            elif method == "probe_ultra_long_range":
+                state.ultra_long_range_checked = True
         except (IndexError, TypeError, ValueError):
             return
         self._state = state

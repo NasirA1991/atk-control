@@ -19,6 +19,9 @@ class LockTests(unittest.TestCase):
             try:
                 with self.assertRaises(LockBusy):
                     second.acquire()
+                first.path.write_text("private data\nsecond line")
+                with self.assertRaisesRegex(LockBusy, "controlled by another process"):
+                    second.acquire()
             finally:
                 first.release()
             third = DeviceLock("/dev/hidraw-test", directory=base)

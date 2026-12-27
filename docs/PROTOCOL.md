@@ -13,7 +13,7 @@ Use this guide to trace a setting from the Linux HID interface to the owner repo
 | Bytes including ID | 17 | 64 |
 | Mouse identity command | `0x10` | `0x4a` |
 | Settings | EEPROM register blocks | Commands and memory reads |
-| Save behaviour | [Profile round trip](#onboard-profile-commit) | Direct to the active profile |
+| Save behaviour | [Profile round trip](#onboard-profile-commit); Ultra Long Range uses its own direct command | Direct to the active profile |
 
 The descriptor identifies the protocol. The protocol plus CID/MID identifies the mouse variant. For example, `2,8` is the R1 Pro on V1 and the R1 NK on V2. The receiver alone cannot distinguish them.
 
@@ -35,6 +35,24 @@ Use the paired mouse's identity on shared receivers. When a mouse sleeps, its US
 | Product IDs `11a9`, `f505`, `f58d` | 4,000 Hz |
 | NearLink `373b:1216`, `373b:10c9` | 1,000 Hz |
 
+### MAD 8K status and mouse identification
+
+On the V1 MAD R+ (CID 2, MID 54, mouse firmware 3.00) with receiver
+`373b:1040` revision 2.15, status command `0x03` declares one byte.
+After removing the report ID, the online reply starts with
+`03 00 00 00 01 01`. Offsets 6–8 carry RF ID bytes 3, 2 and 1,
+followed by six zero bytes and the checksum. ATK HUB 3.2.38's
+`GetWirelessMouseOnline` reads the RF fields at fixed offsets.
+
+The decoder accepts this exception only for the above receiver revision
+and model, with the complete checksum-valid online layout. Zero and
+all-ones identifiers remain ineligible. Other short layouts still cannot
+establish identity. The pre-switch pairing check uses the same decoder.
+
+Repeated passive observations on one connected pair agreed. A physical
+swap between two same-model mice and persistence across a USB reconnect
+remain unverified. Do not include real RF IDs in fixtures or reports.
+
 ## Safety
 
 Model recognition alone cannot establish write support. Respect the read-only flag, sensor codec, model exclusions and feature availability. Multi-field updates preserve adjacent values. Readback checks the immediate state. A separate power-cycle check establishes whether a value persisted.
@@ -49,7 +67,7 @@ Linux exposes the `0xFF02`, usage `0x0002` collection through hidraw. The comple
 08 <cmd> <status> <addr_hi> <addr_lo> <len> <data...> <checksum>
 ```
 
-The V1 decoder checks that the 17 bytes sum to `0x55` modulo 256. The main commands are receiver status (`0x03`), battery (`0x04`), EEPROM write (`0x07`), EEPROM read (`0x08`), identity (`0x10`) and firmware (`0x12`).
+The V1 decoder checks that the 17 bytes sum to `0x55` modulo 256. The main commands are receiver status (`0x03`), battery (`0x04`), EEPROM write (`0x07`), EEPROM read (`0x08`), identity (`0x10`), firmware (`0x12`), Ultra Long Range setter (`0x16`) and getter (`0x17`).
 
 ## Registers used
 
@@ -84,6 +102,40 @@ tested mice:
 - MAD R +, profile 1, stage 2: 1200 DPI survived a full power cycle.
 
 The test values were restored to the original 1600 DPI afterward.
+
+## Ultra Long Range Mode (V1)
+
+ATK HUB calls this feature `FarDistance`; it is not lift-off distance. Eligible
+Compx V1 mice use command `0x17` to read a single first data byte and command
+`0x16` to set it. The setter declares a ten-byte data area and writes only its
+first byte. The [hardware verification](audit/ultra-long-range-hardware.md)
+contains the owner-approved frames and restored state.
+
+```text
+request   08 17 00 00 00 00 00 00 00 00 00 00 00 00 00 00 36
+reply     08 17 00 00 00 0a 00 00 00 00 00 00 00 00 00 00 2c
+setter    08 16 00 00 00 0a 01 00 00 00 00 00 00 00 00 2c
+```
+
+- The getter reply uses status 0, a declared length of 10 on the tested MAD R+
+  and the first data byte at offset 5. The provisional decoder accepts declared
+  lengths 1-10 and only the explicit values 0 or 1. A zero declared length is
+  never treated as off.
+- The HUB setter is a direct command. HUB does not pair it with a profile-save
+  command, and the local controller does not perform the EEPROM profile bounce
+  used by other V1 settings. The hardware check confirmed the value across a
+  HID close/reopen; a power-cycle check remains a separate step.
+- HUB's Compx feature map defaults `FarDistance` to true when the model does not
+  explicitly set it false. The local resolver requires a matching HUB identity
+  and local profile, rejects explicit false values and keeps every local
+  Bitmouse V2 profile disabled. Recognised local profiles remain read-only.
+- The app does not add this setting to the normal full/live, battery or
+  hidden/tray loops. `atkctl caps --probe`, the GTK Performance page and
+  explicit support reports request it when a current value is needed. Each
+  request and setter attempt is sent once; identity and active profile are
+  checked before and after the operation.
+- Bitmouse V2 has different meanings for these command IDs and a separate memory
+  read; those are not used here. See [the range research](audit/ultra-range.md).
 
 ## 0xFF05 / 64-byte protocol
 
@@ -124,11 +176,16 @@ The reference maps `2,1`, `2,8`, `2,14` and `2,27` to PAW3395Ultra, PAW3395SE, P
 
 ### V2 interpretation notes
 
-- **Lift-off is a level, not a distance.** Config byte `5` is the vendor's
-  `offsetCalibration` index, reported as `config[5] + 1` and written as
-  `level - 1` with command `0x03`. Only levels 1-3 are mapped to 1 mm / 2 mm /
-  0.7 mm here, so a firmware that stores a higher level is shown as
-  `level N (unmapped)` rather than a wrong distance.
+- **Read-only inspection.** Nine additional Bitmouse profiles require both
+  a matching USB pair and a live CID/MID. The [OpenMouse product table](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/bitmouse/index.ts)
+  and HUB catalogue agree on the identities. The [ATK ZERO capture](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/bitmouse-protocol.test.ts)
+  supports a 17-byte configuration on that model. Writable models still
+  require 18 bytes. Synthetic tests also cover the [R1 NK](https://github.com/OpenMouse-Project/mouse-protocol/tree/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/vxe-r1-nk)
+  and [R1 Pro](https://github.com/OpenMouse-Project/mouse-protocol/tree/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/vxe-r1-pro).
+- **Lift-off.** Config byte 5 stores the level minus one. ZERO maps levels
+  1–11 to 0.7–1.7 mm for display only. The other eight new profiles show
+  raw levels until their scales are confirmed. Existing V2 profiles keep
+  their previous mappings and write restrictions.
 - **The receiver's own firmware** answers dongle command `136` (`0x88`). The
   tested 8K dongle reports `1.0.19` while the mouse reports `1.0.14`; both are
   now shown. After the 1.0.19 update the dongle's USB manufacturer string
@@ -257,9 +314,35 @@ sensor comes from ATK HUB's model table (see the reference cross-check above),
 which lists `1,3` as an Ultimate-tier mouse; the table calls that entry
 "ATK Ghost Ultimate" while the USB product string says "ATK A9 Ultimate".
 
-One value still does not match the older map: lift-off reads `6`, outside the
-known 1 mm / 2 mm / 0.7 mm codes, so the UI warns that the stored value is
-unmapped and locks lift-off changes.
+### Compx fine lift-off scale
+
+ATK HUB Web 3.2.38 [selects the fine scale](https://bpcdn.atkgear.com/hub-v3/production/3.2.38/static/SensorOffsetStage-DX8ZkGLT.js)
+for PAW3950Ultra and PAW3955MASTER. Its [lift-off control](https://bpcdn.atkgear.com/hub-v3/production/3.2.38/static/useDevice-BxUJL1w1.js)
+maps levels 1–11 to 0.7–1.7 mm. The [OpenMouse driver](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/hid.ts)
+also uses the checked pair at `0x000a`. ATK Control applies the scale only to
+curated V1 profiles with these sensors. Level 6 means 1.2 mm. Levels outside
+this range stay locked. Existing identity, profile and readback checks apply.
+Tests exercise all eleven levels with a simulated transport. Real hardware
+confirmation of the scale is pending. V2 keeps its own offset interpretation.
+
+### F1 Ultimate 2.0 inspection
+
+The [OpenMouse model list](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/products.ts)
+and HUB agree on Compx `1,8` and PAW3950Ultra. ATK Control uses the existing
+four-byte Ultra decoder for read-only inspection. Invalid system or stage data
+falls back to telemetry. Bitmouse `1,8` identifies an ATK ZERO + instead.
+
+### A9 Mini+ inspection
+
+Compx `1,52` matches the A9 Mini+ identified by both HUB and OpenMouse.
+The [HUB 3.2.38 controller](https://bpcdn.atkgear.com/hub-v3/production/3.2.38/static/filter-D1n9PaaP.js)
+and [OpenMouse codec](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/atk/index.ts)
+use six bytes per stage starting at `0x1b00`. The two little-endian axes store
+DPI minus one before optional doubling (flag bits 0 and 4). The six bytes
+must sum to `0x55` modulo 256. Unknown flags, invalid checksums or values
+outside 50–40000 DPI cause telemetry fallback. No stage writes are enabled.
+The similarly named `1,31` stays telemetry-only. The F1 V3 Ultimate+ uses
+its existing observed four-byte layout pending a separate hardware comparison.
 
 The wired link also proves the 1 kHz cable cap is only a default: the mouse
 itself reported 4000 Hz, so the wired ceiling is now
@@ -275,8 +358,8 @@ dongle, [issue #11](https://github.com/NasirA1991/atk-control/issues/11)):
   `10–42000` DPI range;
 - polling `8000 → 4000 → 8000 Hz` was written, read back and restored;
 - the owner reported settings changes surviving a reconnect on both links;
-- lift-off code `6` is still unmapped; the displayed `2.0 mm` after a write is
-  code `2`, not a mapping for the vendor's code `6`.
+- the older app displayed code `2` as 2.0 mm. The fine scale maps that code
+  to 0.8 mm and the original code `6` to 1.2 mm.
 
 ### Other 0xFF02 identities
 
@@ -409,7 +492,7 @@ These reports describe specific firmware and connections. See the [device list](
 
 CID/MID `1,37`, firmware `3.03`, `0xFF02`, 8K NANO receiver `373b:11fe`.
 
-ATK HUB 3.2.37 maps this exact identity to a PAW3950Ultra. The raw stage records are `27 27 00 07`, `4f 4f 00 b7`, `9f 9f 00 17` and `3f 3f 44 93`. They decode as 400/800/1600/3200 DPI under the ultra encoding; the generic step-50 fallback incorrectly reported 2000/4000/8000/16000. The report has four stages, six standard button records, a readable sensor-mode and rotation row, 8 ms debounce, Motion Sync on, 60 s sleep and lift-off level `6` (unmapped). ATK HUB marks this variant with `noZeroKeyDebounce` and disables DPI RGB, so ATK Control omits 0 ms debounce and hides lighting and stage colours.
+ATK HUB 3.2.37 maps this exact identity to a PAW3950Ultra. The raw stage records are `27 27 00 07`, `4f 4f 00 b7`, `9f 9f 00 17` and `3f 3f 44 93`. They decode as 400/800/1600/3200 DPI under the ultra encoding; the generic step-50 fallback incorrectly reported 2000/4000/8000/16000. The report has four stages, six standard button records, a readable sensor-mode and rotation row, 8 ms debounce, Motion Sync on, 60 s sleep and lift-off level `6` (1.2 mm). ATK HUB marks this variant with `noZeroKeyDebounce` and disables DPI RGB, so ATK Control omits 0 ms debounce and hides lighting and stage colours.
 
 On the receiver, reversible writes with read-back succeeded for polling (1000 to 500 to 1000 and 1000 to 8000 to 1000 Hz), stage 3 DPI (1600 to 1700 to 1600, plus separate X/Y values 1700/1800), active stage 2 to 3 to 2, stage count 4 to 5 to 4, button 4 (Back to Forward to Back) and the factory button reset, debounce, Motion Sync, sleep, ripple, straight-line correction, Basic/Competitive sensor mode, rotation (including 5 degrees) and profile 1 to 2 to 1. All tested values returned to their originals.
 
@@ -427,7 +510,7 @@ The owner in [issue #17](https://github.com/NasirA1991/atk-control/issues/17) co
 
 CID/MID `1,62`, firmware `1.21`, `0xFF02`, 8K dongle `373b:1278`.
 
-The report shows polling 8000 Hz, five stages (400/800/1600/3200/3200, active stage 2), lift-off 2.0 mm, debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation `0` / on, performance mode and the six standard button records. Polling up to 8 kHz, lift-off, debounce, Motion Sync, ripple, sleep, rotation, lighting, Basic/Competitive performance mode, profiles, DPI and stage colours are writable.
+The report shows polling 8000 Hz, five stages (400/800/1600/3200/3200, active stage 2), lift-off code 2 (0.8 mm on the fine scale, originally reported as 2.0 mm), debounce 4 ms, Motion Sync off, ripple on, sleep 60 s, rotation `0` / on, performance mode and the six standard button records. Polling up to 8 kHz, lift-off, debounce, Motion Sync, ripple, sleep, rotation, lighting, Basic/Competitive performance mode, profiles, DPI and stage colours are writable.
 
 The later raw report decodes the stage bytes (`07`/`0f`/`1f`/`3f`) as 400/800/1600/3200 under the step-50 table, matching the PAW3955 Master specification.
 

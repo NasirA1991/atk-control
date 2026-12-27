@@ -1,0 +1,293 @@
+Downloading sources
+Downloading https://files.pythonhosted.org/packages/f3/cc/23f24bc7cbfec3a0ab508b7e11bc98837d77a91445d5f666a8545353a147/dbus_python-1.5.1.tar.gz
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0100 200.6k 100 200.6k   0      0 751.2k      0                              0100 200.6k 100 200.6k   0      0 751.1k      0                              0100 200.6k 100 200.6k   0      0 751.0k      0                              0
+Initializing build dir
+Committing stage init to cache
+Starting build of io.github.atkcontrol.AtkControl
+========================================================================
+Building module dbus-python in /home/nasir/Projects/atk-refinement-011/.flatpak-builder/build/dbus-python-1
+========================================================================
+The Meson build system
+Version: 1.9.2
+Source dir: /run/build/dbus-python
+Build dir: /run/build/dbus-python/_flatpak_build
+Build type: native build
+Project name: dbus-python
+Project version: 1.5.1
+C compiler for the host machine: ccache cc (gcc 15.3.0 "cc (GCC) 15.3.0")
+C linker for the host machine: cc ld.bfd 2.47.20260726
+Host machine cpu family: x86_64
+Host machine cpu: x86_64
+Compiler for C supports arguments -fno-common: YES 
+Compiler for C supports arguments -Wno-missing-field-initializers: YES 
+Compiler for C supports arguments -Wno-declaration-after-statement: YES 
+Compiler for C supports arguments -Wno-inline: YES 
+Compiler for C supports arguments -Wno-redundant-decls: YES 
+Compiler for C supports arguments -Wno-switch-default: YES 
+Compiler for C supports arguments -Wno-write-strings: YES 
+Compiler for C supports arguments -Wcast-align: YES 
+Compiler for C supports arguments -Wdouble-promotion: YES 
+Compiler for C supports arguments -Wduplicated-cond: YES 
+Compiler for C supports arguments -Wfloat-equal: YES 
+Compiler for C supports arguments -Wformat-nonliteral: YES 
+Compiler for C supports arguments -Wformat-security: YES 
+Compiler for C supports arguments -Wformat=2: YES 
+Compiler for C supports arguments -Winit-self: YES 
+Compiler for C supports arguments -Wlogical-op: YES 
+Compiler for C supports arguments -Wmissing-declarations: YES 
+Compiler for C supports arguments -Wmissing-format-attribute: YES 
+Compiler for C supports arguments -Wmissing-include-dirs: YES 
+Compiler for C supports arguments -Wmissing-noreturn: YES 
+Compiler for C supports arguments -Wnull-dereference: YES 
+Compiler for C supports arguments -Wpacked: YES 
+Compiler for C supports arguments -Wpointer-arith: YES 
+Compiler for C supports arguments -Wshadow: YES 
+Compiler for C supports arguments -Wswitch-enum: YES 
+Compiler for C supports arguments -Wundef: YES 
+Compiler for C supports arguments -Wunused-but-set-variable: YES 
+Compiler for C supports arguments -Wjump-misses-init: YES 
+Compiler for C supports arguments -Wmissing-prototypes: YES 
+Compiler for C supports arguments -Wnested-externs: YES 
+Compiler for C supports arguments -Wold-style-definition: YES 
+Compiler for C supports arguments -Wpointer-sign: YES 
+Compiler for C supports arguments -Wstrict-prototypes: YES 
+Configuring _dbus-python-config.h using configuration
+
+Executing subproject dbus-gmain 
+
+dbus-gmain| Project name: dbus-gmain
+dbus-gmain| Project version: undefined
+dbus-gmain| C compiler for the host machine: ccache cc (gcc 15.3.0 "cc (GCC) 15.3.0")
+dbus-gmain| C linker for the host machine: cc ld.bfd 2.47.20260726
+dbus-gmain| Compiler for C supports arguments -fno-common: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wno-missing-field-initializers: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wcast-align: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wdouble-promotion: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wduplicated-branches: YES
+dbus-gmain| Compiler for C supports arguments -Wduplicated-cond: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wfloat-equal: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wformat-nonliteral: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wformat-security: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wformat=2: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Winit-self: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wlogical-op: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wmissing-declarations: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wmissing-format-attribute: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wmissing-include-dirs: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wmissing-noreturn: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wnull-dereference: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wpacked: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wpointer-arith: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wredundant-decls: YES
+dbus-gmain| Compiler for C supports arguments -Wshadow: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wswitch-default: YES
+dbus-gmain| Compiler for C supports arguments -Wswitch-enum: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wundef: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wunused-but-set-variable: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wwrite-strings: YES
+dbus-gmain| Compiler for C supports arguments -Wdeclaration-after-statement: YES
+dbus-gmain| Compiler for C supports arguments -Wjump-misses-init: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wmissing-prototypes: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wnested-externs: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wold-style-definition: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wpointer-sign: YES (cached)
+dbus-gmain| Compiler for C supports arguments -Wstrict-prototypes: YES (cached)
+dbus-gmain| Found pkg-config: YES (/usr/bin/pkg-config) 2.5.1
+dbus-gmain| Run-time dependency dbus-1 found: YES 1.16.6
+dbus-gmain| Run-time dependency glib-2.0 found: YES 2.88.4
+dbus-gmain| Run-time dependency gthread-2.0 found: YES 2.88.4
+dbus-gmain| Program dbus-run-session found: YES (/usr/bin/dbus-run-session)
+dbus-gmain| Build targets in project: 1
+dbus-gmain| Subproject dbus-gmain finished.
+
+Program python3 found: YES (/usr/bin/python)
+Dependency dbus-1 found: YES 1.16.6 (cached)
+Run-time dependency python found: YES 3.13
+Program /usr/bin/python found: NO (disabled by: doc )
+Program dbus-run-session skipped: feature tests disabled
+Program /usr/bin/python (gi) found: YES (/usr/bin/python) modules: gi
+Build targets in project: 3
+
+dbus-python 1.5.1
+
+  Subprojects
+    dbus-gmain: YES
+
+  User defined options
+    doc       : disabled
+    libdir    : /app/lib
+    prefix    : /app
+    tests     : disabled
+    wrap_mode : nodownload
+
+Found ninja-1.13.2 at /usr/bin/ninja
+[1/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_debug.c.o
+[2/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_generic.c.o
+[3/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_float.c.o
+[4/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_libdbusconn.c.o
+[5/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_exceptions.c.o
+[6/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_bytes.c.o
+[7/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_mainloop.c.o
+[8/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_unixfd.c.o
+[9/28] Compiling C object subprojects/dbus-gmain/libdbus-gmain.a.p/dbus-gmain.c.o
+[10/28] Linking static target subprojects/dbus-gmain/libdbus-gmain.a
+[11/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_bus.c.o
+[12/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_int.c.o
+[13/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_conn.c.o
+[14/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_abstract.c.o
+[15/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_pending-call.c.o
+[16/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_string.c.o
+[17/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_signature.c.o
+[18/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_module.c.o
+[19/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_conn-methods.c.o
+[20/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_validation.c.o
+[21/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_message-get-args.c.o
+[22/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_containers.c.o
+[23/28] Compiling C object _dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_glib_bindings_module.c.o
+[24/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_server.c.o
+[25/28] Linking target _dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so
+[26/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_message-append.c.o
+[27/28] Compiling C object _dbus_bindings.cpython-313-x86_64-linux-gnu.so.p/dbus_bindings_message.c.o
+[28/28] Linking target _dbus_bindings.cpython-313-x86_64-linux-gnu.so
+[0/1] Installing files
+Compiling '/app/lib/python3.13/site-packages/dbus/bus.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/connection.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/_compat.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/_dbus.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/decorators.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/exceptions.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/_expat_introspect_parser.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/gi_service.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/glib.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/__init__.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/lowlevel.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/proxies.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/server.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/service.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/types.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/mainloop/__init__.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/mainloop/glib.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/bus.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/connection.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/_compat.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/_dbus.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/decorators.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/exceptions.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/_expat_introspect_parser.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/gi_service.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/glib.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/__init__.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/lowlevel.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/proxies.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/server.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/service.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/types.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/mainloop/__init__.py'...
+Compiling '/app/lib/python3.13/site-packages/dbus/mainloop/glib.py'...
+Installing _dbus_bindings.cpython-313-x86_64-linux-gnu.so to /app/lib/python3.13/site-packages
+Installing _dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so to /app/lib/python3.13/site-packages
+Installing /run/build/dbus-python/include/dbus/dbus-python.h to /app/include/dbus-1.0/dbus
+Installing /run/build/dbus-python/dbus/bus.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/connection.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/_compat.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/_dbus.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/decorators.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/exceptions.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/_expat_introspect_parser.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/gi_service.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/glib.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/__init__.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/lowlevel.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/proxies.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/server.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/service.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/types.py to /app/lib/python3.13/site-packages/dbus
+Installing /run/build/dbus-python/dbus/mainloop/__init__.py to /app/lib/python3.13/site-packages/dbus/mainloop
+Installing /run/build/dbus-python/dbus/mainloop/glib.py to /app/lib/python3.13/site-packages/dbus/mainloop
+Installing /run/build/dbus-python/_flatpak_build/meson-private/dbus-python.pc to /app/lib/pkgconfig
+Running custom install script '/usr/bin/python /run/build/dbus-python/_flatpak_build/meson-private/pycompile.py python-3.13-installed.json 0'
+Running custom install script '/usr/bin/python /run/build/dbus-python/_flatpak_build/meson-private/pycompile.py python-3.13-installed.json 0'
+Recording license file COPYING
+compressing debuginfo in: /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/python3.13/site-packages/_dbus_bindings.cpython-313-x86_64-linux-gnu.so
+processing: /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/python3.13/site-packages/_dbus_bindings.cpython-313-x86_64-linux-gnu.so
+[28] .debug_aranges compressed -> .zdebug_aranges (1536 => 457 29.75%)
+[29] .debug_info compressed -> .zdebug_info (248438 => 111681 44.95%)
+[30] .debug_abbrev compressed -> .zdebug_abbrev (27091 => 5866 21.65%)
+[31] .debug_line compressed -> .zdebug_line (66854 => 21660 32.40%)
+[32] .debug_str compressed -> .zdebug_str (21594 => 6708 31.06%)
+[33] .debug_line_str compressed -> .zdebug_line_str (1811 => 644 35.56%)
+[34] .debug_loclists compressed -> .zdebug_loclists (76348 => 31220 40.89%)
+[35] .debug_rnglists compressed -> .zdebug_rnglists (9840 => 4572 46.46%)
+[38] Updating section string table
+stripping /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/python3.13/site-packages/_dbus_bindings.cpython-313-x86_64-linux-gnu.so to /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/debug/lib/python3.13/site-packages/_dbus_bindings.cpython-313-x86_64-linux-gnu.so.debug
+compressing debuginfo in: /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/python3.13/site-packages/_dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so
+processing: /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/python3.13/site-packages/_dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so
+[28] .debug_aranges compressed -> .zdebug_aranges (224 => 89 39.73%)
+[29] .debug_info compressed -> .zdebug_info (20378 => 10791 52.95%)
+[30] .debug_abbrev compressed -> .zdebug_abbrev (2711 => 1018 37.55%)
+[31] .debug_line compressed -> .zdebug_line (4619 => 2127 46.05%)
+[32] .debug_str compressed -> .zdebug_str (8309 => 3372 40.58%)
+[33] .debug_line_str compressed -> .zdebug_line_str (1045 => 434 41.53%)
+[34] .debug_loclists compressed -> .zdebug_loclists (5217 => 2211 42.38%)
+[35] .debug_rnglists compressed -> .zdebug_rnglists (610 => 387 63.44%)
+[38] Updating section string table
+stripping /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/python3.13/site-packages/_dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so to /home/nasir/Projects/atk-refinement-011/flatpak-build/files/lib/debug/lib/python3.13/site-packages/_dbus_glib_bindings.cpython-313-x86_64-linux-gnu.so.debug
+Committing stage build-dbus-python to cache
+========================================================================
+Building module atk-control in /home/nasir/Projects/atk-refinement-011/.flatpak-builder/build/atk-control-1
+========================================================================
+Running: install -d /app/share/atk-control
+Running: cp -r atk_control data /app/share/atk-control/
+Running: find /app/share/atk-control -name __pycache__ -type d -prune -exec rm -rf {} +
+Running: install -Dm755 packaging/flatpak/atk-control.sh /app/bin/atk-control
+Running: install -Dm755 packaging/flatpak/atkctl /app/bin/atkctl
+Running: install -Dm644 packaging/flatpak/launcher.py /app/share/atk-control/launcher.py
+Running: install -Dm644 data/applications/io.github.atkcontrol.AtkControl.desktop /app/share/applications/io.github.atkcontrol.AtkControl.desktop
+Running: install -Dm644 data/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml /app/share/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml
+Running: install -Dm644 data/icons/hicolor/scalable/apps/atk-control.svg /app/share/icons/hicolor/scalable/apps/atk-control.svg
+Running: install -Dm644 LICENSE /app/share/licenses/atk-control/LICENSE
+Running: install -Dm644 data/icons/hicolor/scalable/apps/atk-control.svg /app/share/icons/hicolor/scalable/apps/io.github.atkcontrol.AtkControl.svg
+Running: install -Dm644 data/icons/hicolor/256x256/apps/atk-control.png /app/share/icons/hicolor/256x256/apps/atk-control.png
+Running: install -Dm644 data/icons/hicolor/256x256/apps/atk-control.png /app/share/icons/hicolor/256x256/apps/io.github.atkcontrol.AtkControl.png
+Recording license file LICENSE
+Committing stage build-atk-control to cache
+Cleaning up
+Running appstreamcli compose
+Only accepting components: io.github.atkcontrol.AtkControl, io.github.atkcontrol.AtkControl.desktop
+Processing directory: /home/nasir/Projects/atk-refinement-011/flatpak-build/files
+Composing metadata...
+
+(process:3669399): VIPS-WARNING **: 22:46:49.165: unable to load "/usr/lib/vips-modules-8.19/vips-heif.so" -- libheif.so.1: cannot open shared object file: No such file or directory
+
+(process:3669399): VIPS-WARNING **: 22:46:49.166: unable to load "/usr/lib/vips-modules-8.19/vips-magick.so" -- libMagickCore-7.Q16HDRI.so.10: cannot open shared object file: No such file or directory
+
+(process:3669399): VIPS-WARNING **: 22:46:49.166: unable to load "/usr/lib/vips-modules-8.19/vips-openslide.so" -- libopenslide.so.1: cannot open shared object file: No such file or directory
+Success!
+Committing stage cleanup to cache
+Finishing app
+Exporting share/applications/io.github.atkcontrol.AtkControl.desktop
+Not exporting share/icons/hicolor/scalable/apps/atk-control.svg, non-allowed export filename
+Exporting share/icons/hicolor/scalable/apps/io.github.atkcontrol.AtkControl.svg
+Not exporting share/icons/hicolor/256x256/apps/atk-control.png, non-allowed export filename
+Exporting share/icons/hicolor/256x256/apps/io.github.atkcontrol.AtkControl.png
+Exporting share/metainfo/io.github.atkcontrol.AtkControl.metainfo.xml
+Please review the exported files and the metadata
+Committing stage finish to cache
+Exporting io.github.atkcontrol.AtkControl to repo
+Commit: 96fd24974609539b9466adfe9dd3d88d39e8e23928c85a8df533cd6d9ab23da1
+Metadata Total: 143
+Metadata Written: 68
+Content Total: 104
+Content Written: 92
+Content Bytes Written: 1565251 (1.6 MB)
+Exporting io.github.atkcontrol.AtkControl.Debug to repo
+Commit: 04b8c46a306285f83bee814f80de32333c21bde258af87d71443c5463848dd4d
+Metadata Total: 31
+Metadata Written: 13
+Content Total: 34
+Content Written: 33
+Content Bytes Written: 661825 (661.8 kB)
+Pruning cache
+built /tmp/atk-refine-fp/bundle/atk-control-0.10.0-x86_64.flatpak

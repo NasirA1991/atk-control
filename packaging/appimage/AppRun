@@ -4,6 +4,6 @@
 # fully self-contained build.
 if [ "${1:-}" = "atkctl" ]; then
     shift
-    exec python3 "$APPDIR/usr/share/atk-control/cli.py" "$@"
+    exec python3 -I "$APPDIR/usr/share/atk-control/cli.py" "$@"
 fi
-exec python3 "$APPDIR/usr/share/atk-control/launcher.py" "$@"
+exec python3 -I "$APPDIR/usr/share/atk-control/launcher.py" "$@"

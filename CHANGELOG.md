@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.11.0 — 2026-12-27
+
+### Game Profiles (Beta)
+
+- Link games to the four onboard slots. Set a default for new games, override individual titles, or choose **Keep current** for exceptions.
+- Scan installed games on native Linux, including direct non-Steam shortcuts. Search by title and filter by launcher, store or assigned profile.
+- Choose **Ask me** for suggestions or **Switch** for supported Steam games and native executables. Detection is off by default. Wine, ROM and Steam scope matches offer suggestions only.
+- Start a temporary session and choose whether to keep the current slot or restore the starting slot. Interrupted switches can be reviewed on the next launch.
+- Use manual sessions and optional GameMode switching on native Linux and Flatpak. Flatpak cannot scan host libraries or watch individual games.
+
+[Read the illustrated Game Profiles guide](docs/GAME_PROFILES.md)
+
+### Mouse settings and hardware
+
+- Switch profiles from **Overview** and give each slot a local name.
+- Enable DPI and profile notifications separately under **Preferences**.
+- Adjust **Ultra Long Range Mode** on supported mice under **Performance**.
+- Keep the active DPI stage when removing another stage and check the live layout before edits.
+- Scroll over Sensor rotation without changing the angle.
+- Inspect nine additional Bitmouse variants in read-only mode, including ATK ZERO with lift-off readings in 0.1 mm steps.
+- Inspect the **ATK F1 Ultimate 2.0** and **ATK A9 Mini+** on compatible Compx connections in read-only mode.
+- Use corrected lift-off distances from 0.7 to 1.7 mm in 0.1 mm steps on supported Compx PAW3950 Ultra and PAW3955 Master mice.
+- Fix device permissions from the connection screen.
+
 ## 0.10.4 — 2026-12-26
 
 - Verified the **VXE R1 S NK** mouse over its USB cable and 1K receiver.

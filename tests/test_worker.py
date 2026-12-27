@@ -13,6 +13,7 @@ from atk_control import devices
 from atk_control.controller import PersistenceUncertain
 from atk_control.protocol import DeviceInfo, PermissionDenied, ProtocolError
 from atk_control.state import MouseState
+from atk_control.view_state import FORCE_STATE_REFRESH
 from atk_control.worker import (
     OPERATIONS,
     DemoWorker,
@@ -147,6 +148,45 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertTrue(any("read-only" in message for message in toasts))
         self.assertTrue(states)
 
+    def test_range_probe_is_opt_in_and_never_commits(self) -> None:
+        states = []
+        worker = DeviceWorker(
+            lambda state, _changed: states.append(state),
+            lambda *_: None,
+        )
+        controller = Mock()
+        controller.read_only = False
+        controller.caps = devices.default_capabilities()
+        controller.probe_features.return_value = True
+        controller.state = MouseState(
+            ultra_long_range=False,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
+        )
+        worker._controller = controller
+        worker.submit("probe_ultra_long_range")
+        worker._apply_pending()
+        controller.probe_features.assert_called_once_with(strict=False)
+        controller.commit_settings.assert_not_called()
+        self.assertTrue(states)
+
+    def test_range_write_does_not_trigger_a_profile_commit(self) -> None:
+        worker = DeviceWorker(lambda *_: None, lambda *_: None)
+        controller = Mock()
+        controller.read_only = False
+        controller.caps = devices.default_capabilities()
+        controller.set_ultra_long_range.return_value = True
+        controller.state = MouseState(
+            ultra_long_range=True,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
+        )
+        worker._controller = controller
+        worker.submit("ultra_long_range", True)
+        worker._apply_pending()
+        controller.set_ultra_long_range.assert_called_once_with(True)
+        controller.commit_settings.assert_not_called()
+
     def test_permission_denied_during_write_sets_permission_state(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()
@@ -225,6 +265,60 @@ class WorkerSafetyTests(unittest.TestCase):
         worker._disconnect.assert_called_once()
         self.assertIn("offline", worker._disconnect.call_args.args[0].lower())
 
+    def test_receiver_waits_for_full_settings_before_resuming(self) -> None:
+        for online in (False, None):
+            with self.subTest(online=online):
+                publish, link = Mock(), Mock()
+                worker = DeviceWorker(publish, link)
+                controller = Mock(path="/dev/test")
+                controller.info.is_receiver = True
+                worker._controller = controller
+                worker._state = MouseState(profile=2, feature_access={"dpi": "writable"})
+                worker._last_full = time.monotonic()
+                controller.read_live.return_value = MouseState(receiver_online=online)
+                awake = MouseState(profile=3, receiver_online=True)
+                controller.read_full.return_value = awake
+                with patch("atk_control.worker.os.path.exists", return_value=True):
+                    worker.submit("set_profile", 4)
+                    self.assertFalse(worker._poll())
+                    publish.assert_not_called()
+                    self.assertTrue(worker.waiting_for_mouse)
+                    self.assertFalse(worker.state.can_write("dpi"))
+                    worker.submit("set_profile", 1)
+                    self.assertFalse(worker._pending)
+                    self.assertTrue(worker._poll())
+                controller.read_full.assert_called_once()
+                self.assertFalse(worker.waiting_for_mouse)
+                link.assert_called_with(True, None)
+                publish.assert_called_once_with(awake, set())
+
+    def test_sleep_reconnect_rejects_partial_snapshot_until_receiver_removed(self) -> None:
+        publish = Mock()
+        worker = DeviceWorker(publish, Mock())
+        controller = Mock(path="/dev/test")
+        info = controller.info
+        info.path = controller.path
+        info.is_receiver = True
+        info.product_id = 0
+        info.product_name = "Test receiver"
+        worker._controller = controller
+        worker._state = MouseState(profile=1, via_receiver=True)
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            worker._disconnect("Mouse asleep")
+        self.assertTrue(worker.waiting_for_mouse)
+        controller.open.side_effect = [
+            MouseState(receiver_online=False), MouseState(receiver_online=None)
+        ]
+        with patch("atk_control.worker.discover", side_effect=[[info], [info], []]), (
+            patch("atk_control.worker.controller_for", return_value=controller)
+        ):
+            self.assertFalse(worker._connect())
+            self.assertFalse(worker._connect())
+            self.assertTrue(worker.waiting_for_mouse)
+            self.assertFalse(worker._connect())
+            self.assertFalse(worker.waiting_for_mouse)
+        publish.assert_not_called()
+
     def test_offline_paired_mouse_disconnects_after_two_polls(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()
@@ -233,6 +327,7 @@ class WorkerSafetyTests(unittest.TestCase):
         controller.read_live.return_value = MouseState(
             model_name="VXE R1 Pro", receiver_online=False, battery=90
         )
+        controller.read_full.return_value = controller.read_live.return_value
         worker._controller = controller
         worker._last_full = time.monotonic()
         worker._disconnect = Mock()
@@ -496,6 +591,47 @@ class SaveAndReportTests(unittest.TestCase):
         self.assertFalse(any("not saved to onboard memory" in toast for toast in toasts))
         self.assertTrue(worker._force_full)
 
+    def test_report_probes_and_records_the_range_state(self) -> None:
+        controller = Mock()
+        controller.read_only = False
+        controller.path = "/dev/hidraw-test"
+        controller.caps = devices.default_capabilities()
+        initial = MouseState(
+            feature_access={"ultra_long_range": "unavailable"},
+            feature_reasons={"ultra_long_range": "not probed yet"},
+        )
+        probed = MouseState(
+            feature_access={"ultra_long_range": "writable"},
+            ultra_long_range=True,
+            ultra_long_range_checked=True,
+            ultra_long_range_reply_length=10,
+        )
+        controller.state = initial
+        controller.read_full.return_value = initial
+        controller.collect_raw_registers.return_value = {}
+
+        def probe(*, strict=True):
+            self.assertFalse(strict)
+            controller.state = probed
+            return True
+
+        controller.probe_features.side_effect = probe
+        toasts = []
+        worker = DeviceWorker(
+            lambda _state, _changed: None,
+            lambda *_: None,
+            toasts.append,
+        )
+        worker._controller = controller
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "report.md"
+            worker._write_support_report(str(target))
+            text = target.read_text(encoding="utf-8")
+        controller.probe_features.assert_called_once_with(strict=False)
+        self.assertIn("Ultra Long Range Mode: on", text)
+        self.assertIn("Ultra Long Range reply length: 10", text)
+        self.assertTrue(any("Support report saved" in toast for toast in toasts))
+
     def test_report_queue_writes_each_privacy_mode(self) -> None:
         controller = _BankedController()
         toasts = []
@@ -676,6 +812,18 @@ class RefreshSemanticsTests(unittest.TestCase):
         self.assertIn("write", controller.calls)
         self.assertTrue(worker._force_full)
 
+    def test_recovery_marks_the_unchanged_state_for_redraw(self) -> None:
+        changes: list[set[str]] = []
+        worker = DeviceWorker(
+            lambda _state, changed: changes.append(changed),
+            lambda *_: None,
+        )
+        controller = _ReadController()
+        worker._controller = controller
+        worker._store_state(MouseState())
+        self.assertTrue(worker._recover_state(controller))
+        self.assertIn(FORCE_STATE_REFRESH, changes[-1])
+
     def test_lightweight_refresh_does_a_live_read_only(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = _ReadController()
@@ -827,6 +975,13 @@ class DemoWorkerTests(unittest.TestCase):
         self.assertFalse(self.worker.state.ripple_control)
         self.assertTrue(self.worker.state.straight_line)
 
+    def test_ultra_long_range(self) -> None:
+        self.assertFalse(self.worker.state.ultra_long_range)
+        self.assertTrue(self.worker.state.ultra_long_range_checked)
+        self.worker.submit("ultra_long_range", True)
+        self.assertTrue(self.worker.state.ultra_long_range)
+        self.assertEqual(self.worker.state.ultra_long_range_reply_length, 10)
+
     def test_profile(self) -> None:
         self.worker.submit("profile", 3)
         self.assertEqual(self.worker.state.profile, 3)
@@ -836,6 +991,48 @@ class DemoWorkerTests(unittest.TestCase):
         self.assertEqual(len(devices), 1)
         self.assertEqual(self.worker.device_path, "/dev/hidraw-demo")
         self.worker.select_device("/dev/hidraw-demo")
+
+    def test_demo_guarded_transition_matches_the_worker_contract(self) -> None:
+        outcomes = []
+        self.assertTrue(self.worker.can_switch_profiles)
+        self.assertTrue(self.worker.request_profile_transition(
+            session_id="demo-start",
+            action="start",
+            target=4,
+            generation=self.worker.generation,
+            source="manual",
+            callback=outcomes.append,
+        ))
+        self.assertEqual(self.worker.state.profile, 4)
+        self.assertEqual(outcomes[-1].status, "applied")
+        self.assertEqual(outcomes[-1].baseline_profile, 2)
+        self.assertTrue(outcomes[-1].write_attempted)
+        self.assertTrue(self.worker.request_profile_transition(
+            session_id="demo-start",
+            action="restore",
+            target=2,
+            expected_current=4,
+            generation=self.worker.generation,
+            source="manual",
+            callback=outcomes.append,
+        ))
+        self.assertEqual(self.worker.state.profile, 2)
+        self.assertEqual(outcomes[-1].status, "applied")
+        self.assertFalse(self.worker.request_profile_transition(
+            session_id="demo-bad",
+            action="restore",
+            target=1,
+            expected_current=None,
+            generation=self.worker.generation,
+            source="manual",
+            callback=outcomes.append,
+        ))
+
+    def test_demo_submit_reports_manual_intent(self) -> None:
+        methods = []
+        self.worker.on_manual_intent = methods.append
+        self.worker.submit("polling", 4000)
+        self.assertEqual(methods, ["polling"])
 
     def test_support_report(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

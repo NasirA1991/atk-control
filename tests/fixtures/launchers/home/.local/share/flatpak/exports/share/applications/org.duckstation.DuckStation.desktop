@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=DuckStation
+Icon=org.duckstation.DuckStation
+Exec=duckstation-qt %f
+Categories=Game;Emulator;Qt;

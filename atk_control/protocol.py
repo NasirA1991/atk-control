@@ -71,6 +71,14 @@ V2_CMD_READ_DONGLE_VERSION = 0x88
 V2_CMD_READ_ONLINE = 0x81
 V2_CMD_READ_FEATURES = 0xB1
 
+# Retry only known reads. A timed-out write may already have reached the
+# mouse, and a shared receiver may have changed targets before the retry.
+_V2_RETRYABLE_READS = frozenset({
+    V2_CMD_READ_CONFIG, V2_CMD_READ_CHARGING, V2_CMD_READ_MEMORY,
+    V2_CMD_READ_IDENTITY, V2_CMD_READ_FIRMWARE, V2_BATTERY_CMD,
+    V2_CMD_READ_DONGLE_VERSION, V2_CMD_READ_ONLINE, V2_CMD_READ_FEATURES,
+})
+
 CMD_READ_EEPROM = 0x08
 CMD_WRITE_EEPROM = 0x07
 CMD_BATTERY = 0x04
@@ -80,11 +88,17 @@ CMD_CURRENT_PROFILE = 0x0E
 CMD_SET_PROFILE = 0x0F
 CMD_RECEIVER_ONLINE = 0x03
 CMD_RECEIVER_PAIR_STATUS = 0x06
+# ATK HUB calls this feature FarDistance ("Ultra Long Range Mode").  The
+# Compx filter uses command 23 to read one state byte and command 22 to set
+# it.  The Bitmouse V2 command table uses different meanings for these IDs.
+CMD_FAR_DISTANCE = 0x17
+CMD_SET_FAR_DISTANCE = 0x16
 
 # EEPROM map shared by the family.
 ADDR_SYSTEM = 0x0000
 ADDR_LIFT_OFF = 0x000A
 ADDR_DPI_BASE = 0x000C
+ADDR_MASTER_DPI_BASE = 0x1B00
 ADDR_STAGE_COLOR_BASE = 0x002C
 ADDR_DPI_LIGHT = 0x004C
 ADDR_ADVANCED = 0x00A9
@@ -101,6 +115,7 @@ RECEIVER_CEILINGS: dict[int, int] = {
     0x1031: 8000,  # ATK 8K Dongle Light
     0x111A: 8000,
     0x111B: 8000,
+    0x1155: 8000,  # ATK ZERO receiver
     0x1159: 8000,
     0x115E: 8000,
     0x11A7: 8000,
@@ -139,6 +154,7 @@ RECEIVER_CEILINGS: dict[int, int] = {
 # device database.  Unknown ids fall back to the USB product string.
 RECEIVER_NAMES: dict[int, str] = {
     0x1040: "MAD 8K Dongle",
+    0x1155: "ATK ZERO Receiver",
     0x101A: "ATK 1K Dongle",
     0x101B: "ATK 8K Dongle",
     0x10C9: "ATK NearLink Dongle",
@@ -318,6 +334,39 @@ def decode_report(raw: bytes) -> bytes | None:
     return None
 
 
+def far_distance_from_reply(reply: bytes) -> tuple[bool, int]:
+    """Decode the provisional Compx Ultra Long Range reply.
+
+    The HUB getter reads the first data byte and the setter advertises a
+    ten-byte data area.  The first MAD R+ capture declared ten; accept the
+    reviewed 1-10 range until more V1 models are captured, and record the
+    declared width.  A zero declared length is missing data, not "off"; an
+    explicit first byte of 0 or 1 is the only accepted switch value.
+    """
+    if len(reply) < PAYLOAD_SIZE or reply[0] != CMD_FAR_DISTANCE or reply[1] != 0:
+        raise ProtocolError("unexpected Ultra Long Range reply")
+    length = reply[4]
+    if not 1 <= length <= MAX_EEPROM_CHUNK:
+        raise ProtocolError(
+            f"invalid Ultra Long Range reply length {length}"
+        )
+    value = reply[5]
+    if value not in (0, 1):
+        raise ProtocolError(f"unexpected Ultra Long Range value {value}")
+    return bool(value), length
+
+
+def build_far_distance(enabled: bool) -> bytes:
+    """Build the vendor SetFarDistanceMode frame.
+
+    The HUB declares a ten-byte data area and writes only its first byte.
+    """
+    body = bytes(
+        (0, 0, 0, MAX_EEPROM_CHUNK, 1 if enabled else 0)
+    ) + bytes(MAX_EEPROM_CHUNK - 1)
+    return build_frame(CMD_SET_FAR_DISTANCE, body)
+
+
 def decode_pair(value: int, check: int) -> int | None:
     if (value + check) & 0xFF != CHECKSUM_TOTAL:
         return None
@@ -366,6 +415,15 @@ def pack_dpi_stage(x: int, y: int, family: str = "step50") -> bytes:
     mode = ((yn & 0x0F) << 4) | (xn & 0x0F)
     total = (xb + yb + mode) & 0xFF
     return bytes((xb, yb, mode, (CHECKSUM_TOTAL - total) & 0xFF))
+
+
+def unpack_master_dpi_stage(data: bytes) -> tuple[int, int] | None:
+    """Decode a six-byte A9 Mini+ stage. Unknown flag bits invalidate the row."""
+    if len(data) != 6 or sum(data) & 0xFF != CHECKSUM_TOTAL or data[4] & ~0x11:
+        return None
+    x = (int.from_bytes(data[:2], "little") + 1) * (2 if data[4] & 1 else 1)
+    y = (int.from_bytes(data[2:4], "little") + 1) * (2 if data[4] & 0x10 else 1)
+    return x, y
 
 
 def unpack_dpi_stage(data: bytes, family: str = "step50") -> tuple[int, int] | None:
@@ -452,6 +510,10 @@ class DeviceInfo:
     unsupported_reason: str = ""
     usage_pages: tuple[int, ...] = ()
     report_ids: tuple[int, ...] = ()
+    # HID_UNIQ is used only as a local enrollment hint.  It is deliberately
+    # absent from diagnostics, CLI JSON and mouse state snapshots.  Receivers
+    # commonly report an empty value.
+    unique_id: str = ""
 
     @property
     def hidraw_name(self) -> str:
@@ -639,6 +701,7 @@ def discover_all(
                 unsupported_reason="" if supported else _unsupported_descriptor_reason(descriptor),
                 usage_pages=_descriptor_usage_pages(descriptor),
                 report_ids=_descriptor_report_ids(descriptor),
+                unique_id=uevent.get("HID_UNIQ", "").strip(),
             )
         )
     # A receiver and the directly cabled mouse can both be present; the worker
@@ -672,6 +735,7 @@ class CompxTransport:
         self.fd = -1
         self.last_error: str | None = None
         self._bcd = ""
+        self.fixed_status_rf = False
         self._device_lock: DeviceLock | None = None
         self.lock_scope = lock_scope
 
@@ -819,6 +883,18 @@ class CompxTransport:
 
         return self._exchange(build_frame(cmd), matches, retries=attempts)
 
+    def read_far_distance(self) -> tuple[bool, int]:
+        """Read Ultra Long Range Mode without retrying an unverified command."""
+        reply = self._simple_command(CMD_FAR_DISTANCE, attempts=1)
+        return far_distance_from_reply(reply)
+
+    def set_far_distance(self, enabled: bool) -> None:
+        """Set Ultra Long Range Mode once and require the device acknowledgement."""
+        def matches(reply: bytes) -> bool:
+            return reply[0] == CMD_SET_FAR_DISTANCE and reply[1] == 0
+
+        self._exchange(build_far_distance(bool(enabled)), matches, retries=1)
+
     def read_battery(self) -> dict[str, int | bool | None]:
         reply = self._simple_command(CMD_BATTERY)
         length = min(reply[4], 10)
@@ -860,20 +936,32 @@ class CompxTransport:
         frame[5] = profile
         frame[15] = 0
         frame[15] = checksum(bytes(frame[:15]))
-        self._exchange(bytes(frame), lambda reply: reply[0] == CMD_SET_PROFILE and reply[1] == 0)
+        self._exchange(
+            bytes(frame),
+            lambda reply: reply[0] == CMD_SET_PROFILE and reply[1] == 0,
+            retries=1,
+        )
 
     def receiver_online(self) -> dict | None:
         try:
             reply = self._simple_command(CMD_RECEIVER_ONLINE)
         except ProtocolError:
             return None
-        data = reply[5:5 + max(4, reply[4])]
-        if len(data) < 4:
+        # Most short replies only establish presence. The verified MAD 8K
+        # layout declares the status byte alone but carries fixed RF fields
+        # immediately after it (ATK HUB GetWirelessMouseOnline).
+        if not 1 <= reply[4] <= 10:
             return None
+        data = reply[5:5 + reply[4]]
+        if (len(reply) == PAYLOAD_SIZE and reply[:6] == b"\x03\0\0\0\x01\x01"
+                and self.fixed_status_rf and reply[9:15] == bytes(6)
+                and report_is_valid(REPORT_ID, reply)
+                and reply[6:9] not in (bytes(3), b"\xff" * 3)):
+            data = reply[5:9]
         return {
             "online": data[0] == 1,
             "status": data[0],
-            "rf_id": bytes((data[3], data[2], data[1])).hex(" ").upper(),
+            "rf_id": data[1:4][::-1].hex(" ").upper() if len(data) >= 4 else "",
         }
 
 
@@ -909,7 +997,8 @@ class V2Transport(CompxTransport):
         if target is None:
             target = V2_TARGET_MOUSE if self.wireless else V2_TARGET_DONGLE
         last: ProtocolError | None = None
-        for _attempt in range(3):
+        attempts = 3 if command in _V2_RETRYABLE_READS else 1
+        for _attempt in range(attempts):
             self.drain(0.01)
             self._write_report(
                 build_v2_frame(command, param_length, command_length,
@@ -1012,7 +1101,8 @@ class V2Transport(CompxTransport):
 
     def read_config(self) -> bytes:
         payload = self._command(V2_CMD_READ_CONFIG, 20, 18)
-        if len(payload) < 18:
+        # The controller still requires 18 bytes for all writable profiles.
+        if len(payload) < 17:
             raise ProtocolError("short v2 configuration reply")
         return payload
 
