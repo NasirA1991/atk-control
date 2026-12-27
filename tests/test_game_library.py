@@ -172,6 +172,95 @@ class SteamLibraryTests(unittest.TestCase):
         self.assertIn("Some Steam library metadata could not be read.", warnings)
 
 
+class SteamShortcutTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        desktop = patch("atk_control.game_library._desktop_application_dirs", return_value=[])
+        desktop.start()
+        self.addCleanup(desktop.stop)
+        self.file = self.home / ".local/share/Steam/userdata/123/config/shortcuts.vdf"
+        self.file.parent.mkdir(parents=True)
+        self.exe = self.home / "Game with spaces.exe"
+        self.exe.touch()
+
+    def entry(self, path, name="Example", hidden=False):
+        return (b'\x000\0\x02appid\0\x01\x00\x00\xff\x01AppName\0' + name.encode()
+                + b'\0\x01Exe\0"' + os.fsencode(path) + b'"\0\x01icon\0example-icon\0'
+                + b'\x01LaunchOptions\0--secret\0\x02IsHidden\0' + int(hidden).to_bytes(4, 'little')
+                + b'\0tags\0\x010\0Test\0\x08\x08')
+
+    def scan(self, *entries):
+        self.file.write_bytes(b'\0shortcuts\0' + b''.join(entries) + b'\x08\x08')
+        return scan_installed_games(home=self.home, env={})
+
+    def test_imports_direct_files_once_and_ignores_launch_options(self):
+        from atk_control.game_files import suggestion_only
+
+        native = self.home / "native"
+        native.touch()
+        result = self.scan(self.entry(self.exe), self.entry(self.exe), self.entry(native, "Linux"))
+        self.assertFalse(result.warnings)
+        self.assertEqual(len(result.games), 2)
+        win, linux = result.games
+        self.assertEqual(win.source, "Steam shortcut")
+        self.assertEqual(win.icon, {"kind": "theme", "value": "example-icon"})
+        self.assertEqual(win.context_path, str(self.exe))
+        self.assertEqual(win.provider, "desktop")
+        self.assertTrue(suggestion_only(win.context_path))
+        self.assertFalse(suggestion_only(linux.context_path))
+        self.assertNotIn("--secret", repr(result))
+        self.assertEqual(self.scan(self.entry(self.exe, "Renamed")).games[0].id, win.id)
+
+    def test_skips_shared_runners_missing_hidden_and_relative_paths(self):
+        runner = self.home / "flatpak"
+        runner.touch()
+        result = self.scan(self.entry(runner), self.entry(self.exe, hidden=True),
+                           self.entry("game.exe"), self.entry(self.home / "missing"))
+        self.assertEqual(result.games, ())
+        self.assertFalse(result.warnings)
+
+    def test_invalid_binary_marks_scan_incomplete_and_symlink_is_not_read(self):
+        for damaged in (b'\0shortcuts\0\x000\0\x01Exe\0oops', b'\0shortcuts\0\x07',
+                        b'\0shortcuts\0' + self.entry(self.exe) + b'\x08junk'):
+            self.file.write_bytes(damaged)
+            result = scan_installed_games(home=self.home, env={})
+            self.assertTrue(result.warnings)
+            self.assertFalse(result.games)
+        self.file.unlink()
+        self.file.symlink_to(self.exe)
+        self.assertTrue(scan_installed_games(home=self.home, env={}).warnings)
+
+    def test_same_file_keeps_faugus_entry_and_manual_override(self):
+        from atk_control.game_profiles import GameProfileStore
+
+        store = GameProfileStore.load(self.home / "profiles.json")
+        shortcuts = self.scan(self.entry(self.exe)).games
+        self.assertTrue(store.merge_scan(shortcuts))
+        self.assertTrue(store.edit_game(shortcuts[0].id, title="My game"))
+        config = self.home / ".local/share/faugus-launcher/games.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps([dict(title="Other", gameid="example", path=str(self.exe))]))
+        games = self.scan(self.entry(self.exe)).games
+        self.assertEqual([game.source for game in games], ["Faugus"])
+        self.assertTrue(store.merge_scan(games))
+        self.assertEqual(store.game_count(), 1)
+        self.assertEqual(store.game(games[0].id).title, "My game")
+        self.assertTrue(store.merge_scan(shortcuts))
+        self.assertEqual(store.game_count(), 1)
+        self.assertEqual(store.game(shortcuts[0].id).title, "My game")
+
+    def test_manual_game_with_matching_path_is_left_alone(self):
+        from atk_control.game_profiles import GameProfileStore
+
+        store = GameProfileStore.load(self.home / "profiles.json")
+        key = store.add_manual_game("Custom", context_path=str(self.exe))
+        self.assertTrue(store.merge_scan(self.scan(self.entry(self.exe)).games))
+        self.assertEqual(store.game_count(), 1)
+        self.assertTrue(store.game(key).manual)
+
+
 class DesktopLibraryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()

@@ -778,6 +778,117 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _shortcut_rows(data: bytes) -> list[dict[bytes, bytes]]:
+    """Read Steam's binary KeyValues subset, retaining only inventory fields."""
+    offset = 0
+    rows: list[dict[bytes, bytes]] = []
+
+    def string() -> bytes:
+        nonlocal offset
+        end = data.index(b"\0", offset)
+        value = data[offset:end]
+        offset = end + 1
+        return value
+
+    def read_object(depth: int, row: dict[bytes, bytes]) -> None:
+        nonlocal offset
+        while offset < len(data):
+            kind = data[offset]
+            offset += 1
+            if kind == 8:
+                return
+            key = string().lower()
+            if kind == 0:
+                if depth == 0 and key.isdigit() and len(rows) < 4096:
+                    entry: dict[bytes, bytes] = {}
+                    read_object(1, entry)
+                    rows.append(entry)
+                elif depth == 1 and key == b"tags":
+                    read_object(2, {})
+                else:
+                    raise ValueError("Unsupported shortcut structure")
+            elif kind in (1, 2) and depth:
+                if kind == 1:
+                    value = string()
+                else:
+                    value = data[offset:offset + 4]
+                    offset += 4
+                if depth == 1 and key in (b"appname", b"exe", b"icon", b"ishidden"):
+                    if key in row or (kind == 2) != (key == b"ishidden"):
+                        raise ValueError("Invalid shortcut field")
+                    row[key] = value
+            else:
+                raise ValueError("Unsupported shortcut type")
+        raise ValueError("Truncated shortcut list")
+
+    if not data.startswith(b"\x00shortcuts\x00"):
+        raise ValueError("Invalid shortcut list")
+    offset = len(b"\x00shortcuts\x00")
+    read_object(0, {})
+    if data[offset:] not in (b"", b"\x08"):
+        raise ValueError("Unexpected trailing shortcut data")
+    return rows
+
+
+def _scan_steam_shortcuts(roots: Sequence[Path], games: dict[str, GameCandidate]) -> list[str]:
+    """Match direct game files only. Never interpret launch options or shortcut IDs."""
+    from .game_files import game_file
+
+    known = {game.context_path for game in games.values() if game.context_path}
+    warning = ["Some Steam shortcuts could not be scanned."]
+    incomplete = False
+    remaining = 4096
+    for root in roots:
+        users = root / "userdata"
+        if not users.is_dir() or users.is_symlink():
+            continue
+        try:
+            with os.scandir(users) as accounts:
+                for index, account in enumerate(accounts):
+                    if index >= 64:
+                        return warning
+                    if not account.name.isdecimal() or not account.is_dir(follow_symlinks=False):
+                        continue
+                    config = Path(account.path) / "config"
+                    path = config / "shortcuts.vdf"
+                    if config.is_symlink() or not path.exists():
+                        continue
+                    data = _read_bytes(path, MAX_METADATA_BYTES)
+                    try:
+                        rows = _shortcut_rows(data or b"")
+                    except ValueError:
+                        incomplete = True
+                        continue
+                    remaining -= len(rows)
+                    if remaining < 0:
+                        return warning
+                    for row in rows:
+                        if int.from_bytes(row.get(b"ishidden", b""), "little"):
+                            continue
+                        try:
+                            name = _clean_title(row.get(b"appname", b"").decode())
+                            exe = row.get(b"exe", b"").decode().strip()
+                        except UnicodeError:
+                            incomplete = True
+                            continue
+                        if exe.startswith('"') and exe.endswith('"'):
+                            exe = exe[1:-1]
+                        if (not name or exe in known or not game_file(exe)
+                                or _clean_title(exe, 4096) != exe or not Path(exe).is_file()):
+                            continue
+                        icon = row.get(b"icon", b"").decode(errors="replace").strip('"')
+                        key = _digest(exe)
+                        ident = f"steam-shortcut:{key}"
+                        games[ident] = GameCandidate(
+                            ident, name, "Steam shortcut", "desktop", key,
+                            icon=_desktop_icon(icon), context_path=exe,
+                        )
+                        known.add(exe)
+        except OSError:
+            incomplete = True
+    return warning if incomplete else []
+
+
 def scan_installed_games(
     now: float | None = None,
     *,
@@ -815,5 +926,6 @@ def scan_installed_games(
     for candidate in retroarch_games:
         games.setdefault(candidate.id, candidate)
     warnings.extend(retroarch_warnings)
+    warnings.extend(_scan_steam_shortcuts(steam_roots, games))
     ordered = tuple(sorted(games.values(), key=lambda item: (item.title.casefold(), item.id)))
     return LibraryScan(ordered, timestamp, tuple(dict.fromkeys(warnings)), available=True)

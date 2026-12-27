@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Scan non-Steam games added to Steam when the shortcut points directly to a local game file. Matching launcher entries share one assignment.
+- Keep game links when a complete scan finds a moved Steam installation with the same App ID.
+
 - Inspect nine more Bitmouse variants in read-only mode, including ATK ZERO with lift-off readings in 0.1 mm steps.
 - Preserve current DPI stage data during edits and check the onboard stage count before adding or removing stages.
 

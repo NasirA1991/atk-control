@@ -108,8 +108,17 @@ Launcher. It also reads exported game shortcuts, RetroArch playlists and
 RPCS3 `games.yml` mappings.
 Epic manifests are checked under `WINEPREFIX` or the default `~/.wine`.
 Custom installations and unsupported metadata formats can be missed.
-Steam non-Steam shortcuts (`shortcuts.vdf`) are not imported. Malformed
-launcher metadata is skipped; the page does not show a per-entry warning.
+For non-Steam games added to Steam, **Scan for games** reads local
+`shortcuts.vdf` files on demand. A visible shortcut pointing directly to
+an existing game file appears under **Steam shortcut**. When another
+launcher already lists that exact path, use its existing row. The scanner
+ignores launch options, missing targets and known shared launchers. Use
+**Add game** if the shortcut relies on a wrapper.
+
+A shortcut uses the same file detection as a manually added game. A matching
+native executable can trigger automatic switching with consent. Windows
+executables and ROMs can only suggest a switch when a match is visible.
+A Steam shortcut ID alone never triggers a switch.
 
 A launcher can list a game without revealing when it runs. Once detection is
 on and the game is linked to a profile, its row may say **Choose a game file**;

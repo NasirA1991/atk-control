@@ -73,7 +73,8 @@ Want to explore without touching your mouse? Run `atk-control --demo` from a nat
 
 Choose **Scan for games** on a native install. Search by title or open **All games**
 to filter by launcher or store. Pick a profile beside each game. Several games can share one profile.
-Expand **Onboard profiles** to preview settings or give a profile a name.
+Steam shortcuts that point directly to a game file appear under **Steam shortcut**.
+Open **Profile options** and expand **Onboard profiles** to preview settings or rename a slot.
 Assignments are saved locally and leave the current mouse profile alone.
 
 Missing a game? Choose **Add game** and select its executable, Windows

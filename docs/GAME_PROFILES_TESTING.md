@@ -129,6 +129,10 @@ approval described at the end of this section.
 - [ ] Remove a scanned game directory, rescan and confirm the row says
   **Not found in last scan** while its profile assignment remains. Restore the
   directory, rescan and confirm the label clears.
+- [ ] Scan twice after adding a non-Steam shortcut. Confirm that a direct
+  executable appears once, including when Faugus already lists the same file.
+  Verify the existing assignment survives both scans. Launch and exit a native
+  game, then try a Windows shortcut. Confirm a Wine match only suggests a slot.
 - [ ] Run a real-launch matrix (native Steam Linux, Proton, non-Steam shortcut,
   Flatpak Steam, and a host without systemd) and record starts, missed starts,
   lingering helpers, crashes and exit timing. Do not claim title compatibility

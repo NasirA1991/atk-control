@@ -1098,6 +1098,8 @@ class GameProfileStore:
         candidate = self._candidate(edit_games=True)
         linked = {key for entry in candidate["enrollments"].values()
                   for key in (*entry["links"], *entry["use_default"])}
+        manual_paths = {record["context_path"] for record in candidate["games"].values()
+                        if record["manual"] and record["context_path"]}
         seen: set[str] = set()
         for item in candidates:
             try:
@@ -1122,6 +1124,8 @@ class GameProfileStore:
             except (AttributeError, TypeError, ValueError):
                 self.error = "The scanned game library contains invalid data."
                 return False
+            if game_id.startswith("steam-shortcut:") and normalized["context_path"] in manual_paths:
+                continue
             existing = candidate["games"].get(game_id)
             seen.add(game_id)
             if existing is None:
@@ -1158,12 +1162,20 @@ class GameProfileStore:
         return self._commit(candidate)
 
     def _merge_moved_games(self, candidate: dict[str, Any], seen: set[str]) -> None:
-        """Reconcile only unambiguous installs with a stable store identifier."""
+        """Reconcile unambiguous store moves and exact Steam shortcut aliases."""
         games = candidate["games"]
         groups: dict[tuple[str, str, str], list[str]] = {}
+        # Steam shortcuts can appear before or after another launcher takes
+        # ownership of the same file. Never match by title or a shared runner.
+        shortcut_paths = {g["context_path"] for key, g in games.items()
+                          if key.startswith("steam-shortcut:") and g["context_path"]
+                          and not g["context_custom"]}
         for key, game in games.items():
             source, app = game["source"], game["provider_id"]
             if game["manual"] or not app:
+                continue
+            if game["context_path"] in shortcut_paths and not game["context_custom"]:
+                groups.setdefault(("shortcut", "", game["context_path"]), []).append(key)
                 continue
             if game["provider"] == "steam":
                 if not app.isdecimal():
