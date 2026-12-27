@@ -903,13 +903,19 @@ class GameProfileStore:
             encoded = (
                 json.dumps(validated, indent=2, ensure_ascii=False) + "\n"
             ).encode("utf-8")
-            if len(encoded) > MAX_STORE_BYTES:
-                raise ValueError("local profile data is too large")
         except _StoreVersionTooNew:
             self.error = "Local profile data is from a newer version."
             return False
         except (ValueError, TypeError, RecursionError):
             self.error = "Local profile data could not be saved."
+            return False
+        if len(encoded) > MAX_STORE_BYTES:
+            # The size bound can bind before the game-count bound when
+            # records carry context paths; name that cause specifically so
+            # it is not mistaken for a validation or disk failure.
+            self.error = (
+                "The local profile file is too large for this game library."
+            )
             return False
         try:
             _atomic_write_json(self.path, encoded)
@@ -1152,18 +1158,22 @@ class GameProfileStore:
             for game_id, record in candidate["games"].items():
                 if game_id not in seen and not record.get("manual") and not record["missing"]:
                     candidate["games"][game_id] = {**record, "missing": True}
-        self._default_new_games(candidate)
+        groups = self._move_groups(candidate["games"])
+        move_targets = self._possible_move_targets(groups, seen)
+        self._default_new_games(candidate, exclude=move_targets)
         if complete:
-            self._merge_moved_games(candidate, seen)
+            self._merge_moved_games(candidate, seen, groups)
         candidate["library_scanned"] = now
         if len(candidate["games"]) > MAX_GAMES:
             self.error = "Too many games for the local profile file."
             return False
         return self._commit(candidate)
 
-    def _merge_moved_games(self, candidate: dict[str, Any], seen: set[str]) -> None:
-        """Reconcile unambiguous store moves and exact Steam shortcut aliases."""
-        games = candidate["games"]
+    @staticmethod
+    def _move_groups(games: dict[str, dict[str, Any]]) -> dict[
+        tuple[str, str, str], list[str]
+    ]:
+        """Group records that can be reconciled by stable identity only."""
         groups: dict[tuple[str, str, str], list[str]] = {}
         # Steam shortcuts can appear before or after another launcher takes
         # ownership of the same file. Never match by title or a shared runner.
@@ -1186,6 +1196,27 @@ class GameProfileStore:
                 # Local database IDs, filenames and titles can be reused.
                 continue
             groups.setdefault((source, game["storefront"], app), []).append(key)
+        return groups
+
+    def _possible_move_targets(
+        self, groups: dict[tuple[str, str, str], list[str]], seen: set[str]
+    ) -> set[str]:
+        """New IDs that may replace an existing record missing from this scan."""
+        previous = self._data["games"]
+        targets: set[str] = set()
+        for keys in groups.values():
+            new_keys = [key for key in keys if key not in previous]
+            old_keys = [key for key in keys if key in previous]
+            if new_keys and any(key not in seen for key in old_keys):
+                targets.update(new_keys)
+        return targets
+
+    def _merge_moved_games(
+        self, candidate: dict[str, Any], seen: set[str],
+        groups: dict[tuple[str, str, str], list[str]],
+    ) -> None:
+        """Reconcile unambiguous store moves and exact Steam shortcut aliases."""
+        games = candidate["games"]
 
         for keys in groups.values():
             live = [key for key in keys if key in seen]
@@ -1409,9 +1440,13 @@ class GameProfileStore:
             links.update(dict.fromkeys(record["use_default"], record["game_default"]))
         return links
 
-    def _default_new_games(self, candidate: dict[str, Any]) -> None:
+    def _default_new_games(
+        self, candidate: dict[str, Any], *, exclude: set[str] | None = None
+    ) -> None:
         """Apply only to new library IDs, never re-enroll an excluded rescan."""
         added = candidate["games"].keys() - self._data["games"].keys()
+        if exclude:
+            added = added - exclude
         if added:
             for record in candidate["enrollments"].values():
                 if record["game_default"] is not None:

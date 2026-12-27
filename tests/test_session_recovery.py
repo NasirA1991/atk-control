@@ -70,6 +70,15 @@ class SessionRecoveryTests(unittest.TestCase):
         self.assertTrue(session_recovery.clear_if_session("missing"))
         self.assertTrue(session_recovery.clear_record())
 
+    def test_session_scoped_clear_keeps_an_unreadable_record(self) -> None:
+        path = session_recovery.recovery_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"version": 1, "session_id": "s1"', encoding="utf-8")
+        self.assertFalse(session_recovery.clear_if_session("s1"))
+        self.assertTrue(path.exists())
+        self.assertTrue(session_recovery.clear_record())
+        self.assertFalse(path.exists())
+
     def test_write_failure_is_reported(self) -> None:
         with patch("atk_control.session_recovery.os.replace", side_effect=OSError("full")):
             self.assertFalse(session_recovery.write_record(

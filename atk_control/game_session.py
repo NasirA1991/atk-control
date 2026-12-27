@@ -192,6 +192,8 @@ class GameSessionManager:
         self._pending: _Pending | None = None
         self._timer_token: object | None = None
         self._timer_kind: str | None = None
+        self._start_profile: int | None = None
+        self._last_profile: int | None = None
         self._settled = False
         self._handled_active = False
         self._suppress_until_inactive = False
@@ -242,6 +244,7 @@ class GameSessionManager:
         if self._closed or connected == self._link:
             return
         self._link = connected
+        self._last_profile = None
         if connected:
             self._settled = False
             self._handled_active = False
@@ -275,12 +278,27 @@ class GameSessionManager:
     def on_state(self, state) -> None:
         if self._closed or state is None:
             return
+        profile = getattr(state, "profile", None)
+        if profile in (1, 2, 3, 4):
+            self._last_profile = profile
+            if (self._timer_kind == "start" and self._session is None
+                    and self._pending is None and self._start_profile is not None
+                    and profile != self._start_profile):
+                # The mouse's own profile button changed the bank while the
+                # automatic start debounce was armed. The manual choice wins.
+                self._cancel_timer()
+                self._handled_active = True
+                self._message = (
+                    "A manual profile change cancelled the pending automatic switch."
+                )
+                self._settle_idle_phase()
+                self._notify()
+                return
         session = self._session
         if session is None or self._pending is not None or session.baseline is None:
             return
         if self._phase != PHASE_ACTIVE:
             return
-        profile = getattr(state, "profile", None)
         if profile not in (1, 2, 3, 4):
             return
         if profile == session.target:
@@ -438,12 +456,13 @@ class GameSessionManager:
                     self._message = "A manual change interrupted the previous-session check."
                 elif pending.source in AUTO_SOURCES:
                     pending.abandoned_by_manual = True
-                    self._clear_session_and_record(
-                        self._session if self._session is not None else None,
-                        session_id=pending.session_id,
-                    )
                     self._session = None
                     self._phase = PHASE_IDLE
+                    # Keep the record file until the worker outcome proves
+                    # whether the restore wrote. A failed write attempt must
+                    # still reach review instead of silently losing the record.
+                    self._recovery = None
+                    self._recovery_unreadable = False
                     if self._source_state == GAMEMODE_ACTIVE:
                         self._handled_active = True
                         self._suppress_until_inactive = True
@@ -817,15 +836,28 @@ class GameSessionManager:
         self._schedule_timer("settle", SETTLE_SECONDS)
 
     # -- timers -------------------------------------------------------------
+    def _current_profile(self) -> int | None:
+        state = getattr(self.worker, "state", None)
+        profile = getattr(state, "profile", None)
+        if profile in (1, 2, 3, 4):
+            return profile
+        profile = getattr(self.worker, "profile", None)
+        if profile in (1, 2, 3, 4):
+            return profile
+        return self._last_profile
+
     def _schedule_timer(self, kind: str, seconds: float) -> None:
         self._cancel_timer()
         self._timer_kind = kind
+        self._start_profile = self._current_profile() if kind == "start" else None
 
         def fire() -> None:
             if self._closed or self._timer_kind != kind:
                 return
             self._timer_token = None
             self._timer_kind = None
+            if kind == "start":
+                self._start_profile = None
             self._on_timer(kind)
 
         self._timer_token = self._scheduler.schedule(seconds, fire)
@@ -837,6 +869,8 @@ class GameSessionManager:
     def _cancel_timer(self, kind: str | None = None) -> None:
         if kind is not None and self._timer_kind != kind:
             return
+        if self._timer_kind == "start":
+            self._start_profile = None
         token = self._timer_token
         self._timer_token = None
         self._timer_kind = None
@@ -1065,14 +1099,14 @@ class GameSessionManager:
         self._pending = None
         self._refresh_recovery()
         if pending.abandoned_by_manual:
-            if (
-                getattr(outcome, "interference", False)
-                and getattr(outcome, "write_attempted", False)
-            ):
-                # The manual revision arrived after the worker's final guard
-                # and the profile may now be switched. A manual action still
-                # wins and no automatic return is owned, but keep the record
-                # for review instead of treating the write as never attempted.
+            write_attempted = bool(getattr(outcome, "write_attempted", False))
+            # A manual revision can arrive after the worker's final guard and
+            # the profile may now be switched. A manual action still wins and
+            # no automatic return is owned, but keep the record for review
+            # instead of treating the write as never attempted. The outcome
+            # may be delivered after the manual action even for an applied or
+            # failed worker transaction, so every write attempt is uncertain.
+            if write_attempted:
                 self._session = None
                 if self._source_state == GAMEMODE_ACTIVE:
                     self._handled_active = True
@@ -1188,8 +1222,12 @@ class GameSessionManager:
             self._settle_idle_phase()
         if self._auto_enabled and self._source_state == GAMEMODE_ACTIVE:
             self._handled_active = True
+        action = (
+            "automatic profile start"
+            if pending.source in AUTO_SOURCES else "manual profile start"
+        )
         self._message = self._failure_message(
-            getattr(outcome, "reason", ""), "automatic profile start"
+            getattr(outcome, "reason", ""), action
         )
         self._notify()
         self._notify_notice(self._message)
@@ -1206,6 +1244,23 @@ class GameSessionManager:
             self._clear_record(pending.session_id)
             self._refresh_recovery()
         if pending.abandoned_by_manual:
+            resolved = status in ("applied", "already_restored", "manual_override")
+            write_attempted = bool(getattr(outcome, "write_attempted", False))
+            if (status == "cancelled" and not write_attempted
+                    and pending.source in AUTO_SOURCES
+                    and pending.end_reason != "recovery"):
+                self._clear_record(pending.session_id)
+                self._refresh_recovery()
+            elif (not resolved
+                  and pending.source in AUTO_SOURCES
+                  and pending.end_reason != "recovery"
+                  and (write_attempted or self._recovery is not None
+                       or self._recovery_unreadable)):
+                self._message = (
+                    "A manual change interrupted the restore. Inspect the "
+                    "current profile and the previous-session record."
+                )
+                self._notify_notice(self._message)
             self._session = None
             self._settle_idle_phase()
             self._maybe_schedule_settle()

@@ -70,6 +70,24 @@ GAMEMODE_SWITCH_SUBTITLE = (
 )
 HERO_ACTIVE_CAPTION = "Your mouse is on"
 HERO_TARGET_CAPTION = "Gaming slot"
+SLOT_TILE_ONBOARD_SUBTITLE = "Onboard"
+
+
+def weak_identity_suffix(mode: int, auto_warning: str) -> str:
+    """Extra detection-subtitle sentence for a connection without a unique mouse ID.
+
+    When the stored "Switch" mode already shows the full warning (mode 2 with
+    ``auto_warning``), repeating it here would print the same reason twice in one
+    subtitle and once more as the session banner.
+    """
+    if mode == 2 and auto_warning:
+        return ""
+    return (
+        "Automatic switching needs a unique mouse ID, "
+        "which this connection did not provide."
+    )
+
+
 TARGET_TOOLTIP = (
     "Profile used by sessions, suggestions and GameMode. "
     "Each game below can use a different profile."
@@ -1493,9 +1511,9 @@ class GameProfilesPage:
         else:
             subtitle = SUGGEST_MODE_SUBTITLE
         if active and not self.service.view.strong_identity and not self._detection_platform_blocked:
-            subtitle = (subtitle + " " if subtitle else "") + (
-                "Automatic switching needs a unique mouse ID, which this connection did not provide."
-            )
+            suffix = weak_identity_suffix(mode, auto_warning if subtitle == auto_warning else "")
+            if suffix:
+                subtitle = (subtitle + " " if subtitle else "") + suffix
         elif self.service.automation_enabled() and not mode:
             subtitle = "GameMode switching is enabled below. Linked games are not monitored."
         self.detection_subtitle.set_text(subtitle)
@@ -1721,7 +1739,7 @@ class GameProfilesPage:
             name.set_text(title.removeprefix("Slot ") if " · " in title else title)
             total = counts[n]
             count.set_text(("1 game" if total == 1 else f"{total} games" if total else "No games")
-                           if active else "Waiting" if waiting else "On mouse")
+                           if active else "Waiting" if waiting else SLOT_TILE_ONBOARD_SUBTITLE)
             if n == current:
                 button.add_css_class("game-selected")
             else:

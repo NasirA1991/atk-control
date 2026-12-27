@@ -378,6 +378,16 @@ class DesktopLibraryTests(unittest.TestCase):
         self.assertEqual([game.title for game in games], ["Theme"])
         self.assertEqual(games[0].icon, {"kind": "theme", "value": "theme_game"})
 
+    def test_argument_runner_shortcut_has_no_runner_identity(self) -> None:
+        write_desktop(
+            self.first, "emu.desktop", title="Emulated Game",
+            exec_value="/opt/custom-runner /roms/GameA.cdi", icon="emu",
+        )
+        games, warnings = scan_desktop_directories([self.first])
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(games), 1)
+        self.assertEqual(games[0].context_path, "")
+
 
 class RetroArchTests(unittest.TestCase):
     def test_playlists_yield_stable_local_games(self) -> None:

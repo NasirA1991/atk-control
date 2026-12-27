@@ -26,6 +26,8 @@ _EMULATORS = {
     "retroarch", "dolphin-emu", "pcsx2", "pcsx2-qt", "duckstation-qt", "rpcs3",
     "mgba", "mgba-qt", "ppssppqt", "ryujinx", "yuzu", "cemu", "snes9x-gtk",
     "ppssppsdl", "ppsspp", "snes9x", "desmume", "melonds", "mupen64plus",
+    "flycast", "xemu", "mednafen", "redream", "duckstation", "sameboy",
+    "bsnes", "mesen",
 }
 _WINE = {"wine", "wine64", "wine-preloader", "wine64-preloader"}
 _WRAPPERS = _WINE | _EMULATORS | {
@@ -39,6 +41,10 @@ _ROM = {".iso", ".chd", ".cue", ".rvz", ".gcm", ".nes", ".gba", ".gb", ".gbc",
         ".smc", ".sfc", ".z64", ".n64", ".nds", ".3ds", ".nsp", ".xci", ".zip",
         ".7z", ".wbfs", ".wad", ".cso", ".pbp", ".bin", ".m3u", ".gdi", ".dol",
         ".elf"}
+
+_DESKTOP_FIELD_CODES = frozenset({
+    "%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m",
+})
 
 
 def suggestion_only(path: str) -> bool:
@@ -129,6 +135,11 @@ def shortcut_file(command: str) -> str:
         files = [arg for arg in args[1:] if game_file(arg)
                  and Path(arg).suffix.lower() in (_ROM if runner in _EMULATORS else {".exe"})]
         return files[0] if len(files) == 1 else ""
+    # Additional non-field arguments select content inside a shared runner.
+    # Without a recognized runner rule, that content is the game identity,
+    # never the runner binary itself.
+    if any(arg not in _DESKTOP_FIELD_CODES for arg in args[1:]):
+        return ""
     return args[0] if game_file(args[0]) else ""
 
 

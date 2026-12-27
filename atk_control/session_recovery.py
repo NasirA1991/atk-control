@@ -155,7 +155,9 @@ def clear_record(session_id: str | None = None) -> bool:
             return True
         if session_id is not None:
             record = load_record()
-            if record is not None and record["session_id"] != session_id:
+            if record is None or record["session_id"] != session_id:
+                # An unreadable or newer record cannot prove session ownership.
+                # Only the explicit, session-free dismissal may remove it.
                 return False
         path.unlink()
         return True

@@ -68,6 +68,21 @@ class CopyTests(unittest.TestCase):
     def test_no_games_notice_points_at_the_library(self) -> None:
         self.assertIn("below", gpui.NO_GAMES_NOTICE)
 
+    def test_slot_tile_subtitle_does_not_claim_the_mouse_is_on_every_slot(self) -> None:
+        # Regression: the weak-identity tile subtitle read "On mouse" on all four
+        # tiles while the hero already names the single active slot.
+        self.assertEqual(gpui.SLOT_TILE_ONBOARD_SUBTITLE, "Onboard")
+        self.assertNotIn("mouse is on", gpui.SLOT_TILE_ONBOARD_SUBTITLE.lower())
+
+    def test_weak_identity_suffix_is_not_repeated_next_to_the_full_warning(self) -> None:
+        # Regression: with "Switch" stored and a weak identity, the detection
+        # subtitle showed the same "unique mouse identity" reason twice (plus the
+        # session banner). The suffix must be empty in exactly that case.
+        warning = "Automatic switching needs a unique mouse identity."
+        self.assertEqual(gpui.weak_identity_suffix(2, warning), "")
+        self.assertIn("unique mouse ID", gpui.weak_identity_suffix(1, ""))
+        self.assertIn("unique mouse ID", gpui.weak_identity_suffix(2, ""))
+
 
 if __name__ == "__main__":
     unittest.main()

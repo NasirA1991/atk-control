@@ -443,6 +443,34 @@ class UltraLongRangeTests(unittest.TestCase):
         self.assertIsNone(state.ultra_long_range)
         self.assertFalse(state.ultra_long_range_checked)
 
+    def test_full_refresh_clears_the_observation_on_pairing_change(self):
+        ctl = session()
+        before = ctl.read_full()
+        ctl.transport.ultra_long_range = True
+        ctl.probe_features()
+        ctl.transport.receiver_online = Mock(return_value={
+            "online": True, "status": 1, "rf_id": "DD EE FF",
+        })
+        state = ctl.read_full()
+        self.assertNotEqual(state.rf_id, before.rf_id)
+        self.assertIsNone(state.ultra_long_range)
+        self.assertFalse(state.ultra_long_range_checked)
+        self.assertEqual(state.feature_access["ultra_long_range"], "unavailable")
+
+    def test_live_poll_clears_the_observation_on_pairing_change(self):
+        ctl = session()
+        before = ctl.read_full()
+        ctl.transport.ultra_long_range = True
+        ctl.probe_features()
+        ctl.transport.receiver_online = Mock(return_value={
+            "online": True, "status": 1, "rf_id": "DD EE FF",
+        })
+        state = ctl.read_live()
+        self.assertNotEqual(state.rf_id, before.rf_id)
+        self.assertIsNone(state.ultra_long_range)
+        self.assertFalse(state.ultra_long_range_checked)
+        self.assertEqual(state.feature_reasons["ultra_long_range"], "not probed yet")
+
     def test_probe_is_read_only_and_records_reply_width(self):
         ctl = session()
         ctl.read_full()

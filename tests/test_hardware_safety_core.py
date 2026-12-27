@@ -109,6 +109,37 @@ class StageLayoutCoreTests(unittest.TestCase):
                     getattr(ctl, action)()
                 self.assertEqual(ctl.transport.writes, writes)
 
+    def test_invalid_active_stage_blocks_layout_writes(self):
+        for action in ("add_stage", "remove_last_stage"):
+            with self.subTest(action=action):
+                ctl = session("v1")
+                ctl.read_full()
+                ctl.transport.mem[4:6] = protocol.pack_pair(ctl.state.stage_count)
+                writes = list(ctl.transport.writes)
+                with self.assertRaises(ProtocolError):
+                    getattr(ctl, action)()
+                self.assertEqual(ctl.transport.writes, writes)
+
+    def test_remove_last_stage_preserves_the_live_active_stage(self):
+        ctl = session("v1")
+        ctl.read_full()
+        ctl.transport.mem[4:6] = protocol.pack_pair(0)
+        self.assertEqual(ctl.remove_last_stage(), 3)
+        self.assertEqual(
+            protocol.decode_pair(*ctl.transport.mem[4:6]), 0
+        )
+        self.assertEqual(ctl.state.active_stage, 0)
+
+    def test_remove_last_stage_clamps_a_live_removed_active_stage(self):
+        ctl = session("v1")
+        ctl.read_full()
+        ctl.transport.mem[4:6] = protocol.pack_pair(3)
+        self.assertEqual(ctl.remove_last_stage(), 3)
+        self.assertEqual(
+            protocol.decode_pair(*ctl.transport.mem[4:6]), 2
+        )
+        self.assertEqual(ctl.state.active_stage, 2)
+
 
 class V2StageFreshnessCoreTests(unittest.TestCase):
     def test_v1_range_probe_rejects_a_v2_target(self):

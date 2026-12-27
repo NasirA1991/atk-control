@@ -675,19 +675,47 @@ class GameSessionManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.view.phase, "idle")
         self.assertEqual(self.worker.requests, [])
 
-    def test_manual_intent_during_pending_start_clears_a_written_record(self) -> None:
+    def test_manual_intent_during_pending_start_without_write_clears_record(self) -> None:
         self.start_auto()
         self.worker.on_manual_intent("polling")
         self.assertTrue(self.worker.cancelled)
-        self.worker.complete("applied")
+        self.worker.complete("cancelled", write_attempted=False)
         self.assertEqual(self.manager.view.phase, "waiting")
         self.assertIsNone(self.manager.view.recovery)
         self.assertIsNone(session_recovery.load_record())
+
+    def test_manual_intent_racing_an_applied_start_preserves_review(self) -> None:
+        self.start_auto()
+        self.worker.on_manual_intent("polling")
+        self.worker.complete("applied")
+        self.assertEqual(self.worker.profile, 2)
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNone(self.manager._session)
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertIsNotNone(session_recovery.load_record())
 
     def test_manual_intent_racing_a_completed_start_preserves_review(self) -> None:
         self.start_auto()
         self.worker.on_manual_intent("polling")
         self.worker.complete("applied", interference=True)
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNone(self.manager._session)
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertIsNotNone(session_recovery.load_record())
+
+    def test_manual_intent_racing_a_failed_start_preserves_review(self) -> None:
+        self.start_auto()
+        self.worker.on_manual_intent("polling")
+        self.worker.complete("failed", write_attempted=True, reason="readback failed")
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNone(self.manager._session)
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertIsNotNone(session_recovery.load_record())
+
+    def test_manual_intent_racing_a_stale_start_preserves_review(self) -> None:
+        self.start_auto()
+        self.worker.on_manual_intent("polling")
+        self.worker.complete("stale", write_attempted=True, reason="identity changed")
         self.assertEqual(self.manager.view.phase, "review")
         self.assertIsNone(self.manager._session)
         self.assertIsNotNone(self.manager.view.recovery)
@@ -791,9 +819,44 @@ class GameSessionManagerTests(unittest.TestCase):
         self.worker.on_manual_intent("polling")
         self.assertEqual(self.manager.view.phase, "idle")
         self.assertIsNone(self.manager.view.recovery)
-        self.worker.complete("cancelled")
+        self.assertTrue(session_recovery.record_exists())
+        self.worker.complete("cancelled", write_attempted=False)
         self.assertEqual(self.manager.view.phase, "waiting")
         self.assertEqual(self.worker.profile, 2)
+        self.assertFalse(session_recovery.record_exists())
+
+    def test_manual_intent_during_pending_auto_restore_failed_write_keeps_review(
+        self,
+    ) -> None:
+        self.start_auto()
+        self.finish_auto_start()
+        self.observer.emit(GAMEMODE_INACTIVE)
+        self.scheduler.advance(END_DEBOUNCE_SECONDS)
+        self.worker.on_manual_intent("polling")
+        self.assertIsNone(self.manager.view.recovery)
+        self.assertTrue(session_recovery.record_exists())
+        self.worker.complete(
+            "failed", write_attempted=True, reason="The profile switch could not be confirmed."
+        )
+        self.assertEqual(self.manager.view.phase, "review")
+        self.assertIsNotNone(self.manager.view.recovery)
+        self.assertTrue(session_recovery.record_exists())
+
+    def test_profile_change_during_auto_start_debounce_cancels_the_switch(self) -> None:
+        self.enable_auto()
+        self.arm_auto()
+        self.observer.emit(GAMEMODE_ACTIVE)
+        self.assertTrue(self.manager.view.auto_start_scheduled)
+        self.manager.on_state(SimpleNamespace(profile=3))
+        self.assertFalse(self.manager.view.auto_start_scheduled)
+        self.scheduler.advance(START_DEBOUNCE_SECONDS)
+        self.assertEqual(self.worker.requests, [])
+
+    def test_manual_start_failure_does_not_report_an_automatic_start(self) -> None:
+        self.assertTrue(self.manager.manual_start())
+        self.worker.complete("failed", write_attempted=False, reason="Linux denied access.")
+        self.assertIn("manual profile start", self.manager.view.message)
+        self.assertNotIn("automatic profile start", self.manager.view.message)
 
     def test_manual_session_restore_is_retained_after_a_setting_edit(self) -> None:
         self.assertTrue(self.manager.manual_start())

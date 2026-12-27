@@ -82,6 +82,9 @@ class FileDetectionTests(unittest.TestCase):
         self.assertEqual(shortcut_file('"/games/My Game" %u'), "/games/My Game")
         self.assertEqual(shortcut_file('wine "/games/My Game.exe"'), "/games/My Game.exe")
         self.assertEqual(shortcut_file('retroarch -L /core.so /roms/Test.gba'), "/roms/Test.gba")
+        self.assertEqual(shortcut_file("/opt/flycast /roms/GameA.cdi"), "")
+        self.assertEqual(shortcut_file("/opt/custom-runner /games/Game"), "")
+        self.assertEqual(shortcut_file("/games/native --fullscreen"), "")
 
     def test_native_wine_and_rom_require_exact_paths(self):
         with tempfile.TemporaryDirectory() as directory:

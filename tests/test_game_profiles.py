@@ -593,6 +593,58 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.game_count(), 2)
         self.assertIsNone(store.game(old.id))
 
+    def test_moved_launcher_game_keeps_a_default_profile_exclusion(self) -> None:
+        store = GameProfileStore.load(self.path)
+        key = store.create_enrollment(state_identity())
+        assert key
+        old = GameCandidate(
+            "launcher:heroic:oldroot:abc", "Example", "Heroic", "desktop",
+            "example-123", "oldroot", context_path="/old/Example.exe",
+            storefront="Epic Games Store",
+        )
+        new = GameCandidate(
+            "launcher:heroic:newroot:abc", "Example", "Heroic", "desktop",
+            "example-123", "newroot", context_path="/new/Example.exe",
+            storefront="Epic Games Store",
+        )
+        self.assertTrue(store.merge_scan([old], scanned_at=100.0))
+        self.assertTrue(store.set_game_default(key, 2))
+        self.assertTrue(store.assign_one(key, old.id, 0, inherit=False))
+        self.assertTrue(store.merge_scan([new], scanned_at=200.0))
+        self.assertEqual(store.game_count(), 1)
+        self.assertEqual(store.game_default(key), 2)
+        self.assertEqual(store.followers(key), set())
+        self.assertEqual(store.links(key), {})
+        moved = store.game(new.id)
+        assert moved is not None
+        self.assertFalse(moved.missing)
+        self.assertEqual(moved.context_path, "/new/Example.exe")
+
+    def test_partial_rescan_does_not_default_enroll_a_possible_moved_game(self) -> None:
+        store = GameProfileStore.load(self.path)
+        key = store.create_enrollment(state_identity())
+        assert key
+        old = GameCandidate(
+            "launcher:heroic:oldroot:abc", "Example", "Heroic", "desktop",
+            "example-123", "oldroot", context_path="/old/Example.exe",
+            storefront="Epic Games Store",
+        )
+        new = GameCandidate(
+            "launcher:heroic:newroot:abc", "Example", "Heroic", "desktop",
+            "example-123", "newroot", context_path="/new/Example.exe",
+            storefront="Epic Games Store",
+        )
+        self.assertTrue(store.merge_scan([old], scanned_at=100.0))
+        self.assertTrue(store.set_game_default(key, 2))
+        self.assertTrue(store.assign_one(key, old.id, 0, inherit=False))
+        self.assertTrue(store.merge_scan([new], scanned_at=150.0, complete=False))
+        self.assertEqual(store.followers(key), set())
+        self.assertEqual(store.links(key), {})
+        self.assertTrue(store.merge_scan([new], scanned_at=200.0))
+        self.assertEqual(store.game_count(), 1)
+        self.assertEqual(store.followers(key), set())
+        self.assertEqual(store.links(key), {})
+
     def test_two_live_installs_and_conflicting_assignments_stay_separate(self) -> None:
         store = GameProfileStore.load(self.path)
         key = store.create_enrollment(state_identity())
@@ -1199,6 +1251,82 @@ class CopyOnWriteCommitTests(unittest.TestCase):
         assert snapshot is not None
         snapshot["values"]["dpi"] = 1
         self.assertEqual(store.snapshot(enrollment, 2)["values"]["dpi"], 800)
+
+
+class StoreSizeBoundaryTests(unittest.TestCase):
+    """The persisted byte bound can bind before the game-count bound.
+
+    Records with context paths need roughly 470 bytes each, so a mixed
+    20 000-game library exceeds MAX_STORE_BYTES even though it is below
+    MAX_GAMES.  That rejection must name its cause, leave the previous
+    library untouched and stay loadable.
+    """
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "game-profiles.json"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def _candidates(self, count: int) -> list[GameCandidate]:
+        return [
+            GameCandidate(
+                f"steam:ctx:{index}",
+                f"Scan Game {index}",
+                "Steam",
+                "steam",
+                str(100000 + index),
+                "ctx",
+                context_path=f"/games/scan/game-{index}.exe",
+            )
+            for index in range(count)
+        ]
+
+    def test_oversized_library_reports_size_not_generic_failure(self) -> None:
+        from atk_control.game_profiles import MAX_GAMES
+
+        store = GameProfileStore.load(self.path)
+        enrollment = store.create_enrollment(state_identity())
+        assert enrollment is not None
+        small = self._candidates(10)
+        self.assertTrue(store.merge_scan(small, scanned_at=100.0), store.error)
+        before = store.data
+        revision = store.library_revision
+
+        # A library that is legal by game count but too large to persist.
+        games = self._candidates(MAX_GAMES)
+        self.assertGreater(len(games), len(small))
+        self.assertFalse(store.merge_scan(games, scanned_at=200.0))
+        self.assertEqual(
+            store.error, "The local profile file is too large for this game library."
+        )
+        # The previous library is untouched and still loads from disk.
+        self.assertEqual(store.data, before)
+        self.assertEqual(store.library_revision, revision)
+        reloaded = GameProfileStore.load(self.path)
+        self.assertIsNone(reloaded.error)
+        self.assertEqual(reloaded.game_count(), 10)
+
+    def test_size_bound_is_reproducible_for_context_path_records(self) -> None:
+        # Pin the measured boundary: mixed records with context paths stay
+        # under the byte bound at 10 000 games but exceed it at 20 000.
+        from atk_control.game_profiles import MAX_STORE_BYTES
+
+        for count, expected_saved in ((10_000, True), (20_000, False)):
+            with tempfile.TemporaryDirectory() as work:
+                path = Path(work) / "game-profiles.json"
+                store = GameProfileStore.load(path)
+                store.create_enrollment(state_identity())
+                saved = store.merge_scan(self._candidates(count), scanned_at=100.0)
+                self.assertEqual(saved, expected_saved, store.error)
+                if saved:
+                    self.assertLess(path.stat().st_size, MAX_STORE_BYTES)
+                else:
+                    self.assertEqual(
+                        store.error,
+                        "The local profile file is too large for this game library.",
+                    )
 
 
 if __name__ == "__main__":

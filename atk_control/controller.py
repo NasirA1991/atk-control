@@ -44,6 +44,17 @@ def button_address(index: int) -> int:
         raise ValueError("button index out of range")
     return BUTTON_ADDRESSES[index // 2] + (index % 2) * 4
 
+
+def _same_range_observation_target(previous: MouseState, state: MouseState) -> bool:
+    """Whether two snapshots describe the same mouse, bank and link."""
+    fields = (
+        "vendor_id", "product_id", "cid", "mid", "protocol", "firmware",
+        "usb_bcd", "profile", "via_receiver", "wired", "receiver_pid",
+        "receiver_name", "rf_id",
+    )
+    return all(getattr(previous, field) == getattr(state, field) for field in fields)
+
+
 BUTTON_CLASS_LABELS = {
     0x00: "Disabled",
     0x01: "Mouse button",
@@ -429,20 +440,25 @@ class Controller:
         except ProtocolError:
             return None
 
-    def _confirmed_stage_count(self) -> int:
-        """Verify the current layout before a stage-count write."""
+    def _confirmed_layout(self) -> tuple[int, int]:
+        """Verify the live stage count and active stage before a layout write."""
         system = self.transport.read_eeprom(ADDR_SYSTEM, 10)
-        if len(system) < 4:
+        if len(system) < 6:
             raise ProtocolError("Incomplete system row; cannot verify the DPI stage layout")
         count = decode_pair(system[2], system[3])
         if count is None:
             raise ProtocolError("The mouse did not report a valid DPI stage count")
+        active = decode_pair(system[4], system[5])
+        if active is None:
+            raise ProtocolError("The mouse did not report a valid active DPI stage")
         _check_target(self)
         if count != self.state.stage_count:
             raise StaleSession(
                 "DPI stage layout changed. Refresh before editing stages."
             )
-        return count
+        if active >= count:
+            raise ProtocolError("The active DPI stage is outside the reported layout")
+        return count, active
 
     def _confirm_profile(self) -> int | None:
         """Retry an incomplete profile read, never a profile switch.
@@ -684,10 +700,7 @@ class Controller:
             raise StaleSession("Profile changed during refresh")
         _check_receiver(self, state)
         if (previous.ultra_long_range_checked
-                and (previous.vendor_id, previous.product_id, previous.cid,
-                     previous.mid, previous.profile, previous.firmware)
-                == (state.vendor_id, state.product_id, state.cid,
-                    state.mid, state.profile, state.firmware)):
+                and _same_range_observation_target(previous, state)):
             state.ultra_long_range = previous.ultra_long_range
             state.ultra_long_range_checked = True
             state.ultra_long_range_reply_length = previous.ultra_long_range_reply_length
@@ -700,6 +713,7 @@ class Controller:
         """Cheap poll used between full refreshes."""
         if not self.state.feature_access:
             return self.read_full()
+        previous = self.state
         state = replace(self.state)
         try:
             battery = self.transport.read_battery()
@@ -744,6 +758,10 @@ class Controller:
         if self.model and self._read_profile() != state.profile:
             return self.read_full()
         _check_receiver(self, state)
+        if not _same_range_observation_target(previous, state):
+            state.ultra_long_range = None
+            state.ultra_long_range_checked = False
+            state.ultra_long_range_reply_length = None
         self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
@@ -1146,7 +1164,7 @@ class Controller:
 
     def add_stage(self) -> int:
         self._require_dpi_writable()
-        self._confirmed_stage_count()
+        self._confirmed_layout()
         self._require(self.state.stage_count < 8, "This mouse already has eight DPI stages")
         count = self.state.stage_count
         new_index = count
@@ -1206,10 +1224,12 @@ class Controller:
         return self.state.stage_count
 
     def remove_last_stage(self) -> int:
-        self._confirmed_stage_count()
+        _count, live_active = self._confirmed_layout()
         self._require(self.state.stage_count > 1, "At least one DPI stage is required")
         new_count = self.state.stage_count - 1
-        active = min(self.state.active_stage, new_count - 1)
+        # Keep the live active stage (for example after a mouse DPI-button
+        # change) and only clamp it when the last stage is being removed.
+        active = min(live_active, new_count - 1)
         # Stage count and active stage go out in one write so the mouse never
         # holds an active stage beyond the count; the polling pair at
         # ADDR_SYSTEM is left alone.
