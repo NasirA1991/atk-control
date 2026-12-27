@@ -45,7 +45,7 @@ Other variants may be **experimental** (changes enabled with limited testing) or
 Game Profiles names, game links, local library and last-observed previews work
 for any locally enrolled mouse. Profile switching uses the same writable
 profile control as the **Device** page; read-only and telemetry-only models
-cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES.md#identity-and-compatibility).
+cannot switch. See the [Game Profiles compatibility matrix](docs/GAME_PROFILES_REFERENCE.md#identity-and-compatibility).
 
 ## Install
 
@@ -96,7 +96,7 @@ Choose **When a linked game starts** on a native install.
   show suggestions.
 
 Keep your existing launch options. [GameMode, CachyOS game-performance and
-falcond](docs/GAME_PROFILES.md#other-gaming-tools) can also suggest a profile
+falcond](docs/GAME_PROFILES_REFERENCE.md#other-gaming-tools) can also suggest a profile
 when the game is unknown.
 
 Detection and automatic switching are opt-in. Flatpak supports manual sessions

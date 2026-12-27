@@ -263,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     GLib.set_prgname("atk-control-screenshots")
     GLib.set_application_name("ATK Control Screenshots")
     app = Adw.Application(application_id="io.github.atkcontrol.ScreenshotGenerator")
+    app.connect("startup", lambda application: application.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK))
 
     def next_shot(_application) -> None:
         if not pending:

@@ -127,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     GLib.set_prgname("atk-control-dialogs")
     GLib.set_application_name("ATK Control Dialog Screenshots")
     app = Adw.Application(application_id="io.github.atkcontrol.DialogScreenshots")
+    app.connect("startup", lambda application: application.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK))
     holder: dict[str, object] = {}
     failures: list[BaseException] = []
 
