@@ -71,40 +71,9 @@ Want to explore without touching your mouse? Run `atk-control --demo` from a nat
 
 ## Game Profiles (Beta)
 
-**[Illustrated setup guide](docs/GAME_PROFILES.md)** · [Defaults and exceptions](docs/GAME_PROFILES.md#default-gaming-profile) · [Troubleshooting](docs/GAME_PROFILES.md#troubleshooting)
+Use **Profile 2** on the desktop and **Profile 1** for a game. On native Linux, ATK Control can ask before switching or switch automatically for supported games and return when you quit. Detection is off by default. Manual sessions also work on Flatpak.
 
-Choose **Scan for games** on a native install. Search by title, filter by launcher or store under **All sources**, or choose a slot under **All profiles**. Pick a profile beside each game. Several games can share one profile.
-Steam shortcuts that point directly to a game file appear under **Steam shortcut**.
-Open **Profile options** and expand **Onboard profiles** to preview settings or rename a slot.
-Assignments are saved locally and leave the current mouse profile alone.
-
-Missing a game? Choose **Add game** and select its executable, Windows
-`.exe` or ROM. You can also give it a name and icon yourself.
-AppImage bundles and shebang scripts can be named and used in manual sessions,
-but they are labelled **Manual switching only** because the running process is
-not the selected file.
-
-<img src="docs/screenshots/game-profiles.png" width="740" alt="Game Profiles page with local profile names, linked games, a simulated running Steam title and a launch preference">
-
-Choose **When a linked game starts** on a native install.
-
-- **Do nothing** leaves you in control with **Start gaming session** and **End and restore**.
-- **Ask me** offers **Use <profile>** when a linked game starts.
-- **Switch** uses the linked profile for supported Steam launches
-  and exact native executable matches. It returns to your previous profile
-  after the last linked game closes. Wine, ROM and Steam scope matches only
-  show suggestions.
-
-Keep your existing launch options. [GameMode, CachyOS game-performance and
-falcond](docs/GAME_PROFILES_REFERENCE.md#other-gaming-tools) can also suggest a profile
-when the game is unknown.
-
-Detection and automatic switching are opt-in. Flatpak supports manual sessions
-and the optional shared GameMode signal under **Profile options**.
-
-Profile names never go to the mouse and are not synced. The full behavior,
-compatibility matrix, Flatpak limits, privacy notes and recovery rules are in
-[Game Profiles](docs/GAME_PROFILES.md).
+[Set up Game Profiles](docs/GAME_PROFILES.md) · [Supported games and launchers](docs/GAME_PROFILES_REFERENCE.md#game-detection)
 
 ## Screenshots
 
@@ -120,9 +89,7 @@ These [development screenshots](docs/SCREENSHOTS.md) use demo data. Your mouse a
 | **Connection help · Find a missing mouse** | **Tray · Choose how to show battery life** |
 | ![Waiting for a mouse with detection and support actions](docs/screenshots/no-mouse.png) | ![Fifteen tray styles including hex, bars, number, signature and capsule gauges](docs/screenshots/tray-styles.png)<br><br>Choose a style in **Preferences**; the chooser previews every option at 32 px. Use the tray menu to switch profiles or reopen the window.<br><br>[Missing your tray icon?](docs/TROUBLESHOOTING.md#the-tray-icon-is-missing) |
 | **Game Profiles · Choose a profile per game** | **Preview last observed settings** |
-| <img src="docs/screenshots/game-library.png" width="430" alt="Game list with Steam, Heroic, RetroArch, Lutris and manual entries"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Profile preview with last-seen settings and a note that some settings may be shared"> |
-| **Current session** | **Previous session recovery** |
-| <img src="docs/screenshots/game-active.png" width="430" alt="Current session with End and restore"> | <img src="docs/screenshots/game-recovery.png" width="430" alt="Previous-session review card above the Game Profiles session controls"> |
+| <img src="docs/screenshots/game-profiles.png" width="430" alt="ATK Control offers to switch from Slot 2 to Profile 1 when a linked game starts"> | <img src="docs/screenshots/game-preview.png" width="430" alt="Last observed settings for Profile 1"> |
 
 **Ultra Long Range Mode** is available in **Performance** on eligible Compx V1
 mice. See the [wireless range screenshot](docs/screenshots/ultra-long-range.png)
