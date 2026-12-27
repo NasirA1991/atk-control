@@ -481,6 +481,24 @@ def check_game_profiles(application: Adw.Application) -> None:
                 page.library._rows[second].set_selected(1)
             assert "Choose a game file" in hint.get_text()
         assert page.library.launcher.get_visible()
+        profile_filter = page.library.profile_filter
+        with patch.object(worker, "submit") as submit:
+            profile_filter.set_selected(3)
+            assert profile_filter.get_selected_item().get_string() == "3 · Adventure"
+            assert list(page.library._rows) == ["steam:smoke:730"]
+            page.library.launcher.set_selected(1)
+            profile_filter.set_selected(1)
+            assert not page.library._rows
+            assert page.library.empty_label.get_text() == "No matching games."
+            page.library.launcher.set_selected(0)
+            assert set(page.library._rows) == {first, second}
+            page.library.search.set_text("amber")
+            page.library._search_changed()
+            assert list(page.library._rows) == [first]
+            page.library.search.set_text("")
+            page.library._search_changed()
+            profile_filter.set_selected(0)
+            submit.assert_not_called()
         page.library.launcher.set_selected(1)
         assert list(page.library._rows) == ["steam:smoke:730"]
         page.library.search.set_text("amber")
@@ -762,8 +780,13 @@ def check_game_profiles(application: Adw.Application) -> None:
                 with patch.object(page, "offer_detection"):
                     page.library._rows[second].set_selected(5)
                     assert service.links()[second] == 2
+                    profile_filter.set_selected(2)
+                    assert list(page.library._rows) == [second]
                     page.library._rows[second].set_selected(0)
                     assert second not in service.links()
+                    assert not page.library._rows
+                    profile_filter.set_selected(5)
+                    assert second in page.library._rows and first not in page.library._rows
             assert not page.mouse_actions.get_visible() and not window.profile_identity_box.get_visible()
             submit.assert_not_called()
     finally:

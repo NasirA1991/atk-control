@@ -1609,6 +1609,7 @@ class GameProfilesPage:
     def _detected_action_clicked(self) -> None:
         if self._detected_action_kind == "conflict":
             if self.library:
+                self.library.profile_filter.set_selected(0)
                 self.library.launcher.set_selected(0)
                 self.library.search.set_text("")
                 self.library.search.grab_focus()
@@ -2112,11 +2113,18 @@ class GameList:
         self.search.set_hexpand(True)
         filters.append(self.search)
         self._sources: tuple[str, ...] = ()
-        self.launcher = Gtk.DropDown.new_from_strings(["All games"])
+        self.launcher = Gtk.DropDown.new_from_strings(["All sources"])
         self.window._set_a11y_label(self.launcher, "Filter by launcher or store")
         self.launcher.set_visible(False)
-        self.launcher.connect("notify::selected", self._launcher_changed)
+        self.launcher.connect("notify::selected", self._filter_changed)
         filters.append(self.launcher)
+        self._filter_setup: str | None = None
+        self._filter_names: tuple[str, ...] = ()
+        self.profile_filter = Gtk.DropDown.new_from_strings(["All profiles"])
+        self.profile_filter.set_tooltip_text("Show games assigned to a profile, including default links")
+        self.window._set_a11y_label(self.profile_filter, "Filter games by profile")
+        self.profile_filter.connect("notify::selected", self._filter_changed)
+        filters.append(self.profile_filter)
         content.append(filters)
         self.status_label = self.window._label("", "row-sub", wrap=True)
         self.status_label.set_visible(False)
@@ -2144,9 +2152,29 @@ class GameList:
         index = self.launcher.get_selected()
         return self._sources[index - 1] if 1 <= index <= len(self._sources) else None
 
-    def _launcher_changed(self, *_args) -> None:
+    def _filter_changed(self, *_args) -> None:
         if not self._updating:
             self._search_changed()
+
+    def _profile_filter_slot(self, active: str | None, names: Sequence[str]) -> int | None:
+        """None shows all games, zero shows unlinked games, 1–4 select an effective slot."""
+        visible = bool(active and self._all_games)
+        self.profile_filter.set_visible(visible)
+        if active != self._filter_setup or tuple(names) != self._filter_names:
+            selected = self.profile_filter.get_selected() if active == self._filter_setup else 0
+            self._filter_setup = active
+            self._filter_names = tuple(names)
+            labels = [profile_choice_label(names, n) for n in range(1, PROFILE_COUNT + 1)]
+            self._updating = True
+            try:
+                self.profile_filter.set_model(Gtk.StringList.new(["All profiles", *labels, "Not linked"]))
+                self.profile_filter.set_selected(selected)
+            finally:
+                self._updating = False
+        index = self.profile_filter.get_selected() if visible else 0
+        if index == PROFILE_COUNT + 1:
+            return 0
+        return index or None
 
     def _refresh_sources(self) -> None:
         labels = {label for game in self._all_games for label in game.categories}
@@ -2157,7 +2185,7 @@ class GameList:
         self._sources = sources
         self._updating = True
         try:
-            self.launcher.set_model(Gtk.StringList.new(["All games", *sources]))
+            self.launcher.set_model(Gtk.StringList.new(["All sources", *sources]))
             self.launcher.set_visible(len(sources) > 1)
             if previous in sources and len(sources) > 1:
                 self.launcher.set_selected(sources.index(previous) + 1)
@@ -2187,17 +2215,21 @@ class GameList:
         self._update_buttons()
         active = self.page._management_id()
         names = self.page._display_names()
+        slot = self._profile_filter_slot(active, names)
+        previous_links = self._links
         self._links = self.page._management_links(active)
         default = self.store.game_default(active)
         self._followers = self.store.followers(active) if default else set()
         query = self.search.get_text().strip().casefold()
         source = self._selected_source()
         locked = self._locked()
-        signature = (self._revision, active, default, names, query, source, locked,
+        signature = (self._revision, active, default, names, query, source, slot, locked,
                      self.store.writable, self._scan_available)
-        if signature != self._signature:
+        if signature != self._signature or (slot is not None and previous_links != self._links):
             self._signature = signature
-            games = [g for g in self._all_games if (not source or source in g.categories)
+            games = [g for g in self._all_games
+                     if (slot is None or self._links.get(g.id, 0) == slot)
+                     and (not source or source in g.categories)
                      and (not query or query in g.title.casefold() or any(query in label.casefold() for label in g.categories))]
             total = len(games)
             self.title.set_text(f"Games · {total}" if self._all_games else "Games")
@@ -2206,7 +2238,7 @@ class GameList:
             self.viewport.set_min_content_height(min(6, total) * 60)
             self.viewport.set_visible(bool(total))
             self.empty_label.set_text(
-                "No matching games." if query else
+                "No matching games." if query or source or slot is not None else
                 EMPTY_LIBRARY_HINT if self._scan_available else
                 "Add a game to get started. This installation cannot scan host games."
             )
@@ -2393,6 +2425,7 @@ class GameList:
 
     def _editor_added(self, game_id: str) -> None:
         game = self.service.game(game_id)
+        self.profile_filter.set_selected(0)
         self.launcher.set_selected(0)
         self.search.set_text(game.title if game else "")
         self._search_changed()

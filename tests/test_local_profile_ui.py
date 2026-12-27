@@ -229,13 +229,14 @@ class GameProfilesReadinessTests(unittest.TestCase):
             )
 
     def test_conflict_action_clears_search_and_launcher_filter(self) -> None:
-        library = SimpleNamespace(launcher=Mock(), search=Mock())
+        library = SimpleNamespace(launcher=Mock(), profile_filter=Mock(), search=Mock())
         page = SimpleNamespace(
             _detected_action_kind="conflict",
             library=library,
         )
         GameProfilesPage._detected_action_clicked(page)
         library.launcher.set_selected.assert_called_once_with(0)
+        library.profile_filter.set_selected.assert_called_once_with(0)
         library.search.set_text.assert_called_once_with("")
         library.search.grab_focus.assert_called_once_with()
 

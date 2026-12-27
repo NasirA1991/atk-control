@@ -26,13 +26,21 @@ command itself still uses the onboard number.
 ## Set up
 
 1. Open **Game Profiles**. ATK Control recognizes a unique mouse automatically. If prompted, choose **Set up profiles** for first use. For a returning mouse, open **Choose setup…**, preview the linked games and choose **Use for this connection**. Choose **New empty setup** for a different mouse to keep its names and links separate. Neither choice changes onboard settings or erases earlier records.
-2. Choose **Scan for games** on a native installation or **Add game** to select a file. Scroll through the library, search by title or use **All games** to filter by launcher or store.
+2. Choose **Scan for games** on a native installation or **Add game** to select a file. Scroll through the library, search by title or use **All sources** to filter by launcher or store.
 3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **Not linked** or **Keep current** to remove the link.
 4. Choose **When a linked game starts** to control switching. Detection is optional.
 
 Click a slot at the top of **Game Profiles** to switch immediately. You can also click **Onboard profile** on **Overview**. Selecting a different profile switches the mouse. Adjust DPI, buttons or performance there using the usual pages. Switch back to your everyday profile when finished.
 
 To see a preview or rename a slot, open **Profile options**, expand **Onboard profiles** and select **View or rename**. An empty name restores the default label. Renaming keeps all game links. The active profile shows live readings. Other slots show the most recent readings available.
+
+### Find games by profile
+
+Open **All profiles** beside the search box and choose a slot such as **3 · Casual**.
+The list includes games that use that slot through the default gaming profile.
+Choose **Not linked** to find games that leave the current slot unchanged.
+You can combine both filters with a title search. Filtering never switches the mouse.
+Changing a game’s assignment immediately removes it from a filter it no longer matches.
 
 ### Default gaming profile
 
