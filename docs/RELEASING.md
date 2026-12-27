@@ -34,6 +34,7 @@ Use one bullet per change, state the model's support level and link detailed evi
 - Run the [contributor checks](../CONTRIBUTING.md#code-changes), including GTK smoke tests for interface changes.
 - Run `python3 scripts/device_list.py --check` and review the generated device list.
 - Refresh the documentation screenshots with `python3 scripts/generate_screenshots.py` and `python3 scripts/generate_game_profile_dialogs.py` after any UI or version change and review both generated galleries. Both scripts capture the dark theme using isolated configuration and require an X11/Wayland display; Pillow is needed for the tray-style gallery.
+- After refreshing the gallery, run `oxipng -o 6 docs/screenshots/*.png` to reduce download sizes losslessly. For a smaller result, follow with `oxipng -o 2 -z --zi 8 docs/screenshots/*.png`.
 - Build the Flatpak bundle with `./packaging/flatpak/build.sh X.Y.Z dist`, or trigger the [Flatpak validation workflow](../.github/workflows/flatpak.yml) by dispatching it or adding the `flatpak` label to a pull request. The build script clears any inherited `VIPSHOME` so AppStream's libvips modules come from the host prefix; if the media worker still reports missing JPEG-XL support, use the CI validation path.
 - Review model changes against [promotion criteria](TESTING.md#promotion-criteria) and check the [device list](devices.csv).
 - Review the rendered release notes, including the installation and full changelog links.
