@@ -376,9 +376,20 @@ def check_game_profiles(application: Adw.Application) -> None:
         assert window.profile_card.get_visible() and not window.profile_card.is_sensitive()
         assert names == [entry.get_text() for entry in window.profile_name_entries]
         assert window._state is None and window.notice.get_reveal_child()
+        assert offline_page.hero.get_visible()
+        assert "Move the mouse" in offline_page.active_slot.get_text()
+        assert not offline_page.session_card.get_visible()
+        assert all(not b.get_sensitive() and not b.has_css_class("game-selected")
+                   for b, _, _ in offline_page.slots)
         assert offline_page.offline_actions.get_visible()
         assert offline_page._management_id() == original_active
         assert offline_page.library._rows[first].get_selected() == 1
+        window._show_last_settings(False)
+        window.on_link(False, "Receiver waiting at startup")
+        assert window.header_status.get_text() == "WAITING"
+        assert window.sidebar_device.get_text() == "RECEIVER CONNECTED"
+        assert offline_page.hero.get_visible()
+        window._show_last_settings(True)
     offline_page.library._rows[first].set_selected(2)
     assert service.store.links(original_active) == {first: 2, second: 1, "steam:smoke:730": 3}
     assert offline_page.library._rows[first].get_selected_item().get_string() == "2 · Competitive"

@@ -1690,8 +1690,10 @@ class GameProfilesPage:
     def _refresh_hero(self, state, active, names) -> None:
         assert self.service
         current = self._current_profile_slot()
-        self.hero.set_visible(bool(current))
-        if not current:
+        waiting = (not self.window._connected
+                   and getattr(self.window.worker, "waiting_for_mouse", False) is True)
+        self.hero.set_visible(bool(current or waiting))
+        if not current and not waiting:
             return
         view = self._session_view()
         busy = self._target_locked(view)
@@ -1701,25 +1703,32 @@ class GameProfilesPage:
             return f"Slot {slot}" if name == default_profile_name(slot) else f"Slot {slot} · {name}"
 
         prefix = "Gaming session on" if busy and view.phase == "active" else HERO_ACTIVE_CAPTION
-        self.active_slot.set_text(f"{prefix} {caption(current)}")
+        if waiting:
+            active = self._offline_enrollment_id()
+            self.active_slot.set_text("Receiver connected. Move the mouse to wake it.")
+        else:
+            self.active_slot.set_text(f"{prefix} {caption(current)}")
         self.origin.set_visible(bool(busy and view.baseline))
         if busy and view.baseline:
             self.origin.set_text(f"Started from {caption(view.baseline)}")
         counts = Counter(self.library.slot_assignments()) if active and self.library else Counter()
-        writable = (not self._selector_locked(view) and not state.read_only and not state.telemetry_only
+        writable = (current is not None and not self._selector_locked(view)
+                    and not state.read_only and not state.telemetry_only
                     and self.window.worker.can_switch_profiles and self.window.profile_picker.is_sensitive())
         for n, (button, name, count) in enumerate(self.slots, 1):
             title = caption(n)
             name.set_text(title.removeprefix("Slot ") if " · " in title else title)
             total = counts[n]
             count.set_text(("1 game" if total == 1 else f"{total} games" if total else "No games")
-                           if active else "On mouse")
+                           if active else "Waiting" if waiting else "On mouse")
             if n == current:
                 button.add_css_class("game-selected")
             else:
                 button.remove_css_class("game-selected")
             button.set_sensitive(bool(writable))
             tip = f"{title} is active" if n == current else f"Switch immediately to {title}"
+            if waiting:
+                tip = f"{title} · Waiting for mouse"
             button.set_tooltip_text(tip)
             self.window._set_a11y_label(button, tip)
 
@@ -1840,7 +1849,10 @@ class GameProfilesPage:
         if self.service.store.error and not self.service.store.writable:
             text = self.service.store.error
         elif not self.window._connected:
-            if self.service.store.summaries():
+            if getattr(self.window.worker, "waiting_for_mouse", False) is True:
+                if self.service.store.summaries() and not self._offline_enrollment_id():
+                    text = "Choose a saved setup to edit game links offline."
+            elif self.service.store.summaries():
                 text = (
                     "Mouse disconnected. Choose a setup below to edit "
                     "its local links."

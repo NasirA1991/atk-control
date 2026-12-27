@@ -3128,7 +3128,8 @@ class MainWindow(Adw.ApplicationWindow):
             if self.game_profiles_page is not None:
                 self.game_profiles_page.refresh()
             return
-        waiting = getattr(self.worker, "waiting_for_mouse", False) is True and (
+        receiver_ready = getattr(self.worker, "waiting_for_mouse", False) is True
+        waiting = receiver_ready and (
             self._showing_last or (self._state is not None and self._state.via_receiver)
         )
         self._state = None
@@ -3164,7 +3165,7 @@ class MainWindow(Adw.ApplicationWindow):
         ].add_css_class("active")
         self.header_model.set_text("NO MOUSE")
         self.set_title("ATK Control")
-        self.header_status.set_text("OFFLINE")
+        self.header_status.set_text("WAITING" if receiver_ready else "OFFLINE")
         self.header_status.remove_css_class("charging")
         self.header_status.add_css_class("offline")
         self.hero_link.set_text("OFFLINE")
@@ -3179,8 +3180,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.hero_sub.set_text("Connect a receiver or USB cable.")
         self.hero_firmware.set_text("—")
         self.hero_sensor.set_text("—")
-        self.sidebar_device.set_text("NO DEVICE")
-        self.sidebar_link.set_text("Waiting for a receiver")
+        self.sidebar_device.set_text("RECEIVER CONNECTED" if receiver_ready else "NO DEVICE")
+        self.sidebar_link.set_text("Move the mouse to wake it" if receiver_ready else "Waiting for a receiver")
         self.sidebar_battery.set_text("—")
         for label in self.device_values.values():
             label.set_text("—")
