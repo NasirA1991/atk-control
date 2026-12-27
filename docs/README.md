@@ -25,6 +25,7 @@
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | Run from source, test a change and prepare a pull request |
 | [Hardware testing](TESTING.md) | Collect evidence and verify a model without losing existing settings |
+| [Game Profiles reference](GAME_PROFILES_REFERENCE.md) | Check launcher support, mouse identity, local storage and recovery |
 | [Game Profiles manual test plan](GAME_PROFILES_TESTING.md) | Run local, Flatpak and, with owner approval, controlled switch and recovery checks |
 | [Hardware capabilities](CAPABILITIES.md) | Feature access, firmware checks and catalog generation |
 | [Feature parity](FEATURE_PARITY.md) | Compare HUB features and local support before proposing a change |

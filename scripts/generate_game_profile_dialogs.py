@@ -7,7 +7,7 @@ Run from a checkout with a display:
 
 The script uses the real GTK client, DemoWorker and a private temporary XDG
 configuration.  It never opens a HID device and never writes mouse settings.
-The game library and names are synthetic demo data.
+The game library uses synthetic demo data.
 """
 
 from __future__ import annotations
@@ -86,7 +86,6 @@ def _dialog(title: str) -> Gtk.Window | None:
 def _seed(worker: DemoWorker, service: GameProfileService) -> None:
     service.observe(worker.state, worker.device_info, generation=worker.generation)
     assert service.active_id is not None
-    assert service.save_names(("Competitive", "Everyday", "Adventure", "Creative"))
     assert service.merge_scan([
         GameCandidate(
             id="steam:demo:101", title="Amber Summit", source="Steam",
@@ -127,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     GLib.set_prgname("atk-control-dialogs")
     GLib.set_application_name("ATK Control Dialog Screenshots")
     app = Adw.Application(application_id="io.github.atkcontrol.DialogScreenshots")
+    app.connect("startup", lambda application: application.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK))
     holder: dict[str, object] = {}
     failures: list[BaseException] = []
 
@@ -272,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         step(capture_preview, 500)
 
     def capture_preview() -> None:
-        dialog = _dialog("Competitive")
+        dialog = _dialog("Profile 1")
         if dialog is None:
             raise RuntimeError("Profile preview did not appear")
         holder["preview_window"] = dialog

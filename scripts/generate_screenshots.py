@@ -117,14 +117,13 @@ def _feature_state():
 
 
 def _profile_service(worker: DemoWorker):
-    """Seed the screenshot profile store once with local names and games."""
+    """Seed the screenshot profile store once with games and default slot names."""
     global _profile_data_ready
     service = GameProfileService(GameProfileStore.load())
     service.observe(
         worker.state, worker.device_info, generation=worker.generation
     )
     if service.active_id is not None and not _profile_data_ready:
-        service.save_names(("Competitive", "Everyday", "Adventure", "Creative"))
         service.merge_scan(
             [
                 GameCandidate(
@@ -263,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     GLib.set_prgname("atk-control-screenshots")
     GLib.set_application_name("ATK Control Screenshots")
     app = Adw.Application(application_id="io.github.atkcontrol.ScreenshotGenerator")
+    app.connect("startup", lambda application: application.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK))
 
     def next_shot(_application) -> None:
         if not pending:
