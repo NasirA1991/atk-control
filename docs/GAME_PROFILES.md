@@ -7,33 +7,35 @@ Use one mouse profile for your desktop and another for games. ATK Control switch
 ## Set up
 
 1. **Prepare your slots.** In **Game Profiles**, clicking a slot switches the mouse immediately. Set up your gaming slot using **DPI**, **Performance** and **Buttons**, then switch back to your everyday slot.
-2. **Name them** under **Profile options → Onboard profiles → View or rename**. Try **1 · Competitive** and **2 · Everyday**.
-3. **Link a game.** Choose **Scan for games** on a native install or **Add game** to add one yourself. Pick **Competitive** beside the game.
-4. **Try it.** Under **When a linked game starts**, select **Ask me** and allow detection. Keep ATK Control running, launch your game as usual and choose **Use Competitive** when prompted. Click **End and restore** when you finish.
+2. **Check the active slot.** This example starts on **Profile 2** for everyday use and switches to **Profile 1** for games.
+3. **Link a game.** Choose **Scan for games** on a native install or **Add game** to add one yourself. Pick **Profile 1** beside the game.
+4. **Try it.** Under **When a linked game starts**, select **Ask me** and allow detection. Keep ATK Control running, launch your game as usual and choose **Use Profile 1** when prompted. Click **End and restore** when you finish.
 
-<img src="screenshots/game-profiles.png" width="740" alt="Everyday is active. Amber Summit has launched and ATK Control offers to use Competitive.">
+<img src="screenshots/game-profiles.png" width="740" alt="Profile 2 is active. Amber Summit has launched and ATK Control offers to use Profile 1.">
 
-**Prefer manual control?** Choose a **Gaming slot** and click **Start gaming session**. No game link is needed. **Keep Slot 1** ends the session on Competitive. **End and restore Slot 2** returns to Everyday.
+**Prefer manual control?** Choose a **Gaming slot** and click **Start gaming session**. No game link is needed. **Keep Slot 1** ends the session on Profile 1. **End and restore Slot 2** returns to Profile 2.
+
+**Optional names.** The tiles show **Slot 1** through **Slot 4**. Menus call them **Profile 1** through **Profile 4**. To rename one, open **Profile options → Onboard profiles → View or rename**, type a name such as **Competitive** and click **Save name**. Clear the name to restore its numbered label.
 
 ## Default gaming profile
 
-Open **Profile options → Default gaming profile** and choose **Competitive**. New games added to your library will follow it. To include existing unlinked games, tick the box before clicking **Apply**.
+Open **Profile options → Default gaming profile** and choose **Profile 1**. New games added to your library will follow it. To include existing unlinked games, tick the box before clicking **Apply**.
 
 <img src="screenshots/game-default.png" width="372" alt="Confirmation with the optional box for existing unlinked games unchecked.">
 
 | Choose beside a game | What happens |
 | --- | --- |
-| **Default · Competitive** | Follows your default, even if you change it later. |
-| **3 · Adventure** | Always uses slot 3 when you accept a suggestion or it switches automatically. |
+| **Default · Profile 1** | Follows your default, even if you change it later. |
+| **Profile 3** | Keeps its own slot even when the default changes. |
 | **Keep current** | Skips linked-game switching for this title. |
 
 The default applies only to library entries. **Ask me** uses your assignments. It does not guess a profile from the game’s genre.
 
 ### Find games by profile
 
-Choose **All profiles → Competitive** to see games using slot 1, including those following the default. Narrow the list by title or **All sources**. Filtering leaves the active slot alone.
+Choose **All profiles → Profile 1** to see its games, including those following the default. Narrow the list by title or **All sources**. Filtering leaves the active slot alone.
 
-<img src="screenshots/game-filter.png" width="700" alt="The Competitive filter shows direct assignments and a game following the default.">
+<img src="screenshots/game-filter.png" width="700" alt="The filter for Profile 1 shows direct assignments and a game following the default.">
 
 ## Game detection
 

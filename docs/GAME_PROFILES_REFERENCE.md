@@ -24,7 +24,7 @@ scanner found a game. Check [detection support](#game-detection) separately.
 | When a linked game starts | What happens |
 | --- | --- |
 | Do nothing | Start and end sessions yourself. No linked game monitoring. |
-| Ask me | Choose **Use Competitive** to start a session. Choose **End and restore** when finished. |
+| Ask me | Choose **Use Profile 1** to start a session. Choose **End and restore** when finished. |
 | Switch | Enable this mode for your setup. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
 
 **Steam** detection in the native app checks the standard Steam log locations
@@ -114,7 +114,7 @@ A linked game takes priority. A shared signal can come from another app or
 user, so check the selected profile before choosing **Start gaming session**. Choose **End and restore** when you finish. A shared suggestion never switches the mouse on
 its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
-<img src="screenshots/game-hint.png" width="740" alt="Demo showing an optional Competitive profile suggestion from game-performance">
+<img src="screenshots/game-hint.png" width="740" alt="Demo showing an optional Profile 1 profile suggestion from game-performance">
 
 ### Automatic GameMode switching — opt in, default off
 
@@ -166,7 +166,7 @@ Record clearing is verified. A record that cannot be read is shown separately
 and can only be dismissed after confirmation. The worker also refuses a new
 start while an unresolved record exists.
 
-<img src="screenshots/game-recovery-review.png" width="302" alt="Review previous session with choices to keep the current slot, restore Competitive or cancel.">
+<img src="screenshots/game-recovery-review.png" width="302" alt="Review previous session with choices to keep the current slot, restore Profile 1 or cancel.">
 
 ## What stays local
 

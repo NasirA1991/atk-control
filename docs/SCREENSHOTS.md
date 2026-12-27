@@ -27,7 +27,7 @@ configuration and DemoWorker.
 
 [Open the Game Profiles walkthrough](GAME_PROFILES.md) for setup instructions, examples and limitations.
 
-The local profile names, game library, linked target, launch options
+The game library, linked target, launch options
 and simulated Steam launch suggestion use demo data. No physical mouse is
 opened by the screenshot generators. The detection card is a synthetic
 observation view; it never writes the mouse.
@@ -38,13 +38,13 @@ observation view; it never writes the mouse.
 | **Current session** | **Game library** |
 | <img src="screenshots/game-active.png" width="430" alt="Current session with Keep Slot and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
 | **Default gaming profile** | **Filter by slot** |
-| <img src="screenshots/game-options.png" width="430" alt="Profile options with defaults and per-game exceptions"> | <img src="screenshots/game-filter.png" width="430" alt="Games linked to Competitive"> |
+| <img src="screenshots/game-options.png" width="430" alt="Profile options with defaults and per-game exceptions"> | <img src="screenshots/game-filter.png" width="430" alt="Games linked to Profile 1"> |
 | **Profile settings preview** | **Manual game entry** |
 | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and an optional name"> | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> |
 | **Previous session review** | **Recovery confirmation** |
 | <img src="screenshots/game-recovery.png" width="430" alt="Previous gaming session card with Review previous session action"> | <img src="screenshots/game-recovery-review.png" width="430" alt="Recovery dialog showing the starting and session profiles, current profile and restore choice"> |
 | **Shared activity hint** | |
-| <img src="screenshots/game-hint.png" width="430" alt="Demo showing an optional Competitive profile suggestion from shared gaming activity"> | |
+| <img src="screenshots/game-hint.png" width="430" alt="Demo showing an optional Profile 1 profile suggestion from shared gaming activity"> | |
 
 **Ultra Long Range Mode**
 

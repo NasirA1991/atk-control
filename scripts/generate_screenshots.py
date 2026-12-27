@@ -117,14 +117,13 @@ def _feature_state():
 
 
 def _profile_service(worker: DemoWorker):
-    """Seed the screenshot profile store once with local names and games."""
+    """Seed the screenshot profile store once with games and default slot names."""
     global _profile_data_ready
     service = GameProfileService(GameProfileStore.load())
     service.observe(
         worker.state, worker.device_info, generation=worker.generation
     )
     if service.active_id is not None and not _profile_data_ready:
-        service.save_names(("Competitive", "Everyday", "Adventure", "Creative"))
         service.merge_scan(
             [
                 GameCandidate(
