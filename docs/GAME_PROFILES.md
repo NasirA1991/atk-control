@@ -1,104 +1,149 @@
 # Game Profiles (Beta)
 
-Each game can use one of your mouse’s onboard profiles. Several games can
-share a profile. Choose whether to switch yourself, get a suggestion or switch
-automatically when a supported game starts. Detection is off by default.
+Use one mouse slot for everyday work and another for games. ATK Control can
+offer a switch, switch automatically for supported games, or leave everything
+manual. Detection starts **off**. Keep ATK Control running while you play.
+You can minimize it to the tray.
 
-Game Profiles is available as a **Beta** page in the sidebar. Demo data is used
-in these screenshots.
+[First setup](#set-up) · [Default and exceptions](#default-gaming-profile) · [Detection support](#game-detection) · [Recovery](#crash-recovery) · [Troubleshooting](#troubleshooting) · [Flatpak](#flatpak) · [Privacy](#what-stays-local)
 
-![Game Profiles page](screenshots/game-profiles.png)
+<img src="screenshots/game-profiles.png" width="800" alt="Everyday is active on slot 2. Amber Summit is running and ATK Control offers to use Competitive on slot 1.">
 
-## What stays local
-
-| Data | Where it lives | Notes |
-| --- | --- | --- |
-| Profile names, game records, links, automation settings | `~/.config/atk-control/game-profiles.json` (or the XDG equivalent) | Written atomically with mode `0600`. Only hashed identity keys, never raw RF identifiers or `HID_UNIQ`. |
-| Imported game icons | `~/.config/atk-control/game-icons/` | Copies of files you chose. The original launcher icon is not modified. |
-| Last-observed profile settings | Inside the same local store | A snapshot of what was last seen. It is never replayed to the mouse. |
-| Game detection | Chosen per saved mouse | Reads local activity only with consent. No command lines or play history are stored. |
-| Unresolved session record | `~/.config/atk-control/game-session-recovery.json` | Private, atomic, and kept only while a session needs review. |
-
-Names and links are **never written to the mouse**. The CLI displays a saved
-name in `atkctl status` and when you change a profile, but the profile-selection
-command itself still uses the onboard number.
+*Here the mouse stays on Everyday until you click **Use Competitive**.
+The screenshots use the real GTK interface with a simulated mouse and fictional games.*
 
 ## Set up
 
-1. Open **Game Profiles**. ATK Control recognizes a unique mouse automatically. If prompted, choose **Set up profiles** for first use. For a returning mouse, open **Choose setup…**, preview the linked games and choose **Use for this connection**. Choose **New empty setup** for a different mouse to keep its names and links separate. Neither choice changes onboard settings or erases earlier records.
-2. Choose **Scan for games** on a native installation or **Add game** to select a file. Scroll through the library, search by title or use **All sources** to filter by launcher or store.
-3. Pick **Profile 1** through **Profile 4** beside a game. This saves the link locally and leaves your active profile alone. Choose **Not linked** or **Keep current** to remove the link.
-4. Choose **When a linked game starts** to control switching. Detection is optional.
+### 1. Pick your everyday and gaming slots
 
-Click a slot at the top of **Game Profiles** to switch immediately. You can also click **Onboard profile** on **Overview**. Selecting a different profile switches the mouse. Adjust DPI, buttons or performance there using the usual pages. Switch back to your everyday profile when finished.
+Open **Game Profiles**. The highlighted tile is the active slot.
+**Clicking another tile switches the mouse immediately.** If you only want
+to see which games use a slot, use [All profiles](#find-games-by-profile).
 
-To see a preview or rename a slot, open **Profile options**, expand **Onboard profiles** and select **View or rename**. An empty name restores the default label. Renaming keeps all game links. The active profile shows live readings. Other slots show the most recent readings available.
+1. Choose the slot you want to use for games. Set its DPI, polling rate and buttons on the usual pages.
+2. Under **Profile options → Onboard profiles**, click **View or rename**. Give it a name such as **Competitive** and click **Save name**. Clear the name to restore the numbered label.
+3. Switch back to your everyday slot. The example uses **2 · Everyday** for work and **1 · Competitive** for gaming. Any supported slot can be your starting slot.
 
-### Find games by profile
+<img src="screenshots/game-preview.png" width="520" alt="Competitive profile preview with Save name, last observed DPI, report rate, sensor and button settings.">
 
-Open **All profiles** beside the search box and choose a slot such as **3 · Casual**.
-The list includes games that use that slot through the default gaming profile.
-Choose **Not linked** to find games that leave the current slot unchanged.
-You can combine both filters with a title search. Filtering never switches the mouse.
-Changing a game’s assignment immediately removes it from a filter it no longer matches.
+The active slot shows live readings. Other slots show the most recent readings
+ATK Control saw. Some settings may be shared across slots on your firmware.
+A preview cannot restore settings.
+
+**Asked to choose a setup?** A setup holds names, game links and preferences
+saved on this computer. Open **Choose setup…** and compare the example games
+and **Details**. Select the matching record and choose **Use for this connection**.
+For a different mouse, choose **New empty setup**. On first use you may see
+**Set up profiles** instead. These choices leave onboard settings and previous
+records intact. A setup with automation enabled can resume monitoring when eligible.
+
+### 2. Add a game and assign a profile
+
+On a native installation, click **Scan for games**. Find a title, then choose
+its slot from the menu on that game's row. This saves the assignment locally.
+Launch the game from your usual launcher.
+
+<img src="screenshots/game-library.png" width="760" alt="Five games from different launchers with a separate profile menu and pencil button on every row.">
+
+**Missing a game?** Click **Add game**. Enter a name, optionally choose a game
+file or ROM and an icon, then save. For an existing entry, click the pencil.
+Select the game's own executable if possible. A name alone is enough to organize
+a game, but cannot identify a running process.
+
+<img src="screenshots/game-add.png" width="480" alt="Add game dialog with a name field, optional executable or ROM, and icon picker.">
+
+### 3. Choose what happens at launch
+
+Under **When a linked game starts**, choose **Ask me** to try a suggestion
+first. Accept the local detection prompt, then start a linked game. To automate
+supported titles, select **Switch** and confirm **Enable switching**.
+Choose **Do nothing** to stop linked-game monitoring. The separate GameMode
+option has its own switch.
+
+For a first test, start on Everyday and launch a linked Steam game assigned
+to Competitive. In **Switch** mode, check the active tile, exit the game
+and allow about five seconds after the last detected linked game closes.
+You should return to the slot you started on. Starting on a different slot
+changes where you return. Alt-Tab has no effect.
 
 ### Default gaming profile
 
-Open **Profile options** and choose **Default gaming profile** to assign a slot to games newly added to
-the shared library for this setup. Existing unlinked games stay unlinked
-unless you check the box in the confirmation dialog. Explicit assignments
-stay in place. This action never enables detection or automatic switching.
+Want one profile for most games and a few exceptions? Open **Profile options**
+and set **Default gaming profile** to **1 · Competitive**. New library entries
+will follow it for this setup. The default applies to games in your library.
+It cannot identify an unknown game or enable detection by itself.
 
-For each game, choose **Default** to follow that slot, a specific profile to
-override it, or **Keep current** to leave the mouse alone for that game.
-Rescanning keeps exclusions. Turning the default off unlinks games following
-it. Games with specific profiles keep those links.
+<img src="screenshots/game-default.png" width="372" alt="Default profile confirmation with an unchecked option to include three existing unlinked games.">
 
-The default applies only to library entries. Detection still depends on
-the launch evidence listed below. A manual session and GameMode use the
-separate **Gaming slot** selection. A shared GameMode signal cannot identify
-or exclude an individual game.
+When first enabling a default, check **Also include existing unlinked games**
+if you want to include those games too. Click **Apply**. Specific assignments
+survive. You can then choose a different value on any game row.
+
+| Choice on the game row | If you later change the default |
+| --- | --- |
+| **Default · Competitive** | Follows the new default. |
+| **1 · Competitive** | Stays on slot 1, even when the default moves. |
+| **3 · Adventure** | Continues to use its own slot 3 assignment. |
+| **Keep current** | Remains excluded from linked-game switching. |
+
+Turning the default off unlinks its followers. Specific assignments remain.
+With the default off, use **Not linked** to remove a specific assignment.
+
+<img src="screenshots/game-options.png" width="760" alt="Expanded Profile options and a library with explicit assignments, Default, and Keep current.">
+
+**Gaming slot** controls manual sessions and shared GameMode switching.
+**Default gaming profile** controls assignment of library entries. These
+selectors can point to different slots.
+
+### Find games by profile
+
+Choose a slot under **All profiles** to show both direct assignments and games
+following that slot through the default. **Not linked** includes games set to
+**Keep current**. Combine the filter with **All sources** and a title search.
+Filtering leaves the mouse alone. Reassigning a game can remove it from the
+filtered list immediately. Clear the search and reset both menus to see all games.
+
+<img src="screenshots/game-filter.png" width="760" alt="Competitive filter showing two direct assignments and one game following the default.">
 
 ### Moving a game
 
-After moving a Steam game, run **Scan for games** again. A complete scan combines one missing installation and one current installation with the same Steam App ID. Your links, custom name and icon follow the game. Separate installs, conflicting assignments and games identified only by title stay separate. Manual entries are left alone.
+Run **Scan for games** after moving an installation. A complete scan can
+reconcile one missing Steam installation with one current installation
+sharing its App ID. Custom names, icons and assignments follow a clear match.
+If both copies exist, assignments conflict or a linked executable changes,
+check the rows yourself. ATK Control avoids guessing from a shared title.
+Verify a replacement executable with the pencil button before removing
+a stale row. Removing a library entry leaves the installed game intact.
 
 ### Find games by launcher or store
 
-The filter appears when your library has several categories. Steam games stay together whether they use Proton or run natively. Faugus, Heroic, Lutris, Bottles, emulators and manual entries have their own labels.
-
-An Epic game installed with Heroic appears under both **Heroic** and **Epic Games Store**. Both views share one assignment. Rescan an older library to pick up new store labels.
-
-The scanner uses local metadata, including [Heroic shortcut runners](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/issues/3836) and [Lutris services](https://github.com/lutris/lutris/tree/master/lutris/services). For example, a Lutris game can also appear under **EA app**, **Ubisoft Connect** or **Battle.net** when Lutris identifies the service. A store label does not imply that ATK Control can scan the Windows client directly or automatically detect the game at launch.
-
-![Game library](screenshots/game-library.png)
-
-![Profile settings preview](screenshots/game-preview.png)
+**All sources** appears when the library has several categories. An Epic game
+installed through Heroic may appear under **Heroic** and **Epic Games Store**.
+Both filters refer to one assignment. The source label tells you where the
+scanner found a game. Check [detection support](#game-detection) separately.
 
 ## Sessions
 
 ### Manual session and GameMode
 
-For a one-off switch without linking a game, choose a profile under **Gaming slot** and click **Start gaming session**. The page locks the target while the session is starting, active or restoring.
-**End and restore** returns to the profile that was active when the session
-started. **Keep Slot** ends the session without changing slots.
+Choose a **Gaming slot**, then **Start gaming session**. This temporarily
+switches to that slot without requiring a game link or launch detection.
+The target is locked during the session.
 
-![Choosing a temporary profile](screenshots/game-temporary.png)
+<img src="screenshots/game-active.png" width="760" alt="Gaming session on Competitive with Keep Slot 1 and End and restore Slot 2.">
 
-![Current session](screenshots/game-active.png)
+- **End and restore Slot 2** switches back to the actual starting slot.
+- **Keep Slot 1** ends the session and leaves the mouse on Competitive. No further switch is sent.
+- A manual profile change takes priority over automatic restoration. Editing a setting during an automatic session cancels its return. In a manual session you can still use **End and restore** after editing settings.
 
-A manual session is still available if you edit settings while it is active.
-**End and restore** remains your explicit return action. A manual profile
-change (from the app or the mouse's profile button) ends the session instead of
-overwriting that choice.
 
-### Game detection
+## Game detection
 
 | When a linked game starts | What happens |
 | --- | --- |
 | Do nothing | Start and end sessions yourself. No linked game monitoring. |
-| Ask me | Choose **Use <profile>** to start a session. Choose **End and restore** when finished. |
-| Switch | Confirm once per mouse. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
+| Ask me | Choose **Use Competitive** to start a session. Choose **End and restore** when finished. |
+| Switch | Enable this mode for your setup. An eligible launch selects the linked profile. The last linked game exiting starts a five-second wait before restoring the previous profile. |
 
 **Steam** detection in the native app checks the standard Steam log locations
 first, then Snap Steam. It watches the first log file it finds. This includes
@@ -107,8 +152,7 @@ seeds the already-running baseline, so titles present in that tail are
 ignored as pre-existing. If the log is unavailable when detection starts,
 ATK Control falls back to systemd scopes, which can only suggest a profile.
 Restart the app after Steam has created its activity log to retry automatic
-detection. The Steam-only diagnostic is `atkctl detect-games`. Real Steam and
-Proton launches still need to be exercised in the release test pass.
+detection. The Steam-only diagnostic is `atkctl detect-games`. Proton games can qualify through Steam activity even though direct Wine file matches only offer suggestions.
 
 **Other launchers.** The native scan checks local records for Heroic,
 Legendary, Faugus, Lutris, Bottles, Prism Launcher, Minigalaxy and Epic Games
@@ -185,7 +229,7 @@ or Nobara. If you previously allowed Steam only, choose **Include game files**.
 Earlier game-file users can choose **Include other games**.
 
 A linked game takes priority. A shared signal can come from another app or
-user, so check the selected profile before choosing **Use <profile>**. Choose **End and restore** when you finish. A shared suggestion never switches the mouse on
+user, so check the selected profile before choosing **Start gaming session**. Choose **End and restore** when you finish. A shared suggestion never switches the mouse on
 its own. See [Linux gaming signals](research/linux-gaming-signals.md).
 
 <img src="screenshots/game-hint.png" width="740" alt="Demo showing an optional Competitive profile suggestion from game-performance">
@@ -198,7 +242,7 @@ during a GameMode session. The setting is per enrolled mouse, off by default,
 and is stored in the same local file. The GameMode observer is started only
 when this setting is on and a writable mouse is connected.
 
-- **Shared signal, not game detection.** GameMode's portal exposes one boolean
+- **Shared activity.** GameMode's portal exposes one boolean
   `Active` latch. It does not identify a game, a process or an owner. Any
   GameMode-enabled application can set it, including launchers or non-game
   tools. This option uses a single target and cannot run alongside automatic linked-game switching.
@@ -208,8 +252,7 @@ when this setting is on and a writable mouse is connected.
   again, the pending start is cancelled. Ending a game waits 5 seconds; a new
   GameMode session during that wait cancels the return.
 - The starting profile is the profile that was actually active at the guarded
-  start, not the selected target. The session ends only after the mouse
-  confirms the target. Overlapping games are one continuous session.
+  start, not the selected target. The switch takes effect after the mouse confirms the target. Overlapping games are one continuous session.
 - If the portal owner disappears, the version is unsupported, the property is
   invalidated, or the source cannot be confirmed, automatic switching pauses.
   An active session is moved to **review**; no automatic restore is attempted
@@ -223,7 +266,7 @@ when this setting is on and a writable mouse is connected.
 
 ### Crash recovery
 
-A switch operator writes a private recovery record before changing the active
+ATK Control writes a private recovery record before changing the active
 profile. If that record cannot be written, no automatic start is made.
 
 On a later launch, if a record remains, **Previous gaming session** shows the
@@ -241,7 +284,32 @@ Record clearing is verified. A record that cannot be read is shown separately
 and can only be dismissed after confirmation. The worker also refuses a new
 start while an unresolved record exists.
 
-![Previous gaming session](screenshots/game-recovery.png)
+<img src="screenshots/game-recovery-review.png" width="302" alt="Review previous session with choices to keep the current slot, restore Competitive or cancel.">
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| **Switch** is unavailable | Wake the mouse and check **Device** for profile support. A receiver alone cannot establish a unique mouse identity. Try a manual session if the connection lacks a stable ID. |
+| The game appears but never switches | Check the row assignment and detection mode. Launch after ATK Control is running. For Steam, restart ATK Control if Steam created its log after monitoring began. For another launcher, select the game file with the pencil. |
+| Two running games want different slots | Use **Find games** to check their assignments. Conflicting targets prevent a new automatic switch. An existing session retains its slot until the linked games close. |
+| No return after exiting | Check for a second linked game, a still-running helper, a manual edit or an interrupted session. If a review appears, check the current slot before restoring. |
+| A game disappeared after editing | Clear the search and reset **All profiles** and **All sources**. A moved or unavailable game may also be marked **Not found in last scan**. |
+| My saved names are missing | Reconnect the original receiver or cable and check the selected local setup. Separate connections can have separate records. |
+
+## What stays local
+
+| Data | Where it lives | Notes |
+| --- | --- | --- |
+| Profile names, game records, links, automation settings | `~/.config/atk-control/game-profiles.json` (or the XDG equivalent) | Written atomically with mode `0600`. Only hashed identity keys, never raw RF identifiers or `HID_UNIQ`. |
+| Imported game icons | `~/.config/atk-control/game-icons/` | Copies of files you chose. The original launcher icon is not modified. |
+| Last-observed profile settings | Inside the same local store | A snapshot of what was last seen. It is never replayed to the mouse. |
+| Game detection | Chosen per saved mouse | Reads local activity only with consent. No command lines or play history are stored. |
+| Unresolved session record | `~/.config/atk-control/game-session-recovery.json` | Private, atomic, and kept only while a session needs review. |
+
+Names and links are **never written to the mouse**. The CLI displays a saved
+name in `atkctl status` and when you change a profile, but the profile-selection
+command itself still uses the onboard number.
 
 ## Identity and compatibility
 
@@ -249,7 +317,7 @@ start while an unresolved record exists.
 | --- | --- | --- | --- |
 | Local names, links, library, previews, recovery | Yes | Yes | An enrolled saved mouse; no profile write required |
 | Read-only profile data on a read-only mouse | Yes | Yes | The page warns and keeps previews available |
-| Steam library inventory | Yes, on-demand | No host scan | Native: reads local `appmanifest_*.acf` and library folders. No Steam credentials or login database is read. |
+| Steam library inventory | Yes, on-demand | No host scan | Native: reads local manifests, library folders and direct shortcuts in `shortcuts.vdf`. No Steam credentials or login database is read. |
 | Other launcher records | Yes, on demand | No host scan | Local installation metadata can supply a title, icon and game path. Readers cover Heroic, Legendary, Lutris, Faugus, Bottles, Prism Launcher, Minigalaxy and Epic. |
 | Exported desktop shortcuts | Yes, on-demand | No host scan | Native: game shortcuts only; known launcher IDs are filtered; absolute icons must validate. |
 | RetroArch playlists | Yes, on-demand | No host scan | Native: local ROM files or existing ZIP and 7z containers. The scanner skips missing files. |
@@ -260,11 +328,6 @@ start while an unresolved record exists.
 | Steam launch observation | Yes, opt-in | Unavailable | Native source is Steam's local activity log, with a bounded startup-tail baseline and Steam user scopes as fallback. Only linked Steam titles are shown. |
 | Linked game switching | Yes, opt-in | Unavailable | Steam process activity or an exact native executable path. |
 
-The automated evidence for this table uses synthetic mouse states, Steam logs
-and scopes, and a fake GameMode portal on a private session bus. Real Steam
-Linux, Proton, non-Steam shortcut and packaged-Flatpak GameMode launch
-transitions still need the final owner test pass.
-
 Automatic sessions need a stable identity. For a wireless mouse, ATK
 Control checks the RF pairing before switching and compares it again after the switch.
 A receiver’s USB serial alone can follow the dongle across different mice.
@@ -274,8 +337,8 @@ controls. A changed pairing interrupts the session and keeps unresolved
 recovery data for review.
 
 Setup choices show the first customized slot name, creation time and
-link count. Preview a choice to see its slot names and up to six game links.
-With several candidates, **Change setup** lets you reconsider your selection.
+link count. Preview a choice to see its slot names and up to eight game links.
+With several candidates, **Change…** lets you reconsider your selection.
 Without a reliable pairing ID, choose the setup again after reconnecting.
 Changing onboard slots alone keeps the confirmed setup.
 
@@ -322,10 +385,14 @@ Steam activity log or user systemd manager; linked games remain manual.
   a field-level storage map or a restore button.
 - **No launch.** Linking a game is local metadata; ATK Control does not start
   games from the library.
-- **No cloud sync.** Names, games and links stay in the local user config. A
-  reinstall or another computer starts empty.
+- **No cloud sync.** Names, games and links stay in the local user config. A new computer starts empty. Reinstalling may retain your existing configuration.
 - **No profile count expansion.** This feature uses the existing four onboard
   profile slots; it does not claim hardware support for more.
+- **Bounded local library.** The profile file keeps at most 20 000 games and
+  8 MiB. Games that also store a launch file path are larger, so a very large
+  mixed library can reach the file-size bound first. A scan that would exceed
+  either bound is rejected with an explanation and leaves the saved library
+  unchanged.
 - **No launch of the GameMode portal.** The observer uses `DO_NOT_AUTO_START`
   and never calls `Set`. It only reads `version` and `Active` after subscribing
   to changes.

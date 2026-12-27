@@ -1,23 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 — 2026-12-27
 
-- Scan non-Steam games added to Steam when the shortcut points directly to a local game file. Matching launcher entries share one assignment.
-- Keep game links when a complete scan finds a moved Steam installation with the same App ID.
+### Game Profiles (Beta)
 
-- Inspect nine more Bitmouse variants in read-only mode, including ATK ZERO with lift-off readings in 0.1 mm steps.
-- Preserve current DPI stage data during edits and check the onboard stage count before adding or removing stages.
+- Link games to the four onboard slots. Set a default for new games, override individual titles, or choose **Keep current** for exceptions.
+- Scan installed games on native Linux, including direct non-Steam shortcuts. Search by title and filter by launcher, store or assigned profile.
+- Choose **Ask me** for suggestions or **Switch** for supported Steam games and native executables. Detection is off by default. Wine, ROM and Steam scope matches offer suggestions only.
+- Start a temporary session and choose whether to keep the current slot or restore the starting slot. Interrupted switches can be reviewed on the next launch.
+- Use manual sessions and optional GameMode switching on native Linux and Flatpak. Flatpak cannot scan host libraries or watch individual games.
 
+[Read the illustrated Game Profiles guide](docs/GAME_PROFILES.md)
+
+### Mouse settings and hardware
+
+- Switch profiles from **Overview** and give each slot a local name.
 - Enable DPI and profile notifications separately under **Preferences**.
-- Inspect settings on the **ATK F1 Ultimate 2.0** and **ATK A9 Mini+** on compatible Compx connections. Both are read-only.
-- Corrected lift-off distances for supported Compx PAW3950 Ultra and PAW3955 Master mice. The scale runs from 0.7 to 1.7 mm in 0.1 mm steps.
-- **Game Profiles (Beta)** lets you link games to onboard mouse profiles. Filter by launcher or store, or add a game manually.
-- Switch onboard profiles from **Overview**. Profile names are optional.
-- On native installs, choose whether ATK Control suggests a profile or switches automatically for supported games. Flatpak supports manual switching and optional GameMode switching.
-- **Ultra Long Range Mode** is now available under Performance on supported mice.
-- You can now fix device permissions from the connection screen.
-
-[Game Profiles guide](docs/GAME_PROFILES.md)
+- Adjust **Ultra Long Range Mode** on supported mice under **Performance**.
+- Keep the active DPI stage when removing another stage and check the live layout before edits.
+- Scroll over Sensor rotation without changing the angle.
+- Inspect nine additional Bitmouse variants in read-only mode, including ATK ZERO with lift-off readings in 0.1 mm steps.
+- Inspect the **ATK F1 Ultimate 2.0** and **ATK A9 Mini+** on compatible Compx connections in read-only mode.
+- Use corrected lift-off distances from 0.7 to 1.7 mm in 0.1 mm steps on supported Compx PAW3950 Ultra and PAW3955 Master mice.
+- Fix device permissions from the connection screen.
 
 ## 0.10.4 — 2026-12-26
 

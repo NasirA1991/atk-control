@@ -25,6 +25,8 @@ configuration and DemoWorker.
 
 ## Game Profiles (Beta)
 
+[Open the Game Profiles walkthrough](GAME_PROFILES.md) for setup instructions, examples and limitations.
+
 The local profile names, game library, linked target, launch options
 and simulated Steam launch suggestion use demo data. No physical mouse is
 opened by the screenshot generators. The detection card is a synthetic
@@ -32,9 +34,11 @@ observation view; it never writes the mouse.
 
 | Game Profiles | Temporary profile |
 | --- | --- |
-| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with the When a game starts control, linked games and a simulated running Steam title"> | <img src="screenshots/game-temporary.png" width="430" alt="Gaming slot selector and Start gaming session"> |
+| <img src="screenshots/game-profiles.png" width="430" alt="Game Profiles page with the When a linked game starts control, linked games and a simulated running Steam title"> | <img src="screenshots/game-temporary.png" width="430" alt="Gaming slot selector and Start gaming session"> |
 | **Current session** | **Game library** |
-| <img src="screenshots/game-active.png" width="430" alt="Current session with Return to and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
+| <img src="screenshots/game-active.png" width="430" alt="Current session with Keep Slot and End and restore"> | <img src="screenshots/game-library.png" width="430" alt="Game list with inline profile selectors for Steam, Heroic, RetroArch, Lutris and manual entries"> |
+| **Default gaming profile** | **Filter by slot** |
+| <img src="screenshots/game-options.png" width="430" alt="Profile options with defaults and per-game exceptions"> | <img src="screenshots/game-filter.png" width="430" alt="Games linked to Competitive"> |
 | **Profile settings preview** | **Manual game entry** |
 | <img src="screenshots/game-preview.png" width="430" alt="Profile preview showing last-seen settings and an optional name"> | <img src="screenshots/game-add.png" width="430" alt="Manual game entry dialog with name, game file and optional icon fields"> |
 | **Previous session review** | **Recovery confirmation** |

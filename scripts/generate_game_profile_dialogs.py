@@ -211,6 +211,38 @@ def main(argv: list[str] | None = None) -> int:
 
     def open_library() -> None:
         _capture(holder["window"], output / "game-library.png")
+        window = holder["window"]
+        page = window.game_profiles_page
+        page.options.set_expanded(True)
+        page.default_choice.set_selected(1)
+        step(capture_default, 450)
+
+    def capture_default() -> None:
+        page = holder["window"].game_profiles_page
+        dialog = page._default_dialog
+        assert dialog is not None
+        _capture(dialog.get_native(), output / "game-default.png")
+        dialog.emit("response", "cancel")
+        service = holder["service"]
+        key = service.active_id
+        assert key and service.set_game_default(key, 1, include_existing=True)
+        assert service.assign_game("retroarch:demo:rally", 3, key)
+        assert service.assign_game("libraries:demo:winds", 0, key)
+        page.refresh()
+        step(capture_options, 500)
+
+    def capture_options() -> None:
+        window = holder["window"]
+        _capture(window, output / "game-options.png")
+        page = window.game_profiles_page
+        page.options.set_expanded(False)
+        page.library.profile_filter.set_selected(1)
+        step(capture_filter, 450)
+
+    def capture_filter() -> None:
+        window = holder["window"]
+        _capture(window, output / "game-filter.png")
+        window.game_profiles_page.library.profile_filter.set_selected(0)
         step(open_editor, 200)
 
     def open_editor() -> None:

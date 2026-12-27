@@ -71,6 +71,8 @@ Want to explore without touching your mouse? Run `atk-control --demo` from a nat
 
 ## Game Profiles (Beta)
 
+**[Illustrated setup guide](docs/GAME_PROFILES.md)** · [Defaults and exceptions](docs/GAME_PROFILES.md#default-gaming-profile) · [Troubleshooting](docs/GAME_PROFILES.md#troubleshooting)
+
 Choose **Scan for games** on a native install. Search by title, filter by launcher or store under **All sources**, or choose a slot under **All profiles**. Pick a profile beside each game. Several games can share one profile.
 Steam shortcuts that point directly to a game file appear under **Steam shortcut**.
 Open **Profile options** and expand **Onboard profiles** to preview settings or rename a slot.
