@@ -216,6 +216,120 @@ class NearLinkTests(unittest.TestCase):
                 with self.assertRaises(ProtocolError):
                     ctl.set_polling(500)
 
+    def _late_target_zero_fixture(self, identity, sample, *, target_zero_command):
+        ctl = bitmouse()
+        transport = ctl.transport
+        memory = bytearray(112)
+        memory[1:67] = sample.dpi
+        memory[82:112] = sample.buttons
+        rows = {
+            0x4a: bytes((0, *identity, 0, 0, 0)),
+            0x1c: bytes((1, 0, 12)),
+            0x88: bytes((1, 0, 20)),
+            0x81: b"\x01",
+            0x09: bytes(sample.config),
+            0x07: bytes.fromhex("52 c6 0f"),
+            0x0f: b"\x00",
+        }
+        writes = []
+        state = {"armed": True}
+
+        def read(timeout):
+            frame = transport._write_report.call_args.args[0]
+            command = frame[6]
+            if command == protocol.V2_CMD_SET_RATE:
+                writes.append(frame)
+            target = 1
+            if command in (0x81, 0x88):
+                target = 0
+            elif state["armed"] and target_zero_command(command):
+                target = 0
+            if command == 0x17:
+                address = int.from_bytes(frame[8:10], "little")
+                return reply(
+                    command, frame[8:11] + memory[address:address + frame[10]],
+                    target=target, header2=0x5A, trailer=0x00,
+                )
+            return reply(
+                command, rows[command], target=target, header2=0x5A, trailer=0x00,
+            )
+
+        transport._read_report = read
+        return ctl, state, writes
+
+    def test_late_target_zero_during_read_full_downgrades_unreviewed_model(self):
+        ctl, _, _ = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+        )
+        state = ctl.read_full()
+        self.assertTrue(state.fixed_reply_seen)
+        self.assertTrue(state.read_only)
+        self.assertTrue(state.telemetry_only)
+        self.assertIsNone(ctl.model)
+        self.assertEqual(state.stages, [])
+        self.assertFalse(state.stages_observed)
+        self.assertFalse(state.can_write("polling"))
+
+    def test_late_target_zero_during_read_live_downgrades_unreviewed_model(self):
+        ctl, trigger, _ = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+        )
+        trigger["armed"] = False
+        initial = ctl.read_full()
+        self.assertTrue(initial.can_write("polling"))
+        self.assertFalse(initial.fixed_reply_seen)
+        trigger["armed"] = True
+        state = ctl.read_live()
+        self.assertTrue(state.fixed_reply_seen)
+        self.assertTrue(state.read_only)
+        self.assertTrue(state.telemetry_only)
+        self.assertIsNone(ctl.model)
+        self.assertFalse(state.can_write("polling"))
+
+    def test_late_target_zero_before_write_aborts_and_downgrades(self):
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+        )
+        trigger["armed"] = False
+        initial = ctl.read_full()
+        self.assertTrue(initial.can_write("polling"))
+        trigger["armed"] = True
+        with self.assertRaises(controller.StaleSession) as caught:
+            ctl.set_polling(500)
+        self.assertIn("reviewed model", str(caught.exception))
+        self.assertEqual(writes, [])
+        self.assertIsNone(ctl.model)
+        self.assertTrue(ctl.read_only)
+        self.assertTrue(ctl.state.read_only)
+        self.assertTrue(ctl.state.telemetry_only)
+        self.assertTrue(ctl.state.fixed_reply_seen)
+
+    def test_late_target_zero_keeps_reviewed_models_writable(self):
+        for identity, sample in (
+            ((2, 8), _R1NKTransport()),
+            ((2, 9), _R1NKTransport()),
+            ((2, 34), _A9Plus3Transport()),
+        ):
+            with self.subTest(identity=identity):
+                ctl, trigger, _ = self._late_target_zero_fixture(
+                    identity, sample,
+                    target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+                )
+                trigger["armed"] = False
+                initial = ctl.read_full()
+                self.assertTrue(initial.can_write("polling"))
+                self.assertFalse(initial.fixed_reply_seen)
+                trigger["armed"] = True
+                state = ctl.read_live()
+                self.assertTrue(state.fixed_reply_seen)
+                self.assertFalse(state.read_only)
+                self.assertFalse(state.telemetry_only)
+                self.assertIsNotNone(ctl.model)
+                self.assertTrue(state.can_write("polling"))
+
     def test_target_zero_reply_acceptance_is_scoped_and_strict(self):
         base = reply(
             0x4a, bytes.fromhex("00 02 08 00 00 00"),

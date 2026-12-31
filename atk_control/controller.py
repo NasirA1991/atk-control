@@ -1409,11 +1409,16 @@ def _guard_read_only(method):
                 or not self.state.can_write(feature)):
             reason = self.state.feature_reasons.get(feature, "no current permission")
             raise ProtocolError(f"{feature} is read-only ({reason})")
+        enforce_fixed = getattr(self, "_enforce_fixed_reply_model", None)
+        if callable(enforce_fixed):
+            enforce_fixed()
         # Commit checks the current bank itself on V1 and is a no-op on V2.
         # set_performance_mode calls the guarded set_sensor_mode immediately;
         # that callee performs the same target check before any HID access.
         if method.__name__ != "set_performance_mode":
             _check_target(self, check_profile=method.__name__ != "commit_settings")
+        if callable(enforce_fixed):
+            enforce_fixed()
         previous, previous_caps = self.state, self.caps
         # Keep tentative readback, including mutable stage lists, private until
         # the receiver and bank agree. Delegating setters check in their callee.
@@ -1435,10 +1440,13 @@ def _guard_read_only(method):
                         "The edit may have been applied, but the target could not be confirmed. "
                         "Check the mouse and profile before retrying."
                     ) from exc
+                if callable(enforce_fixed):
+                    enforce_fixed()
             return result
         except StaleSession:
-            self.state = previous.without_feature_access()
-            self.caps = previous_caps
+            if not (isinstance(self, V2Controller) and self.model is None and self.read_only):
+                self.state = previous.without_feature_access()
+                self.caps = previous_caps
             raise
         except Exception:
             # A partial table reload can also replace the capability snapshot.
@@ -1565,14 +1573,34 @@ class V2Controller:
                 logger.debug("v2 identity retry failed", exc_info=True)
         return cid, mid, firmware
 
+    def _fixed_reply_unreviewed(self) -> bool:
+        return bool(
+            self.model is not None
+            and getattr(self.transport, "fixed_reply_seen", False) is True
+            and (self.info.vendor_id, self.info.product_id) not in self.model.usb_ids
+        )
+
+    def _enforce_fixed_reply_model(self) -> None:
+        if not self._fixed_reply_unreviewed():
+            return
+        self.model = None
+        self.read_only = True
+        self.state = replace(
+            self.state,
+            fixed_reply_seen=True,
+            read_only=True,
+            telemetry_only=True,
+        ).without_feature_access()
+        self.caps = capabilities.resolve(self.state, None, self.receiver)
+        raise StaleSession("Fixed-target receiver reply requires a reviewed model; writes disabled.")
+
     def _set_model(self, cid: int | None, mid: int | None) -> None:
         self.model = devices.v2_model_for(
             cid, mid, self.info.vendor_id, self.info.product_id, self.info.product_name
         )
         # A fixed envelope does not echo the target. Only use a settings
         # codec explicitly reviewed for this receiver and the live CID/MID.
-        if (self.model and getattr(self.transport, "fixed_reply_seen", False) is True
-                and (self.info.vendor_id, self.info.product_id) not in self.model.usb_ids):
+        if self._fixed_reply_unreviewed():
             self.model = None
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
 
@@ -1832,6 +1860,12 @@ class V2Controller:
         if state.profile is not None and self._read_profile() != state.profile:
             raise StaleSession("Profile changed during refresh")
         _check_receiver(self, state)
+        state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
+        if self._fixed_reply_unreviewed():
+            self.model = None
+            capabilities.identify(state, None)
+            state.stages = []
+            state.stages_observed = False
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         self.read_only = state.read_only
         self.state = state
@@ -1915,6 +1949,9 @@ class V2Controller:
             return self.read_full()
         self._apply_config(state, config)
         _check_receiver(self, state)
+        state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
+        if self._fixed_reply_unreviewed():
+            return self.read_full()
         self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
