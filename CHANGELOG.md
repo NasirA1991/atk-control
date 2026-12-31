@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.1 — 2026-12-31
+
+- Keep window and tray edits tied to the displayed mouse and profile. Discard pending edits when the receiver reports a different pairing.
+- Pause edits until the mouse confirms a profile switch. Retry verification on the next regular poll after temporary read failures.
+- Allow dismissal of interrupted sessions without a saved mouse identity and explain why they cannot be restored.
+- Detect wired mice with 4K or 8K in their names correctly and keep V2 straight-line correction separate from sensor rotation.
+- Handle high file descriptor numbers and disconnected HID streams.
+
 ## 0.11.0 — 2026-12-27
 
 ### Game Profiles (Beta)

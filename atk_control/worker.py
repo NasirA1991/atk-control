@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 _BARRIER_METHODS = frozenset({"profile", "buttons_reset", "add_stage", "remove_stage"})
 _ORDER_BARRIER_METHODS = frozenset({"buttons_reset", "add_stage", "remove_stage"})
+_UNVERIFIED_MESSAGE = "Profile not confirmed yet. Wait for the profile to update and try again."
 _READ_ONLY_METHODS = frozenset({"probe_ultra_long_range"})
 # Worker operation names corresponding to capabilities.NO_PROFILE_COMMIT.
 _NO_COMMIT_METHODS = frozenset({"ultra_long_range"})
@@ -152,6 +153,7 @@ class DeviceWorker:
         self._pending: list[_PendingOperation] = []
         self._automation_request: _AutomationRequest | None = None
         self._automation_active: _AutomationRequest | None = None
+        self._profile_unverified = False
         self._manual_revision = 0
         # Set by the app when a game session is watching manual device edits.
         self.on_manual_intent: Callable[[str], None] | None = None
@@ -168,6 +170,7 @@ class DeviceWorker:
         self._available: list[DeviceInfo] = []
         self._report_requests: list[tuple[str, bool]] = []
         self._state = MouseState()
+        self._last_rf_id = ""
         self._caps = devices.default_capabilities()
         self._controller: Controller | V2Controller | None = None
         self._connected = False
@@ -275,12 +278,17 @@ class DeviceWorker:
             return False
         return True
 
-    def _store_state(self, state: MouseState) -> None:
+    def _store_state(self, state: MouseState, *, confirmed: bool = False) -> None:
         """Publish state and capabilities together, under one lock."""
         controller = self._controller
         caps = copy.deepcopy(controller.caps) if controller is not None else None
         with self._lock:
             self._state = copy.deepcopy(state)
+            # A missed receiver reply must not erase the last known pairing.
+            if state.rf_id:
+                self._last_rf_id = state.rf_id
+            if confirmed and state.profile in (1, 2, 3, 4):
+                self._profile_unverified = False
             if caps is not None:
                 self._caps = caps
 
@@ -302,27 +310,24 @@ class DeviceWorker:
         with self._lock:
             if self.waiting_for_mouse:
                 return
-            if method not in _READ_ONLY_METHODS:
-                self._manual_revision += 1
-                cancelled = self._automation_request
-                self._automation_request = None
-            if method not in _BARRIER_METHODS:
-                coalesced = False
-                for index in range(len(self._pending) - 1, -1, -1):
-                    existing = self._pending[index]
-                    if existing.method in _BARRIER_METHODS:
-                        break
-                    if (
-                        existing.key == operation.key
-                        and existing.guard == operation.guard
-                    ):
-                        self._pending[index] = operation
-                        coalesced = True
-                        break
-                if not coalesced:
-                    self._pending.append(operation)
+            editing = method not in _READ_ONLY_METHODS
+            if editing and self._profile_unverified:
+                refused = _UNVERIFIED_MESSAGE
+            elif editing and guard is not None and not self._guard_matches_locked(guard):
+                refused = "Discarded a stale edit after the device, profile or stage layout changed."
             else:
-                self._pending.append(operation)
+                refused = ""
+                if editing:
+                    self._manual_revision += 1
+                    cancelled = self._automation_request
+                    self._automation_request = None
+                self._queue_locked(operation)
+            if refused:
+                self._force_full = True
+        if refused:
+            self._wake.set()
+            self._toast(refused)
+            return
         if method not in _READ_ONLY_METHODS and self.on_manual_intent is not None:
             try:
                 self.on_manual_intent(method)
@@ -333,6 +338,17 @@ class DeviceWorker:
                 cancelled, "cancelled", reason="A manual action cancelled the queued request."
             )
         self._wake.set()
+
+    def _queue_locked(self, operation: _PendingOperation) -> None:
+        if operation.method not in _BARRIER_METHODS:
+            for index in range(len(self._pending) - 1, -1, -1):
+                existing = self._pending[index]
+                if existing.method in _BARRIER_METHODS:
+                    break
+                if existing.key == operation.key and existing.guard == operation.guard:
+                    self._pending[index] = operation
+                    return
+        self._pending.append(operation)
 
     def _has_edits_locked(self) -> bool:
         return any(op.method not in _READ_ONLY_METHODS for op in self._pending)
@@ -377,7 +393,7 @@ class DeviceWorker:
             ):
                 return False
         with self._lock:
-            if self._controller is None or self.waiting_for_mouse:
+            if self._controller is None or self.waiting_for_mouse or self._profile_unverified:
                 return False
             if self._automation_request is not None or self._automation_active is not None:
                 return False
@@ -501,6 +517,10 @@ class DeviceWorker:
             request = self._automation_request
             self._automation_request = None
             return request
+
+    def _request_full_refresh(self) -> None:
+        with self._lock:
+            self._force_full = True
 
     def refresh(self, full: bool = True) -> None:
         with self._lock:
@@ -699,7 +719,7 @@ class DeviceWorker:
             # The successful open already produced and emitted a full snapshot.
             # Do not immediately follow it with an extra live poll.
             self._last_emit = now
-            self._store_state(state)
+            self._store_state(state, confirmed=True)
             with self._lock:
                 switched = switched_from is not None and info.path != switched_from
                 self._preferred_path = info.path
@@ -744,6 +764,8 @@ class DeviceWorker:
                 (self._state.cid, self._state.mid) if self._state.profile is not None else None
             )
             self._state = MouseState()
+            self._last_rf_id = ""
+            self._profile_unverified = False
             self._pending.clear()
             self._generation += 1
             self._connection_generation += 1
@@ -792,7 +814,7 @@ class DeviceWorker:
 
     def _remember_fresh(self, state: MouseState) -> None:
         self._last_full = time.monotonic()
-        self._store_state(state)
+        self._store_state(state, confirmed=True)
         self._emit_state(state, set())
 
     def _automation_check(
@@ -800,6 +822,7 @@ class DeviceWorker:
         request: _AutomationRequest,
         controller,
         baseline: MouseState | None = None,
+        *, begin_write: bool = False,
     ) -> tuple[str, str] | None:
         with self._lock:
             if (
@@ -819,6 +842,10 @@ class DeviceWorker:
             ):
                 self._force_full = True
                 return ("stale", "The mouse identity changed.")
+            if begin_write:
+                # The last cancellation check and closing the edit queue must
+                # be atomic. No HID calls or callbacks run under this lock.
+                self._profile_unverified = True
         return None
 
     def _perform_automation(self, request: _AutomationRequest) -> AutomationOutcome:
@@ -858,6 +885,10 @@ class DeviceWorker:
             return self._outcome(
                 request, "failed", reason="Could not read the current mouse profile."
             )
+        if self._pairing_changed(baseline):
+            self._invalidate_edits()
+            self._request_full_refresh()
+            return self._outcome(request, "stale", reason="The paired mouse changed.")
         interrupted = self._automation_check(request, controller, baseline)
         if interrupted is not None:
             return self._outcome(request, interrupted[0], reason=interrupted[1])
@@ -979,15 +1010,18 @@ class DeviceWorker:
             except (OSError, ProtocolError):
                 pairing = None
             if not pairing or not pairing.get("online") or pairing.get("rf_id") != baseline.rf_id:
-                self._force_full = True
+                if pairing and pairing.get("rf_id") and pairing["rf_id"] != baseline.rf_id:
+                    self._invalidate_edits()
+                self._request_full_refresh()
                 if request.action == "start":
                     self._clear_recovery(request)
                 return self._outcome(request, "stale", reason="Could not confirm the paired mouse.")
-            interrupted = self._automation_check(request, controller, baseline)
-            if interrupted is not None:
-                if request.action == "start":
-                    self._clear_recovery(request)
-                return self._outcome(request, interrupted[0], reason=interrupted[1])
+
+        interrupted = self._automation_check(request, controller, baseline, begin_write=True)
+        if interrupted is not None:
+            if request.action == "start":
+                self._clear_recovery(request)
+            return self._outcome(request, interrupted[0], reason=interrupted[1])
 
         write_attempted = True
         try:
@@ -1012,26 +1046,16 @@ class DeviceWorker:
                 write_attempted=write_attempted,
                 reason="The mouse changed while switching the profile.",
             )
-        except (ProtocolError, ValueError, OSError):
-            self._force_full = True
-            self._recover_state(controller)
+        except Exception as exc:
+            if not isinstance(exc, (ProtocolError, ValueError, OSError)):
+                logger.exception("automatic profile switch failed")
+            self._request_full_refresh()
+            recovered = self._recover_state(controller)
             return self._outcome(
                 request,
                 "failed",
                 baseline_profile=restore_baseline,
-                current_profile=self.state.profile,
-                write_attempted=write_attempted,
-                reason="The profile switch could not be confirmed.",
-            )
-        except Exception:
-            logger.exception("automatic profile switch failed")
-            self._force_full = True
-            self._recover_state(controller)
-            return self._outcome(
-                request,
-                "failed",
-                baseline_profile=restore_baseline,
-                current_profile=self.state.profile,
+                current_profile=self.state.profile if recovered else None,
                 write_attempted=write_attempted,
                 reason="The profile switch could not be confirmed.",
             )
@@ -1066,7 +1090,8 @@ class DeviceWorker:
                 and self._generation == request.generation
             )
         if not same_device:
-            self._force_full = True
+            self._invalidate_edits()
+            self._request_full_refresh()
             return self._outcome(
                 request,
                 "stale",
@@ -1075,6 +1100,8 @@ class DeviceWorker:
                 write_attempted=write_attempted,
                 reason="The mouse identity changed while switching the profile.",
             )
+        if fresh.profile not in (1, 2, 3, 4):
+            self._request_full_refresh()
         self._remember_fresh(fresh)
         if fresh.profile != request.target:
             return self._outcome(
@@ -1149,7 +1176,7 @@ class DeviceWorker:
                 reason="The mouse changed before the switch.",
             )
         self._remember_fresh(fresh)
-        self._force_full = True
+        self._request_full_refresh()
         status = "manual_override" if fresh.profile != baseline.profile else "failed"
         return self._outcome(
             request,
@@ -1180,8 +1207,16 @@ class DeviceWorker:
                 self._emit_state(controller.state, force=True)
             return
         with self._lock:
+            # An edit may have arrived after the previous batch was taken
+            # but before its manual profile switch closed the queue.
+            refused = self._profile_unverified and self._has_edits_locked()
             pending = list(self._pending)
             self._pending.clear()
+            if refused:
+                self._force_full = True
+                pending = [op for op in pending if op.method in _READ_ONLY_METHODS]
+        if refused:
+            self._toast(_UNVERIFIED_MESSAGE)
         if not pending:
             return
         wrote = False
@@ -1227,11 +1262,14 @@ class DeviceWorker:
 
     def _guard_matches(self, guard: RequestGuard) -> bool:
         with self._lock:
-            return (
-                guard.generation == self._generation
-                and guard.profile == self._state.profile
-                and guard.stage_count == self._state.stage_count
-            )
+            return self._guard_matches_locked(guard)
+
+    def _guard_matches_locked(self, guard: RequestGuard) -> bool:
+        return (
+            guard.generation == self._generation
+            and guard.profile == self._state.profile
+            and guard.stage_count == self._state.stage_count
+        )
 
     @staticmethod
     def _skip_summary(operations: list[_PendingOperation]) -> str:
@@ -1253,12 +1291,17 @@ class DeviceWorker:
         self._disconnect(str(exc))
         self._toast(f"{exc} Queued changes cancelled.")
 
+    def _pairing_changed(self, state: MouseState) -> bool:
+        return bool(self._last_rf_id and state.rf_id and self._last_rf_id != state.rf_id)
+
     def _verified_refresh(self, controller, destination: int | None = None) -> MouseState:
         """A fresh snapshot can be valid but belong to a different edit target."""
         previous = self.state
         profile = previous.profile if destination is None else destination
         state = controller.read_full()
-        if (state.cid, state.mid, state.profile) != (previous.cid, previous.mid, profile):
+        if self._pairing_changed(state) or (
+            state.cid, state.mid, state.profile
+        ) != (previous.cid, previous.mid, profile):
             raise StaleSession("Mouse or profile changed while verifying the edit.")
         return state
 
@@ -1275,7 +1318,7 @@ class DeviceWorker:
             logger.exception("failed to re-read state after a rejected write")
             return False
         self._last_full = time.monotonic()
-        self._store_state(state)
+        self._store_state(state, confirmed=True)
         self._emit_state(state, force=True)
         return True
 
@@ -1358,7 +1401,7 @@ class DeviceWorker:
             message = f"{prefix}: {exc}"
             if skipped:
                 message += f". {self._skip_summary(skipped)}"
-            self._force_full = True
+            self._request_full_refresh()
             self._wake.set()
             self._toast(message)
             return False
@@ -1394,7 +1437,7 @@ class DeviceWorker:
             self._permission_failed(controller, exc)
             return False
         except (ProtocolError, ValueError) as exc:
-            self._force_full = True
+            self._request_full_refresh()
             self._wake.set()
             message = f"Could not verify settings: {exc}"
             if skipped:
@@ -1403,7 +1446,7 @@ class DeviceWorker:
             return False
         except Exception as exc:
             logger.exception("settings verification failed")
-            self._force_full = True
+            self._request_full_refresh()
             self._wake.set()
             message = f"Could not verify settings: {exc}"
             if skipped:
@@ -1411,7 +1454,7 @@ class DeviceWorker:
             self._toast(message)
             return False
         self._last_full = time.monotonic()
-        self._store_state(state)
+        self._store_state(state, confirmed=True)
         self._emit_state(state, set())
         return True
 
@@ -1421,6 +1464,8 @@ class DeviceWorker:
         queued: _PendingOperation,
         skipped: list[_PendingOperation],
     ) -> bool:
+        with self._lock:
+            self._profile_unverified = True
         try:
             OPERATIONS["profile"](controller, *queued.args)
         except StaleSession as exc:
@@ -1429,17 +1474,13 @@ class DeviceWorker:
         except PermissionDenied as exc:
             self._permission_failed(controller, exc)
             return False
-        except (ProtocolError, ValueError) as exc:
+        except Exception as exc:
+            if not isinstance(exc, (ProtocolError, ValueError, OSError)):
+                logger.exception("profile switch failed")
+            self._request_full_refresh()
             self._recover_state(controller)
             if self._controller is not controller:
                 return False  # Recovery already reported the disconnect.
-            message = f"Could not switch profile: {exc}"
-            if skipped:
-                message += f". {self._skip_summary(skipped)}"
-            self._toast(message)
-            return False
-        except Exception as exc:
-            logger.exception("profile switch failed")
             message = f"Could not switch profile: {exc}"
             if skipped:
                 message += f". {self._skip_summary(skipped)}"
@@ -1454,7 +1495,7 @@ class DeviceWorker:
             self._permission_failed(controller, exc)
             return False
         except (ProtocolError, ValueError) as exc:
-            self._force_full = True
+            self._request_full_refresh()
             self._wake.set()
             message = f"Could not verify settings after switching profile: {exc}"
             if skipped:
@@ -1463,7 +1504,7 @@ class DeviceWorker:
             return False
         except Exception as exc:
             logger.exception("profile verification failed")
-            self._force_full = True
+            self._request_full_refresh()
             self._wake.set()
             message = f"Could not verify settings after switching profile: {exc}"
             if skipped:
@@ -1471,7 +1512,7 @@ class DeviceWorker:
             self._toast(message)
             return False
         self._last_full = time.monotonic()
-        self._store_state(state)
+        self._store_state(state, confirmed=True)
         self._emit_state(state, set())
         return True
 
@@ -1605,7 +1646,13 @@ class DeviceWorker:
         now = time.monotonic()
         _live_interval, full_interval = self._intervals()
         try:
-            if force_full or self.waiting_for_mouse or now - self._last_full >= full_interval:
+            with self._lock:
+                unverified = self._profile_unverified
+            full = (
+                force_full or unverified or self.waiting_for_mouse
+                or now - self._last_full >= full_interval
+            )
+            if full:
                 state = controller.read_full()
                 self._last_full = now
             else:
@@ -1630,16 +1677,16 @@ class DeviceWorker:
                     self._invalidate_edits()
                     self._emit_link(False, "Waiting for the paired mouse.")
                 return False
-            if (self._state.profile, self._state.cid, self._state.mid) != (
-                state.profile, state.cid, state.mid
-            ):
+            if self._pairing_changed(state) or (
+                self._state.profile, self._state.cid, self._state.mid
+            ) != (state.profile, state.cid, state.mid):
                 self._invalidate_edits()
             self._query_misses = 0
-            self._store_state(state)
+            self._store_state(state, confirmed=full)
             if self.waiting_for_mouse:
                 self._waiting_path = None
                 self._emit_link(True, None)
-            self._emit_state(state, set())
+            self._emit_state(state, set(), force=force_full)
             self._last_emit = now
             return True
         except DeviceNotFound:

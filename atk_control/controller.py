@@ -2083,7 +2083,6 @@ class V2Controller:
         actual = self._confirmed_config()[7]
         self._require(actual == enabled, "The mouse did not retain angle snap")
         self.state.straight_line = enabled
-        self.state.angle_enabled = enabled
         return enabled
 
     def set_ripple(self, enabled: bool) -> bool:

@@ -796,8 +796,8 @@ class GameProfilesPage:
 
     def _record_mouse_status(self, record) -> str:
         enrollment = record.get("enrollment_id") if record else None
-        if not enrollment:
-            return "same"
+        if not isinstance(enrollment, str) or not enrollment.strip():
+            return "unidentified"
         if self.service is None:
             return "unavailable"
         if self.service.active_id == enrollment:
@@ -1124,7 +1124,9 @@ class GameProfilesPage:
             current = "Current profile: unavailable until this mouse is confirmed."
         else:
             current = "Current profile: unavailable (no mouse connected)."
-        if mouse_status == "different":
+        if mouse_status == "unidentified":
+            current += " This record has no saved mouse identity and cannot be restored."
+        elif mouse_status == "different":
             current += " This record belongs to a different saved mouse."
         elif mouse_status == "unconfirmed":
             current += " Confirm this mouse before restoring."
@@ -1190,7 +1192,9 @@ class GameProfilesPage:
             "No automatic restore was attempted. ATK Control re-reads the mouse "
             "and verifies the active profile before switching."
         )
-        if mouse_status == "different":
+        if mouse_status == "unidentified":
+            body += "\n\nThis record has no saved mouse identity, so you can only dismiss it."
+        elif mouse_status == "different":
             body += (
                 "\n\nThis record belongs to a different saved mouse and cannot "
                 "be applied to the connected mouse."

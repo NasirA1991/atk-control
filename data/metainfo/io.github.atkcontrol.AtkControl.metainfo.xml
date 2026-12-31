@@ -91,6 +91,12 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.11.1" date="2026-12-31">
+      <description>
+        <p>Protect pending edits during profile switches and receiver pairing changes.
+        Improve profile recovery, wired mouse detection and HID report handling.</p>
+      </description>
+    </release>
     <release version="0.11.0" date="2026-12-27">
       <description>
         <p>Game Profiles (Beta) lets you assign games to onboard profiles and restore your previous slot after play. Native installs can scan installed games and switch automatically for supported titles. Flatpak supports manual sessions and optional GameMode switching.</p>

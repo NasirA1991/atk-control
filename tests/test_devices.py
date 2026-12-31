@@ -8,6 +8,18 @@ from atk_control import devices, protocol
 
 
 class ModelTests(unittest.TestCase):
+    def test_receiver_classification_agrees_with_device_info(self):
+        for pid, name, expected in (
+            (0x11B6, "ATK A9 Ultimate 8K", False),
+            (0x11D9, "ATK 8K", True),
+            (0xFFFF, "4K Receiver", True),
+            (0xFFFF, "8K Dongle", True),
+        ):
+            with self.subTest(pid=pid, name=name):
+                info = protocol.DeviceInfo("/fake", 0x373B, pid, name)
+                self.assertEqual(info.is_receiver, expected)
+                self.assertEqual(devices.receiver_for(pid, name) is not None, expected)
+
     def test_mad_r_identity(self) -> None:
         model = devices.model_for(2, 49, 0x373B, 0x1040)
         self.assertIsNotNone(model)

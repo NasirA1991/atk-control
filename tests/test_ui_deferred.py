@@ -56,7 +56,8 @@ class _Harness:
             vendor_id=0x373B, product_id=0x1040,
         )
         self._state_generation = 1
-        self._request_guard = lambda: RequestGuard(1, 1, 1)
+        self._request_guard = lambda: MainWindow._request_guard(self)
+        self._submit_edit = lambda *args, **kwargs: MainWindow._submit_edit(self, *args, **kwargs)
         self.angle_scale = types.SimpleNamespace(value=5.0, get_value=lambda: self.angle_scale.value)
         self.angle_switch = types.SimpleNamespace(active=True, get_active=lambda: self.angle_switch.active)
         self.angle_value = types.SimpleNamespace(text="", set_text=lambda value: setattr(self.angle_value, "text", value))
@@ -76,6 +77,56 @@ class DeferredEditTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         return clock
+
+    def test_no_displayed_target_rejects_edit(self):
+        harness = _Harness()
+        harness._state = None
+        MainWindow._set_polling(harness, 500)
+        harness.worker.submit.assert_not_called()
+
+    def test_immediate_polling_uses_displayed_generation(self):
+        harness = _Harness()
+        harness.worker.generation = 2
+        MainWindow._set_polling(harness, 500)
+        harness.worker.submit.assert_called_once_with(
+            "polling", 500, guard=RequestGuard(1, 1, 1)
+        )
+
+    def test_left_click_dialog_keeps_original_profile(self):
+        harness = _Harness()
+        harness._left_click_removal_done = lambda *args: MainWindow._left_click_removal_done(
+            harness, *args
+        )
+        with patch("atk_control.ui.Adw.AlertDialog") as dialog:
+            MainWindow._confirm_left_click_removal(harness, 0, "right")
+            harness._state.profile = 2
+            dialog.return_value.choose_finish.return_value = "apply"
+            callback = dialog.return_value.choose.call_args.args[-1]
+            callback(dialog.return_value, None)
+        harness.worker.submit.assert_called_once_with(
+            "button", 0, "right", True, key="button:0", guard=RequestGuard(1, 1, 1)
+        )
+
+    def test_rf_id_change_cancels_deferred_edits(self):
+        harness = _Harness()
+        previous = MouseState(rf_id="AA BB CC")
+        self.assertFalse(MainWindow._target_changed(harness, previous, MouseState(), 1))
+        self.assertTrue(MainWindow._target_changed(
+            harness, previous, MouseState(rf_id="DD EE FF"), 1
+        ))
+
+    def test_reset_dialog_keeps_original_profile(self):
+        harness = _Harness()
+        harness._button_reset_done = lambda *args: MainWindow._button_reset_done(harness, *args)
+        with patch("atk_control.ui.Adw.AlertDialog") as dialog:
+            MainWindow._confirm_button_reset(harness)
+            harness._state.profile = 2
+            dialog.return_value.choose_finish.return_value = "reset"
+            callback = dialog.return_value.choose.call_args.args[-1]
+            callback(dialog.return_value, None)
+        harness.worker.submit.assert_called_once_with(
+            "buttons_reset", key="buttons_reset", guard=RequestGuard(1, 1, 1)
+        )
 
     def test_angle_timer_captures_values_and_guard(self) -> None:
         clock = self._clock()

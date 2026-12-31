@@ -11,6 +11,7 @@ from .protocol import (
     RECEIVER_CEILINGS,
     RECEIVER_NAMES,
     dpi_values,
+    is_receiver_product,
 )
 
 
@@ -517,9 +518,8 @@ class Receiver:
 
 
 def receiver_for(product_id: int, usb_name: str = "") -> Receiver | None:
-    if product_id not in RECEIVER_CEILINGS:
-        if not any(word in usb_name.lower() for word in ("dongle", "receiver")):
-            return None
+    if not is_receiver_product(product_id, usb_name):
+        return None
     name = RECEIVER_NAMES.get(product_id, usb_name or "Wireless receiver")
     if "vxe" in usb_name.lower() and product_id in (0x11A9, 0xF505, 0xF58D):
         name = "VXE 4K Dongle"

@@ -23,6 +23,7 @@ from atk_control.game_profiles import (
 )
 from atk_control.protocol import DeviceInfo
 from atk_control.state import MouseState
+from atk_control.worker import RequestGuard
 
 
 class _FakeTray:
@@ -336,13 +337,37 @@ class TrayLifecycleTests(unittest.TestCase):
             self.assertEqual(main([]), 0)
             self.assertTrue(application.call_args.kwargs["start_hidden"])
 
+    def test_tray_edits_require_a_displayed_snapshot(self):
+        app = AtkApplication.__new__(AtkApplication)
+        app.worker = Mock()
+        app._latest_generation = 7
+        for handler, value, method in (
+            (app._tray_polling, 500, "polling"),
+            (app._tray_motion, True, "motion_sync"),
+            (app._tray_ripple, True, "ripple"),
+            (app._tray_straight, True, "straight_line"),
+            (app._tray_profile, 2, "profile"),
+        ):
+            app.worker.submit.reset_mock()
+            app._latest_state = None
+            handler(value)
+            app.worker.submit.assert_not_called()
+            app._latest_state = MouseState(profile=1, stage_count=3)
+            handler(value)
+            app.worker.submit.assert_called_once_with(
+                method, value, key=None, guard=RequestGuard(7, 1, 3)
+            )
+
     def test_tray_dpi_resolves_the_active_stage_in_the_worker(self) -> None:
         app = AtkApplication.__new__(AtkApplication)
         app.worker = Mock()
-        app.worker.state = MouseState(active_stage=2)
+        app._latest_state = MouseState(profile=1, stage_count=3)
+        app._latest_generation = 7
+        app.worker.state = MouseState(profile=2, active_stage=2)
+        app.worker.generation = 8
         app._tray_dpi(1600)
         app.worker.submit.assert_called_once_with(
-            "stage_dpi_active", 1600, 1600, key="tray-dpi"
+            "stage_dpi_active", 1600, 1600, key="tray-dpi", guard=RequestGuard(7, 1, 3)
         )
 
     def test_stale_state_is_ignored_but_link_callbacks_are_not_dropped(self) -> None:
@@ -359,6 +384,7 @@ class TrayLifecycleTests(unittest.TestCase):
         app.game_session = Mock()
         app._latest_link = (True, None)
         app._apply_link(False, "quick reconnect", generation=2)
+        self.assertIsNone(app._latest_generation)
         app._apply_link(True, None, generation=3)
         self.assertEqual(
             app.game_session.on_link.call_args_list,

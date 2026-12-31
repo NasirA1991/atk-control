@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from atk_control import controller, devices, protocol
+from atk_control.game_profiles import identity_from_device
 from atk_control.protocol import DeviceInfo, PermissionDenied, pack_pair, pack_rgb
 from atk_control.state import MouseState
 
@@ -802,6 +803,23 @@ class V2ControllerTests(unittest.TestCase):
         session = controller.V2Controller(info)
         session.transport = _FakeV2Transport()
         return session
+
+    def test_angle_snap_does_not_enable_sensor_rotation(self):
+        session = self._controller()
+        session.open()
+        self.assertTrue(session.set_straight_line(True))
+        self.assertTrue(session.state.straight_line)
+        self.assertIsNone(session.state.angle_enabled)
+
+    def test_wired_high_rate_name_does_not_select_wireless_transport(self):
+        for rate in ("4K", "8K"):
+            info = DeviceInfo("/fake", 0x373B, 0x124D, f"Mouse {rate}", protocol="v2",
+                              unique_id="WIRED-1")
+            self.assertFalse(info.is_receiver)
+            self.assertFalse(controller.V2Controller(info).transport.wireless)
+            identity = identity_from_device(MouseState(wired=True), info)
+            self.assertTrue(identity.has_strong)
+            self.assertEqual(identity.link, "wired")
 
     def test_full_reads_settings(self) -> None:
         session = self._controller()

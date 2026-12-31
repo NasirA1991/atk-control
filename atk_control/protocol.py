@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import errno
 import logging
+import math
 import os
 import re
 import select
@@ -495,6 +496,13 @@ def unpack_rgb(record: bytes) -> str | None:
     return "#" + "".join(f"{byte:02x}" for byte in record[:3])
 
 
+def is_receiver_product(product_id: int, name: str) -> bool:
+    """A polling rate in the product name also occurs on wired mice."""
+    return product_id in RECEIVER_CEILINGS or any(
+        word in name.lower() for word in ("dongle", "receiver")
+    )
+
+
 @dataclass
 class DeviceInfo:
     path: str
@@ -521,10 +529,7 @@ class DeviceInfo:
 
     @property
     def is_receiver(self) -> bool:
-        return self.product_id in RECEIVER_CEILINGS or any(
-            word in self.product_name.lower()
-            for word in ("dongle", "receiver", "8k", "4k")
-        )
+        return is_receiver_product(self.product_id, self.product_name)
 
     @property
     def link_ceiling(self) -> int:
@@ -804,10 +809,11 @@ class CompxTransport:
     def _read_report(self, timeout: float) -> bytes | None:
         if self.fd < 0:
             return None
-        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
-        if not ready:
-            return None
+        poller = select.poll()
+        poller.register(self.fd, select.POLLIN)
         try:
+            if not poller.poll(math.ceil(max(0.0, timeout) * 1000)):
+                return None
             data = os.read(self.fd, 65)
         except BlockingIOError:
             return None
@@ -817,7 +823,9 @@ class CompxTransport:
             if exc.errno in (errno.ENODEV, errno.EIO):
                 raise DeviceNotFound(f"device disappeared: {exc}") from exc
             raise ProtocolError(f"read failed: {exc}") from exc
-        if self.debug and data:
+        if not data:
+            raise DeviceNotFound("Device disconnected while reading a report.")
+        if self.debug:
             logger.debug("HID << %s", data.hex(" "))
         return data
 

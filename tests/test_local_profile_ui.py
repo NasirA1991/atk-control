@@ -146,6 +146,11 @@ class LocalProfileUiActionTests(unittest.TestCase):
 
 @unittest.skipIf(GameProfilesPage is None, "GTK/Adwaita unavailable")
 class GameProfilesReadinessTests(unittest.TestCase):
+    def test_recovery_without_saved_identity_is_dismiss_only(self):
+        page = SimpleNamespace(service=None)
+        for record in ({}, {"enrollment_id": None}, {"enrollment_id": ""}, {"enrollment_id": "  "}):
+            self.assertEqual(GameProfilesPage._record_mouse_status(page, record), "unidentified")
+
     def test_recovery_identity_status_distinguishes_connection_states(self) -> None:
         record = {"enrollment_id": "e1"}
         service = SimpleNamespace(active_id=None, identity=None)

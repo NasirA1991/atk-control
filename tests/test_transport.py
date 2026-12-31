@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import io
 import os
+import resource
+import select
 import unittest
 from unittest.mock import patch
 
-from atk_control.protocol import REPORT_ID, CompxTransport, PermissionDenied, ProtocolError
+from atk_control.protocol import (
+    REPORT_ID,
+    CompxTransport,
+    DeviceNotFound,
+    PermissionDenied,
+    ProtocolError,
+)
 
 
 class _NoReplyTransport(CompxTransport):
@@ -85,14 +94,34 @@ class TransportTests(unittest.TestCase):
         finally:
             transport.fd = -1
 
+    @unittest.skipIf(resource.getrlimit(resource.RLIMIT_NOFILE)[0] <= 1024, "Low FD limit")
+    def test_read_report_above_select_limit(self):
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(os.close, read_fd)
+        self.addCleanup(os.close, write_fd)
+        transport = CompxTransport("/fake")
+        transport.fd = fcntl.fcntl(read_fd, fcntl.F_DUPFD_CLOEXEC, 1024)
+        self.addCleanup(transport.close)
+        self.assertIsNone(transport._read_report(0))
+        os.write(write_fd, b"report")
+        self.assertEqual(transport._read_report(0.01), b"report")
+
+    def test_drain_stops_on_pipe_hangup(self):
+        transport = CompxTransport("/fake")
+        transport.fd, writer = os.pipe()
+        self.addCleanup(transport.close)
+        os.close(writer)
+        with self.assertRaises(DeviceNotFound):
+            transport.drain()
+
     def test_permission_error_on_read_is_mapped(self) -> None:
         transport = CompxTransport("/dev/null")
         transport.fd = 1
         try:
-            with patch("atk_control.protocol.select.select",
-                       return_value=([1], [], [])), \
-                    patch("atk_control.protocol.os.read",
-                          side_effect=PermissionError("denied")):
+            with patch("atk_control.protocol.select.poll") as poll, patch(
+                "atk_control.protocol.os.read", side_effect=PermissionError("denied")
+            ):
+                poll.return_value.poll.return_value = [(1, select.POLLIN)]
                 with self.assertRaises(PermissionDenied):
                     transport._read_report(0.1)
         finally:
