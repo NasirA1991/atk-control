@@ -12,7 +12,7 @@ from atk_control import devices, session_recovery
 from atk_control.controller import StaleSession
 from atk_control.protocol import DeviceInfo, ProtocolError
 from atk_control.state import MouseState
-from atk_control.view_state import state_needs_redraw, state_signature
+from atk_control.view_state import FORCE_STATE_REFRESH, state_needs_redraw, state_signature
 from atk_control.worker import AutomationOutcome, DeviceWorker, RequestGuard
 
 
@@ -496,6 +496,18 @@ class AutomationWorkerTests(unittest.TestCase):
         self.assertEqual(recovered, displayed)
         self.assertTrue(state_needs_redraw(recovered, displayed, changes))
         self.assertFalse(state_needs_redraw(live, recovered, live_changes))
+
+    def test_failed_forced_refresh_repaints_once_on_recovery(self):
+        changes = []
+        self.worker.on_state = lambda _state, changed: changes.append(changed)
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with patch.object(self.controller, "read_full", side_effect=ProtocolError("offline")):
+                for _ in range(3):
+                    self.assertFalse(self.worker._poll(force_full=True))
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        self.assertIn(FORCE_STATE_REFRESH, changes[0])
+        self.assertNotIn(FORCE_STATE_REFRESH, changes[1])
 
     def test_pending_repaint_survives_failed_state_callback_until_success(self):
         displayed = state_signature(self.worker.state)

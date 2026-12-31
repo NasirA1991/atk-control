@@ -1660,6 +1660,9 @@ class DeviceWorker:
         try:
             with self._lock:
                 unverified = self._profile_unverified
+                # Keep the redraw request even if every forced read fails.
+                if force_full or unverified:
+                    self._repaint_requested += 1
             full = (
                 force_full or unverified or self.waiting_for_mouse
                 or now - self._last_full >= full_interval
@@ -1698,7 +1701,7 @@ class DeviceWorker:
             if self.waiting_for_mouse:
                 self._waiting_path = None
                 self._emit_link(True, None)
-            self._emit_state(state, set(), force=force_full or unverified)
+            self._emit_state(state, set())
             self._last_emit = now
             return True
         except DeviceNotFound:
