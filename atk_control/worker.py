@@ -1686,7 +1686,7 @@ class DeviceWorker:
             if self.waiting_for_mouse:
                 self._waiting_path = None
                 self._emit_link(True, None)
-            self._emit_state(state, set(), force=force_full)
+            self._emit_state(state, set(), force=force_full or unverified)
             self._last_emit = now
             return True
         except DeviceNotFound:

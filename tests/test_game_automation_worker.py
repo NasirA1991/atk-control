@@ -12,6 +12,7 @@ from atk_control import devices, session_recovery
 from atk_control.controller import StaleSession
 from atk_control.protocol import DeviceInfo, ProtocolError
 from atk_control.state import MouseState
+from atk_control.view_state import state_needs_redraw, state_signature
 from atk_control.worker import AutomationOutcome, DeviceWorker, RequestGuard
 
 
@@ -439,6 +440,28 @@ class AutomationWorkerTests(unittest.TestCase):
                 live.assert_not_called()
         self.assertEqual(self.worker.state.profile, 2)
         self.assertTrue(self._request("restore", 1, 2))
+
+    def test_recovery_repaints_refused_edit_even_when_profile_is_unchanged(self):
+        displayed = state_signature(self.worker.state)
+        self.worker.submit("profile", 2)
+        with (
+            patch.object(self.controller, "set_profile", side_effect=ProtocolError("timeout")),
+            patch.object(self.controller, "read_full", side_effect=ProtocolError("offline")),
+            self.assertLogs("atk_control.worker", level="ERROR"),
+        ):
+            self.worker._apply_pending()
+        self.worker.submit("polling", 500)
+        self.assertFalse(self.worker._pending)
+        self.worker._force_full = False  # Forced retries exhausted.
+        updates = []
+        self.worker.on_state = lambda state, changed: updates.append((state_signature(state), changed))
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        (recovered, changes), (live, live_changes) = updates
+        self.assertEqual(recovered, displayed)
+        self.assertTrue(state_needs_redraw(recovered, displayed, changes))
+        self.assertFalse(state_needs_redraw(live, recovered, live_changes))
 
     def test_partial_verification_and_live_state_do_not_reopen_edits(self):
         self.controller.banks[2].profile = None
