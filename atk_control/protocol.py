@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import errno
 import logging
+import math
 import os
 import re
 import select
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .locking import DeviceLock, LockBusy
 
@@ -495,6 +497,13 @@ def unpack_rgb(record: bytes) -> str | None:
     return "#" + "".join(f"{byte:02x}" for byte in record[:3])
 
 
+def is_receiver_product(product_id: int, name: str) -> bool:
+    """A polling rate in the product name also occurs on wired mice."""
+    return product_id in RECEIVER_CEILINGS or any(
+        word in name.lower() for word in ("dongle", "receiver")
+    )
+
+
 @dataclass
 class DeviceInfo:
     path: str
@@ -521,10 +530,7 @@ class DeviceInfo:
 
     @property
     def is_receiver(self) -> bool:
-        return self.product_id in RECEIVER_CEILINGS or any(
-            word in self.product_name.lower()
-            for word in ("dongle", "receiver", "8k", "4k")
-        )
+        return is_receiver_product(self.product_id, self.product_name)
 
     @property
     def link_ceiling(self) -> int:
@@ -804,10 +810,11 @@ class CompxTransport:
     def _read_report(self, timeout: float) -> bytes | None:
         if self.fd < 0:
             return None
-        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
-        if not ready:
-            return None
+        poller = select.poll()
+        poller.register(self.fd, select.POLLIN)
         try:
+            if not poller.poll(math.ceil(max(0.0, timeout) * 1000)):
+                return None
             data = os.read(self.fd, 65)
         except BlockingIOError:
             return None
@@ -817,7 +824,9 @@ class CompxTransport:
             if exc.errno in (errno.ENODEV, errno.EIO):
                 raise DeviceNotFound(f"device disappeared: {exc}") from exc
             raise ProtocolError(f"read failed: {exc}") from exc
-        if self.debug and data:
+        if not data:
+            raise DeviceNotFound("Device disconnected while reading a report.")
+        if self.debug:
             logger.debug("HID << %s", data.hex(" "))
         return data
 
@@ -971,12 +980,14 @@ class V2Transport(CompxTransport):
     def __init__(self, path: str, wireless: bool = False,
                  timeout: float = 0.6, debug: bool = False,
                  lock_scope: str | None = None, *,
-                 nearlink_nano: bool = False) -> None:
+                 nearlink_nano: bool = False,
+                 write_guard: Callable[[int], None] | None = None) -> None:
         super().__init__(path, timeout=timeout, debug=debug, lock_scope=lock_scope)
         self.wireless = wireless
         self.nearlink_nano = wireless and nearlink_nano
         self.fixed_reply_seen = False
         self.identity_issue = ""
+        self._write_guard = write_guard
 
     def _write_report(self, report: bytes) -> None:
         if self.fd < 0:
@@ -996,6 +1007,8 @@ class V2Transport(CompxTransport):
                  data: bytes = b"", target: int | None = None) -> bytes:
         if target is None:
             target = V2_TARGET_MOUSE if self.wireless else V2_TARGET_DONGLE
+        if command not in _V2_RETRYABLE_READS and self._write_guard is not None:
+            self._write_guard(command)
         last: ProtocolError | None = None
         attempts = 3 if command in _V2_RETRYABLE_READS else 1
         for _attempt in range(attempts):

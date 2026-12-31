@@ -1812,7 +1812,9 @@ class MainWindow(Adw.ApplicationWindow):
         if state is not None and removes_last_left_click(state.buttons, index, action):
             self._confirm_left_click_removal(index, action)
             return
-        self.worker.submit("button", index, action, key=f"button:{index}")
+        self._submit_edit(
+            "button", index, action, key=f"button:{index}", guard=self._request_guard(),
+        )
 
     def _confirm_left_click_removal(self, index: int, action: str) -> None:
         label = BUTTON_ACTIONS[action][3] if action in BUTTON_ACTIONS else action
@@ -1827,18 +1829,19 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.set_response_appearance("apply", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
+        guard = self._request_guard()
         dialog.choose(
             self, None,
-            lambda dlg, result: self._left_click_removal_done(dlg, result, index, action),
+            lambda dlg, result: self._left_click_removal_done(dlg, result, index, action, guard),
         )
 
-    def _left_click_removal_done(self, dialog, result, index: int, action: str) -> None:
+    def _left_click_removal_done(self, dialog, result, index: int, action: str, guard) -> None:
         try:
             response = dialog.choose_finish(result)
         except GLib.Error:
             response = "cancel"
         if response == "apply":
-            self.worker.submit("button", index, action, True, key=f"button:{index}")
+            self._submit_edit("button", index, action, True, key=f"button:{index}", guard=guard)
             return
         # Put the dropdown back without re-triggering _button_selected.
         if self._state is not None:
@@ -1858,15 +1861,16 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.add_response("reset", "Restore defaults")
         dialog.set_response_appearance("reset", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_close_response("cancel")
-        dialog.choose(self, None, self._button_reset_done)
+        guard = self._request_guard()
+        dialog.choose(self, None, lambda dlg, result: self._button_reset_done(dlg, result, guard))
 
-    def _button_reset_done(self, dialog, result) -> None:
+    def _button_reset_done(self, dialog, result, guard) -> None:
         try:
             response = dialog.choose_finish(result)
         except GLib.Error:
             return
         if response == "reset":
-            self.worker.submit("buttons_reset", key="buttons_reset")
+            self._submit_edit("buttons_reset", key="buttons_reset", guard=guard)
 
     def _update_buttons(self, state: MouseState) -> None:
         editable = bool(state.supports_button_remap and not state.read_only)
@@ -2518,10 +2522,16 @@ class MainWindow(Adw.ApplicationWindow):
     def _worker_generation(self) -> int | None:
         return getattr(self.worker, "generation", None)
 
+    def _submit_edit(self, method: str, *args, guard: RequestGuard | None, **kwargs) -> None:
+        # A callback without a displayed target must never become an
+        # unguarded edit, even if the mouse has since reconnected.
+        if guard is not None:
+            self.worker.submit(method, *args, guard=guard, **kwargs)
+
     def _request_guard(self) -> RequestGuard | None:
         if self._state is None:
             return None
-        generation = self._worker_generation()
+        generation = self._state_generation
         if generation is None:
             return None
         return RequestGuard(
@@ -2584,6 +2594,7 @@ class MainWindow(Adw.ApplicationWindow):
             or previous.product_id != state.product_id
             or previous.cid != state.cid
             or previous.mid != state.mid
+            or bool(previous.rf_id and state.rf_id and previous.rf_id != state.rf_id)
         )
 
     def _toggle(self, method: str, switch: Gtk.Switch, scope: str) -> None:
@@ -2592,7 +2603,9 @@ class MainWindow(Adw.ApplicationWindow):
         state = self._state
         if state is not None and (state.read_only or state.telemetry_only):
             return
-        self.worker.submit(method, bool(switch.get_active()), key=f"{method}:{scope}")
+        self._submit_edit(
+            method, bool(switch.get_active()), key=f"{method}:{scope}", guard=self._request_guard(),
+        )
 
     def _angle_changed(self) -> None:
         if self._loading:
@@ -2611,7 +2624,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._angle_pending = None
         if not self._loading and pending is not None:
             degrees, enabled, guard = pending
-            self.worker.submit(
+            self._submit_edit(
                 "angle",
                 degrees,
                 enabled,
@@ -2660,7 +2673,7 @@ class MainWindow(Adw.ApplicationWindow):
         if self._loading or self._state is None:
             return False
         x, y = pending if pending is not None else self._dpi_row_values(index)
-        self.worker.submit(
+        self._submit_edit(
             "stage_dpi",
             index,
             x,
@@ -2672,11 +2685,11 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _activate_stage(self, index: int) -> None:
         if not self._loading:
-            self.worker.submit("active_stage", index)
+            self._submit_edit("active_stage", index, guard=self._request_guard())
 
     def _stage_count_action(self, method: str) -> None:
         if not self._loading:
-            self.worker.submit(method, key=method)
+            self._submit_edit(method, key=method, guard=self._request_guard())
 
     def _color_changed(self, index: int, button: Gtk.ColorDialogButton) -> None:
         if self._loading:
@@ -2695,7 +2708,7 @@ class MainWindow(Adw.ApplicationWindow):
         def submit() -> bool:
             self._color_timers.pop(index, None)
             self._color_guards.pop(index, None)
-            self.worker.submit(
+            self._submit_edit(
                 "stage_color",
                 index,
                 color,
@@ -2708,7 +2721,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _set_lod(self, code: int) -> None:
         if not self._loading:
-            self.worker.submit("lift_off", code)
+            self._submit_edit("lift_off", code, guard=self._request_guard())
 
     def _lod_selected(self, dropdown: Gtk.DropDown, _param) -> None:
         if self._loading or self._lod_dropdown is None or self._state is None:
@@ -2726,7 +2739,9 @@ class MainWindow(Adw.ApplicationWindow):
         options = self._caps().debounce_options
         index = self.debounce_dd.get_selected()
         if 0 <= index < len(options):
-            self.worker.submit("debounce", options[index], key="debounce")
+            self._submit_edit(
+                "debounce", options[index], key="debounce", guard=self._request_guard(),
+            )
 
     def _sleep_selected(self) -> None:
         if self._loading or self._state is None:
@@ -2734,7 +2749,7 @@ class MainWindow(Adw.ApplicationWindow):
         options = self._caps().sleep_options
         index = self.sleep_dd.get_selected()
         if 0 <= index < len(options):
-            self.worker.submit("sleep", options[index], key="sleep")
+            self._submit_edit("sleep", options[index], key="sleep", guard=self._request_guard())
 
     def _light_mode(self) -> int:
         return getattr(self, "_light_mode_value", 0)
@@ -2750,7 +2765,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         brightness = self._light_brightness() if brightness is None else brightness
         speed = self._light_speed() if speed is None else speed
-        self.worker.submit("led", mode, brightness, speed, key="led")
+        self._submit_edit("led", mode, brightness, speed, key="led", guard=self._request_guard())
 
     def _pick_profile(self, number: int) -> None:
         self.profile_picker.popdown()
@@ -2763,7 +2778,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _profile_selected(self, number: int) -> None:
         if not self._loading:
-            self.worker.submit("profile", number)
+            self._submit_edit("profile", number, guard=self._request_guard())
 
     # ------------------------------------------------------ local identities
     def _profile_name_changed(self, *_args) -> None:
@@ -3197,8 +3212,10 @@ class MainWindow(Adw.ApplicationWindow):
             self.game_profiles_page.refresh()
 
     def on_state(self, state: MouseState, changed: set[str],
-                 caps: devices.Capabilities | None = None) -> None:
-        generation = self._worker_generation()
+                 caps: devices.Capabilities | None = None, *,
+                 generation: int | None = None) -> None:
+        if generation is None:
+            generation = self._worker_generation()
         if self._target_changed(self._state, state, generation):
             self._cancel_deferred_edits()
         self._state_generation = generation
@@ -3534,11 +3551,11 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _set_polling(self, hz: int) -> None:
         if not self._loading:
-            self.worker.submit("polling", hz)
+            self._submit_edit("polling", hz, guard=self._request_guard())
 
     def _set_sensor_mode(self, mode: int) -> None:
         if not self._loading:
-            self.worker.submit("sensor_mode", mode, key="sensor_mode")
+            self._submit_edit("sensor_mode", mode, key="sensor_mode", guard=self._request_guard())
 
     @staticmethod
     def _sleep_label(seconds: int) -> str:

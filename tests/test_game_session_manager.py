@@ -785,6 +785,20 @@ class GameSessionManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.view.phase, "active")
         self.assertEqual(self.worker.profile, 2)
 
+    def test_recovery_without_enrollment_can_only_be_dismissed(self):
+        self.worker.profile = 2
+        for enrollment in (None, "", "  "):
+            with self.subTest(enrollment=enrollment):
+                self.assertTrue(session_recovery.write_record(
+                    session_id="old", enrollment_id=enrollment, source="manual",
+                    baseline=1, target=2, generation=1,
+                ))
+                self.manager.refresh_recovery()
+                self.assertFalse(self.manager.view.can_restore_recovery)
+                self.assertFalse(self.manager.restore_recovery())
+                self.assertFalse(self.worker.requests)
+                self.assertTrue(self.manager.dismiss_recovery())
+
     def test_restore_failure_does_not_clear_the_record(self) -> None:
         self.worker.profile = 2
         session_recovery.write_record(

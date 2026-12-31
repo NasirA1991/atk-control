@@ -28,7 +28,7 @@ from .game_session import AutoRule, GameSessionManager  # noqa: E402
 from .logging_setup import configure as configure_logging  # noqa: E402
 from .protocol import DeviceInfo  # noqa: E402
 from .state import MouseState  # noqa: E402
-from .worker import DemoWorker, DeviceWorker  # noqa: E402
+from .worker import DemoWorker, DeviceWorker, RequestGuard  # noqa: E402
 
 if TYPE_CHECKING:
     from .game_detection import TitleDetectionController, TitleDetectionRule
@@ -53,6 +53,7 @@ class AtkApplication(Adw.Application):
         self._quitting = False
         self._activated_once = False
         self._latest_state: MouseState | None = None
+        self._latest_generation: int | None = None
         self._latest_link: tuple[bool, str | None] = (False, None)
         self._low_battery_notified: set[str] = set()
         self._setting_sample: tuple | None = None
@@ -253,7 +254,9 @@ class AtkApplication(Adw.Application):
             self.add_window(self.window)
             self.window.on_link(*self._latest_link)
             if self._latest_state is not None:
-                self.window.on_state(self._latest_state, set(), caps=self._caps())
+                self.window.on_state(
+                    self._latest_state, set(), caps=self._caps(), generation=self._latest_generation
+                )
             self.window.on_profiles_changed()
             if self.game_session is not None:
                 self.window.on_game_session_changed(self.game_session.view)
@@ -493,6 +496,7 @@ class AtkApplication(Adw.Application):
         if generation is not None and current is not None and generation != current:
             return False
         self._latest_state = state
+        self._latest_generation = current
         self._latest_link = (True, None)
         view_changed = False
         service = self._profile_service()
@@ -515,7 +519,7 @@ class AtkApplication(Adw.Application):
         self._sync_tray_profile_names()
         caps = self._caps()
         if self.window is not None:
-            self.window.on_state(state, changed, caps=caps)
+            self.window.on_state(state, changed, caps=caps, generation=current)
             if view_changed:
                 self.window.on_profiles_changed()
         manager = getattr(self, "game_session", None)
@@ -594,10 +598,12 @@ class AtkApplication(Adw.Application):
                 logger.exception("could not update the game-detection link state")
         self._sync_tray_profile_names()
         if connected:
+            self._latest_generation = getattr(self.worker, "generation", None)
             self._latest_state = self.worker.state if self.worker else None
             self._permission_prompted = False
         else:
             self._latest_state = None
+            self._latest_generation = None
         if self.window is not None:
             self.window.on_link(connected, error)
             if not connected:
@@ -660,34 +666,33 @@ class AtkApplication(Adw.Application):
         )
 
     # -- tray --------------------------------------------------------------
-    def _tray_state(self):
-        return self.worker.state if self.worker is not None else None
+    def _tray_edit(self, method: str, *args, key: str | None = None) -> None:
+        # GTK may still be displaying the previous profile while a newer HID
+        # snapshot is waiting on the main loop.
+        state = self._latest_state
+        if self.worker is None or state is None or self._latest_generation is None:
+            return
+        guard = RequestGuard(self._latest_generation, state.profile, state.stage_count)
+        self.worker.submit(method, *args, key=key, guard=guard)
 
     def _tray_polling(self, hz: int) -> None:
-        if self.worker is not None:
-            self.worker.submit("polling", hz)
+        self._tray_edit("polling", hz)
 
     def _tray_dpi(self, dpi: int) -> None:
-        if self.worker is not None and self._tray_state() is not None:
-            # Resolve the active stage in the worker from a fresh device read
-            # instead of trusting the possibly stale poll snapshot.
-            self.worker.submit("stage_dpi_active", dpi, dpi, key="tray-dpi")
+        # Resolve the active stage from a fresh device read within the guarded profile.
+        self._tray_edit("stage_dpi_active", dpi, dpi, key="tray-dpi")
 
     def _tray_motion(self, enabled: bool) -> None:
-        if self.worker is not None:
-            self.worker.submit("motion_sync", enabled)
+        self._tray_edit("motion_sync", enabled)
 
     def _tray_ripple(self, enabled: bool) -> None:
-        if self.worker is not None:
-            self.worker.submit("ripple", enabled)
+        self._tray_edit("ripple", enabled)
 
     def _tray_straight(self, enabled: bool) -> None:
-        if self.worker is not None:
-            self.worker.submit("straight_line", enabled)
+        self._tray_edit("straight_line", enabled)
 
     def _tray_profile(self, profile: int) -> None:
-        if self.worker is not None:
-            self.worker.submit("profile", profile)
+        self._tray_edit("profile", profile)
 
     def _tray_style(self, style: str) -> None:
         if style not in dict(config.TRAY_STYLES):

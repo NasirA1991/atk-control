@@ -216,6 +216,581 @@ class NearLinkTests(unittest.TestCase):
                 with self.assertRaises(ProtocolError):
                     ctl.set_polling(500)
 
+    @staticmethod
+    def _explicit_v2_buttons():
+        raw = bytearray(30)
+        for index, action in enumerate(controller.DEFAULT_BUTTON_ACTIONS):
+            raw[index * 5:index * 5 + 5] = bytes((*controller.V2_BUTTON_ACTIONS[action], 0))
+        return bytes(raw)
+
+    def _late_target_zero_fixture(
+        self,
+        identity,
+        sample,
+        *,
+        target_zero_command,
+        buttons=None,
+        read_override=None,
+        write_override=None,
+    ):
+        ctl = bitmouse()
+        transport = ctl.transport
+        memory = bytearray(112)
+        memory[1:67] = sample.dpi
+        memory[82:112] = self._explicit_v2_buttons() if buttons is None else buttons
+        rows = {
+            0x4a: bytes((0, *identity, 0, 0, 0)),
+            0x1c: bytes((1, 0, 12)),
+            0x88: bytes((1, 0, 20)),
+            0x81: b"\x01",
+            0x09: bytes(sample.config),
+            0x07: bytes.fromhex("52 c6 0f"),
+            0x0f: b"\x00",
+        }
+        writes = []
+        state = {
+            "armed": True,
+            "frames": [],
+            "mutations": [],
+            "mutations_after_fixed": [],
+            "memory": memory,
+            "rows": rows,
+        }
+
+        def record_write(report):
+            frame = bytes(report)
+            command = frame[6]
+            fixed_seen = bool(transport.fixed_reply_seen)
+            entry = (command, fixed_seen, frame)
+            state["frames"].append(entry)
+            if command not in protocol._V2_RETRYABLE_READS:
+                writes.append(frame)
+                state["mutations"].append(entry)
+                if fixed_seen:
+                    state["mutations_after_fixed"].append(entry)
+
+        transport._write_report = Mock(side_effect=record_write)
+
+        def read(timeout):
+            frame = transport._write_report.call_args.args[0]
+            command = frame[6]
+            if command not in protocol._V2_RETRYABLE_READS and write_override is not None:
+                overridden = write_override(frame, command, state, transport)
+                if overridden is not None:
+                    return overridden
+            if read_override is not None:
+                overridden = read_override(frame, command, state, transport)
+                if overridden is not None:
+                    return overridden
+            target = 1
+            if command in (0x81, 0x88):
+                target = 0
+            elif state["armed"] and (
+                target_zero_command(command, frame)
+                if getattr(target_zero_command, "__code__", None)
+                and target_zero_command.__code__.co_argcount >= 2
+                else target_zero_command(command)
+            ):
+                target = 0
+            if command == 0x17:
+                address = int.from_bytes(frame[8:10], "little")
+                return reply(
+                    command, frame[8:11] + bytes(memory[address:address + frame[10]]),
+                    target=target, header2=0x5A, trailer=0x00,
+                )
+            if command in rows:
+                return reply(
+                    command, rows[command], target=target, header2=0x5A, trailer=0x00,
+                )
+            return reply(command, b"\x00", target=target, header2=0x5A, trailer=0x00)
+
+        transport._read_report = read
+        return ctl, state, writes
+
+    def _assert_downgraded(self, ctl):
+        self.assertIsNone(ctl.model)
+        self.assertTrue(ctl.read_only)
+        self.assertTrue(ctl.state.read_only)
+        self.assertTrue(ctl.state.telemetry_only)
+        self.assertTrue(ctl.state.fixed_reply_seen)
+        self.assertFalse(ctl.state.can_write("polling"))
+        self.assertFalse(ctl.state.can_write("dpi"))
+        self.assertFalse(ctl.state.can_write("stage_colors"))
+        self.assertFalse(ctl.state.can_write("buttons"))
+        self.assertFalse(ctl.state.can_write("buttons_reset"))
+        self.assertFalse(ctl.state.can_write("profile"))
+
+    def test_late_target_zero_during_dpi_reload_blocks_dpi_mutations(self):
+        for op, args in (
+            ("set_stage_dpi", (0, 3200)),
+            ("set_active_stage", (0,)),
+            ("set_stage_color", (0, "#ABCDEF")),
+        ):
+            with self.subTest(op=op):
+                ctl, trigger, writes = self._late_target_zero_fixture(
+                    (2, 1), _R1NKTransport(),
+                    target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_MEMORY,
+                )
+                trigger["armed"] = False
+                initial = ctl.read_full()
+                self.assertTrue(initial.can_write("dpi"))
+                self.assertFalse(initial.fixed_reply_seen)
+                trigger["armed"] = True
+                with self.assertRaises(controller.StaleSession):
+                    getattr(ctl, op)(*args)
+                self.assertEqual(writes, [])
+                self.assertEqual(trigger["mutations_after_fixed"], [])
+                self._assert_downgraded(ctl)
+
+    def test_late_target_zero_during_active_stage_dpi_editing(self):
+        for name, predicate in (
+            ("active_byte", lambda cmd, frame: cmd == 0x17 and frame[10] == 1),
+            ("dpi_table", lambda cmd, frame: cmd == 0x17 and frame[10] > 1),
+        ):
+            with self.subTest(trigger_at=name):
+                ctl, trigger, writes = self._late_target_zero_fixture(
+                    (2, 1), _R1NKTransport(),
+                    target_zero_command=predicate,
+                )
+                trigger["armed"] = False
+                initial = ctl.read_full()
+                self.assertTrue(initial.can_write("dpi"))
+                self.assertFalse(initial.fixed_reply_seen)
+                trigger["armed"] = True
+                with self.assertRaises(controller.StaleSession):
+                    ctl.set_active_stage_dpi(3200)
+                self.assertEqual(writes, [])
+                self.assertEqual(trigger["mutations_after_fixed"], [])
+                self._assert_downgraded(ctl)
+
+    def test_late_target_zero_during_button_assignment_preparation(self):
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd, frame: (
+                cmd == protocol.V2_CMD_READ_MEMORY
+                and int.from_bytes(frame[8:10], "little") >= 82
+            ),
+        )
+        trigger["armed"] = False
+        initial = ctl.read_full()
+        self.assertTrue(initial.can_write("buttons"))
+        trigger["armed"] = True
+        with self.assertRaises(controller.StaleSession):
+            ctl.set_button_action(2, "dpi_cycle")
+        self.assertEqual(writes, [])
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+    def test_late_target_zero_during_multi_button_reset(self):
+        # (a) Target-zero during preparatory _read_buttons before any write.
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd, frame: (
+                cmd == protocol.V2_CMD_READ_MEMORY
+                and int.from_bytes(frame[8:10], "little") >= 82
+            ),
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("buttons_reset"))
+        trigger["armed"] = True
+        with self.assertRaises(controller.StaleSession):
+            ctl.reset_buttons()
+        self.assertEqual(writes, [])
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+        # (b) Button 0 writes cleanly, then _check_target sees target-0 before button 1.
+        def arm_after_first_button(_frame, command, st, _transport):
+            if command == protocol.V2_CMD_SET_BUTTON:
+                st["armed"] = True
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd in (protocol.V2_CMD_READ_CONFIG, protocol.V2_CMD_READ_IDENTITY),
+            write_override=arm_after_first_button,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("buttons_reset"))
+        with self.assertRaises(controller.StaleSession):
+            ctl.reset_buttons()
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+        # (c) Button 0's own 0x05 reply returns target-0: no button 1, no rollback.
+        def button_zero_target_zero(_frame, command, _st, _transport):
+            if command == protocol.V2_CMD_SET_BUTTON:
+                return reply(command, b"\x00", target=0, header2=0x5A, trailer=0x00)
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda _cmd: False,
+            write_override=button_zero_target_zero,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("buttons_reset"))
+        with self.assertRaises(controller.StaleSession):
+            ctl.reset_buttons()
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+    def test_late_target_zero_during_button_reset_rollback(self):
+        # (a) Button 0 succeeds, button 1 times out, then rollback _check_target sees target-0.
+        button_calls = {"count": 0}
+
+        def fail_second_button(_frame, command, st, _transport):
+            if command != protocol.V2_CMD_SET_BUTTON:
+                return None
+            button_calls["count"] += 1
+            if button_calls["count"] == 2:
+                st["armed"] = True
+                return None
+            return reply(command, b"\x00", target=1, header2=0x5A, trailer=0x00)
+
+        def timeout_second_button(_frame, command, _st, _transport):
+            if command == protocol.V2_CMD_SET_BUTTON and button_calls["count"] == 2:
+                return None
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd in (protocol.V2_CMD_READ_CONFIG, protocol.V2_CMD_READ_IDENTITY),
+            write_override=fail_second_button,
+            read_override=timeout_second_button,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("buttons_reset"))
+        orig_set_button = ctl.transport.set_button
+
+        def failing_set_button(index, action):
+            if index == 1:
+                trigger["armed"] = True
+                raise ProtocolError("timeout on button 1")
+            return orig_set_button(index, action)
+
+        ctl.transport.set_button = failing_set_button
+        with self.assertRaises(controller.StaleSession):
+            ctl.reset_buttons()
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+        # (b) All button writes succeed with target-1, then post-write _read_buttons
+        # returns target-0 with mismatched button data. Must not transmit rollback writes.
+        non_default = bytearray(self._explicit_v2_buttons())
+        non_default[10:15] = bytes((*controller.V2_BUTTON_ACTIONS["back"], 0))
+        writes_seen = {"count": 0}
+
+        def arm_after_six_writes(frame, command, st, _transport):
+            if command == protocol.V2_CMD_SET_BUTTON:
+                writes_seen["count"] += 1
+                if writes_seen["count"] >= 6:
+                    st["armed"] = True
+                    st["memory"][82:112] = non_default
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd, frame: (
+                cmd == protocol.V2_CMD_READ_MEMORY
+                and int.from_bytes(frame[8:10], "little") >= 82
+            ),
+            write_override=arm_after_six_writes,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("buttons_reset"))
+        with self.assertRaises(controller.StaleSession):
+            ctl.reset_buttons()
+        self.assertEqual(len(writes), 6)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+    def test_late_target_zero_during_profile_confirmation(self):
+        # (a) Pre-write _confirm_profile sees target-0: zero mutations.
+        for op, args in (("set_polling", (500,)), ("set_profile", (2,))):
+            with self.subTest(phase="pre_write", op=op):
+                ctl, trigger, writes = self._late_target_zero_fixture(
+                    (2, 1), _R1NKTransport(),
+                    target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+                )
+                trigger["armed"] = False
+                self.assertTrue(ctl.read_full().can_write("polling"))
+                trigger["armed"] = True
+                with self.assertRaises(controller.StaleSession):
+                    getattr(ctl, op)(*args)
+                self.assertEqual(writes, [])
+                self.assertEqual(trigger["mutations_after_fixed"], [])
+                self._assert_downgraded(ctl)
+
+        # (b) Post-write _confirm_profile during set_profile(2) sees target-0
+        # for both matching (2) and mismatching (1) profile replies.
+        for returned_profile in (2, 1):
+            with self.subTest(phase="post_write", returned_profile=returned_profile):
+                def after_set_profile(_frame, command, st, _transport, prof=returned_profile):
+                    if command == protocol.V2_CMD_SET_PROFILE:
+                        updated = bytearray(st["rows"][protocol.V2_CMD_READ_CONFIG])
+                        updated[0] = prof - 1
+                        st["rows"][protocol.V2_CMD_READ_CONFIG] = bytes(updated)
+                        st["armed"] = True
+                        return reply(command, b"\x00", target=1, header2=0x5A, trailer=0x00)
+                    return None
+
+                ctl, trigger, writes = self._late_target_zero_fixture(
+                    (2, 1), _R1NKTransport(),
+                    target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+                    write_override=after_set_profile,
+                )
+                trigger["armed"] = False
+                self.assertTrue(ctl.read_full().can_write("profile"))
+                with self.assertRaises(controller.StaleSession):
+                    ctl.set_profile(2)
+                self.assertEqual(len(writes), 1)
+                self.assertEqual(trigger["mutations_after_fixed"], [])
+                self._assert_downgraded(ctl)
+
+    def test_late_target_zero_during_configuration_reads(self):
+        for cmd_name, predicate in (
+            ("config", lambda cmd, _frame: cmd == protocol.V2_CMD_READ_CONFIG),
+            ("memory", lambda cmd, _frame: cmd == protocol.V2_CMD_READ_MEMORY),
+        ):
+            with self.subTest(read="read_full", cmd=cmd_name):
+                ctl, _, writes = self._late_target_zero_fixture(
+                    (2, 1), _R1NKTransport(),
+                    target_zero_command=predicate,
+                )
+                state = ctl.read_full()
+                self.assertEqual(writes, [])
+                self._assert_downgraded(ctl)
+                self.assertEqual(state.stages, [])
+                self.assertFalse(state.stages_observed)
+                self.assertEqual(state.buttons, [])
+
+            with self.subTest(read="read_live", cmd=cmd_name):
+                ctl, trigger, writes = self._late_target_zero_fixture(
+                    (2, 1), _R1NKTransport(),
+                    target_zero_command=predicate,
+                )
+                trigger["armed"] = False
+                initial = ctl.read_full()
+                self.assertTrue(initial.can_write("polling"))
+                self.assertFalse(initial.fixed_reply_seen)
+                trigger["armed"] = True
+                state = ctl.read_live()
+                self.assertEqual(writes, [])
+                self.assertTrue(state.fixed_reply_seen)
+                self._assert_downgraded(ctl)
+
+    def test_verification_failure_after_unreviewed_fixed_reply_preserves_downgrade(self):
+        # (a) set_polling: 0x01 sent before target-0; read_config returns target-0 unchanged.
+        def arm_after_rate(_frame, command, st, _transport):
+            if command == protocol.V2_CMD_SET_RATE:
+                st["armed"] = True
+                return reply(command, b"\x00", target=1, header2=0x5A, trailer=0x00)
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_CONFIG,
+            write_override=arm_after_rate,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("polling"))
+        with self.assertRaises(controller.StaleSession):
+            ctl.set_polling(500)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+        # (b) set_stage_dpi: 0x02 reply itself is target-0; readback is unchanged.
+        def dpi_target_zero(_frame, command, _st, _transport):
+            if command == protocol.V2_CMD_SET_DPI:
+                return reply(command, b"\x00", target=0, header2=0x5A, trailer=0x00)
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda _cmd: False,
+            write_override=dpi_target_zero,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("dpi"))
+        with self.assertRaises(controller.StaleSession):
+            ctl.set_stage_dpi(0, 3200)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+        # (c) set_active_stage_dpi: attempt 0 reply is target-0; no retries transmitted.
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda _cmd: False,
+            write_override=dpi_target_zero,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("dpi"))
+        with self.assertRaises(controller.StaleSession):
+            ctl.set_active_stage_dpi(3200)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(trigger["mutations_after_fixed"], [])
+        self._assert_downgraded(ctl)
+
+    def test_downgraded_controller_cannot_regain_writes_on_retries_or_polling(self):
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda cmd: cmd == protocol.V2_CMD_READ_MEMORY,
+        )
+        trigger["armed"] = False
+        self.assertTrue(ctl.read_full().can_write("polling"))
+        trigger["armed"] = True
+        with self.assertRaises(controller.StaleSession):
+            ctl.set_stage_dpi(0, 3200)
+        self.assertEqual(writes, [])
+        self._assert_downgraded(ctl)
+
+        # Repeated write attempts after downgrade transmit zero frames.
+        for op, args in (
+            ("set_polling", (500,)),
+            ("set_stage_dpi", (0, 3200)),
+            ("set_active_stage", (0,)),
+            ("set_stage_color", (0, "#ABCDEF")),
+            ("set_button_action", (2, "dpi_cycle")),
+            ("reset_buttons", ()),
+            ("set_profile", (2,)),
+        ):
+            with self.subTest(retry_op=op):
+                with self.assertRaises(ProtocolError):
+                    getattr(ctl, op)(*args)
+                self.assertEqual(writes, [])
+                self._assert_downgraded(ctl)
+
+        # Direct transport mutations are also blocked by the final mutation guard.
+        for fn in (
+            lambda: ctl.transport.set_dpi(0, 3200, 3200, "#ABCDEF", True),
+            lambda: ctl.transport.set_rate(500),
+            lambda: ctl.transport.set_button(2, controller.V2_BUTTON_ACTIONS["dpi_cycle"]),
+        ):
+            with self.assertRaises(ProtocolError):
+                fn()
+        self.assertEqual(writes, [])
+
+        # Subsequent target-1 replies must never re-promote the downgraded controller.
+        trigger["armed"] = False
+        live = ctl.read_live()
+        self.assertTrue(live.fixed_reply_seen)
+        self._assert_downgraded(ctl)
+        full = ctl.read_full()
+        self.assertTrue(full.fixed_reply_seen)
+        self._assert_downgraded(ctl)
+        with self.assertRaises(ProtocolError):
+            ctl.set_polling(500)
+        self.assertEqual(writes, [])
+
+    def test_late_target_zero_keeps_reviewed_models_writable(self):
+        for identity, sample in (
+            ((2, 8), _R1NKTransport()),
+            ((2, 9), _R1NKTransport()),
+            ((2, 34), _A9Plus3Transport()),
+        ):
+            with self.subTest(identity=identity):
+                def apply_write(frame, command, st, _transport):
+                    if command == protocol.V2_CMD_SET_RATE:
+                        cfg = bytearray(st["rows"][protocol.V2_CMD_READ_CONFIG])
+                        cfg[2] = frame[8]
+                        st["rows"][protocol.V2_CMD_READ_CONFIG] = bytes(cfg)
+                        return reply(command, b"\x00", target=0, header2=0x5A, trailer=0x00)
+                    if command == protocol.V2_CMD_SET_DPI:
+                        stage = frame[8]
+                        mem = st["memory"]
+                        base = 3 + stage * 8
+                        mem[base:base + 4] = frame[9:13]
+                        mem[base + 4:base + 7] = frame[13:16]
+                        if frame[17]:
+                            mem[1] = stage
+                        return reply(command, b"\x00", target=0, header2=0x5A, trailer=0x00)
+                    return None
+
+                ctl, trigger, writes = self._late_target_zero_fixture(
+                    identity, sample,
+                    target_zero_command=lambda cmd: cmd in (
+                        protocol.V2_CMD_READ_CONFIG,
+                        protocol.V2_CMD_READ_MEMORY,
+                    ),
+                    write_override=apply_write,
+                )
+                trigger["armed"] = False
+                initial = ctl.read_full()
+                self.assertTrue(initial.can_write("polling"))
+                self.assertFalse(initial.fixed_reply_seen)
+                trigger["armed"] = True
+                state = ctl.read_live()
+                self.assertTrue(state.fixed_reply_seen)
+                self.assertFalse(state.read_only)
+                self.assertFalse(state.telemetry_only)
+                self.assertIsNotNone(ctl.model)
+                self.assertTrue(state.can_write("polling"))
+                self.assertEqual(ctl.set_polling(500), 500)
+                self.assertEqual(ctl.set_stage_dpi(0, 1600), (1600, 1600))
+                self.assertEqual(len(writes), 2)
+                self.assertFalse(ctl.read_only)
+                self.assertIsNotNone(ctl.model)
+
+    def test_normal_target_one_v2_operations_remain_writable(self):
+        def apply_write(frame, command, st, _transport):
+            if command == protocol.V2_CMD_SET_RATE:
+                cfg = bytearray(st["rows"][protocol.V2_CMD_READ_CONFIG])
+                cfg[2] = frame[8]
+                st["rows"][protocol.V2_CMD_READ_CONFIG] = bytes(cfg)
+                return reply(command, b"\x00", target=1, header2=0x5A, trailer=0x00)
+            if command == protocol.V2_CMD_SET_DPI:
+                stage = frame[8]
+                mem = st["memory"]
+                base = 3 + stage * 8
+                mem[base:base + 4] = frame[9:13]
+                mem[base + 4:base + 7] = frame[13:16]
+                if frame[17]:
+                    mem[1] = stage
+                return reply(command, b"\x00", target=1, header2=0x5A, trailer=0x00)
+            return None
+
+        ctl, trigger, writes = self._late_target_zero_fixture(
+            (2, 1), _R1NKTransport(),
+            target_zero_command=lambda _cmd: False,
+            write_override=apply_write,
+        )
+        trigger["armed"] = False
+        initial = ctl.read_full()
+        self.assertFalse(initial.fixed_reply_seen)
+        self.assertFalse(ctl.read_only)
+        self.assertTrue(initial.can_write("polling"))
+        self.assertTrue(initial.can_write("dpi"))
+        live = ctl.read_live()
+        self.assertFalse(live.fixed_reply_seen)
+        self.assertEqual(ctl.set_polling(500), 500)
+        self.assertEqual(ctl.set_stage_dpi(0, 3200), (3200, 3200))
+        self.assertEqual(len(writes), 2)
+        self.assertFalse(ctl.read_only)
+        self.assertFalse(ctl.transport.fixed_reply_seen)
+
+    def test_v1_controller_write_and_error_recovery_unchanged(self):
+        info = DeviceInfo("/fake-v1", 0x373B, 0x1054, "ATK MAD R+")
+        ctl = controller.Controller(info)
+        transport = FakeTransport()
+        ctl.transport = transport
+        state = ctl.read_full()
+        self.assertEqual(state.protocol, "v1")
+        self.assertTrue(state.can_write("polling"))
+        self.assertEqual(ctl.set_polling(2000), 2000)
+        self.assertTrue(transport.writes)
+        previous_state = ctl.state
+        with patch.object(ctl.transport, "write_eeprom", side_effect=ProtocolError("transient")):
+            with self.assertRaises(ProtocolError):
+                ctl.set_polling(1000)
+        self.assertFalse(ctl.read_only)
+        self.assertEqual(ctl.state, previous_state)
+
     def test_target_zero_reply_acceptance_is_scoped_and_strict(self):
         base = reply(
             0x4a, bytes.fromhex("00 02 08 00 00 00"),

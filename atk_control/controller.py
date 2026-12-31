@@ -1363,6 +1363,27 @@ class Controller:
             raise
 
 
+_FIXED_REPLY_DOWNGRADE_MESSAGE = (
+    "Fixed-target receiver reply requires a reviewed model; writes disabled."
+)
+
+
+def _enforce_v2_fixed_reply(ctl: Controller | V2Controller) -> None:
+    if isinstance(ctl, V2Controller):
+        ctl._enforce_fixed_reply_model()
+
+
+def _preserve_v2_fixed_reply_downgrade(ctl: Controller | V2Controller) -> bool:
+    if not isinstance(ctl, V2Controller):
+        return False
+    downgraded = ctl._downgrade_fixed_reply_model()
+    return downgraded or (
+        ctl.model is None
+        and ctl.read_only
+        and getattr(ctl.transport, "fixed_reply_seen", False) is True
+    )
+
+
 def _check_receiver(ctl: Controller | V2Controller, snapshot: MouseState | None = None) -> None:
     """Reject a changed pairing before publishing a snapshot or sending a write."""
     if not ctl.info.is_receiver:
@@ -1372,23 +1393,40 @@ def _check_receiver(ctl: Controller | V2Controller, snapshot: MouseState | None 
         # Anonymous telemetry has no identity to confirm and cannot grant writes.
         return
     try:
-        if None in (state.cid, state.mid) or ctl.transport.read_identity() != (state.cid, state.mid):
+        actual = ctl.transport.read_identity()
+        if snapshot is None:
+            _enforce_v2_fixed_reply(ctl)
+        if None in (state.cid, state.mid) or actual != (state.cid, state.mid):
+            if not (isinstance(ctl, V2Controller) and ctl._downgrade_fixed_reply_model()):
+                ctl.state = ctl.state.without_feature_access()
             raise StaleSession("Paired mouse changed. Refresh before editing settings.")
+    except StaleSession:
+        raise
     except (ProtocolError, OSError) as exc:
+        if snapshot is None:
+            _enforce_v2_fixed_reply(ctl)
+        elif isinstance(ctl, V2Controller):
+            ctl._downgrade_fixed_reply_model()
         ctl.state = ctl.state.without_feature_access()
         raise StaleSession(str(exc)) from exc
 
 
 def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True) -> None:
     """Bracket the bank read so a pairing change during it blocks the write."""
+    _enforce_v2_fixed_reply(ctl)
     _check_receiver(ctl)
+    _enforce_v2_fixed_reply(ctl)
     if not check_profile:
         return
     try:
         confirmed = ctl._confirm_profile()
+    except StaleSession:
+        raise
     except (ProtocolError, OSError) as exc:
+        _enforce_v2_fixed_reply(ctl)
         ctl.state = ctl.state.without_feature_access()
         raise StaleSession(str(exc)) from exc
+    _enforce_v2_fixed_reply(ctl)
     if confirmed is None:
         ctl.state = ctl.state.without_feature_access()
         raise StaleSession(
@@ -1398,6 +1436,7 @@ def _check_target(ctl: Controller | V2Controller, *, check_profile: bool = True)
         ctl.state = ctl.state.without_feature_access()
         raise StaleSession("Active profile changed. Refresh before editing settings.")
     _check_receiver(ctl)
+    _enforce_v2_fixed_reply(ctl)
 
 
 def _guard_read_only(method):
@@ -1409,11 +1448,13 @@ def _guard_read_only(method):
                 or not self.state.can_write(feature)):
             reason = self.state.feature_reasons.get(feature, "no current permission")
             raise ProtocolError(f"{feature} is read-only ({reason})")
+        _enforce_v2_fixed_reply(self)
         # Commit checks the current bank itself on V1 and is a no-op on V2.
         # set_performance_mode calls the guarded set_sensor_mode immediately;
         # that callee performs the same target check before any HID access.
         if method.__name__ != "set_performance_mode":
             _check_target(self, check_profile=method.__name__ != "commit_settings")
+        _enforce_v2_fixed_reply(self)
         previous, previous_caps = self.state, self.caps
         # Keep tentative readback, including mutable stage lists, private until
         # the receiver and bank agree. Delegating setters check in their callee.
@@ -1428,19 +1469,33 @@ def _guard_read_only(method):
                 try:
                     # set_profile already confirmed the requested destination.
                     if method.__name__ != "set_profile" and self._confirm_profile() != previous.profile:
+                        _enforce_v2_fixed_reply(self)
                         raise StaleSession("Active profile changed during the edit.")
+                    _enforce_v2_fixed_reply(self)
                     _check_receiver(self)
-                except (ProtocolError, OSError) as exc:
+                except StaleSession as exc:
+                    if _preserve_v2_fixed_reply_downgrade(self):
+                        raise
                     raise StaleSession(
                         "The edit may have been applied, but the target could not be confirmed. "
                         "Check the mouse and profile before retrying."
                     ) from exc
+                except (ProtocolError, OSError) as exc:
+                    _enforce_v2_fixed_reply(self)
+                    raise StaleSession(
+                        "The edit may have been applied, but the target could not be confirmed. "
+                        "Check the mouse and profile before retrying."
+                    ) from exc
+            _enforce_v2_fixed_reply(self)
             return result
         except StaleSession:
-            self.state = previous.without_feature_access()
-            self.caps = previous_caps
+            if not _preserve_v2_fixed_reply_downgrade(self):
+                self.state = previous.without_feature_access()
+                self.caps = previous_caps
             raise
-        except Exception:
+        except Exception as exc:
+            if _preserve_v2_fixed_reply_downgrade(self):
+                raise StaleSession(_FIXED_REPLY_DOWNGRADE_MESSAGE) from exc
             # A partial table reload can also replace the capability snapshot.
             # Restore the last confirmed view, never attempt a hardware rollback.
             self.state, self.caps = previous, previous_caps
@@ -1489,6 +1544,7 @@ class V2Controller:
             nearlink_nano=(info.vendor_id, info.product_id) == (0x373B, 0x1216),
             debug=debug,
             lock_scope=f"vendor-{info.vendor_id:x}",
+            write_guard=self._authorize_v2_write,
         )
         self.model: devices.Model | None = None
         self.receiver = devices.receiver_for(info.product_id, info.product_name)
@@ -1565,14 +1621,72 @@ class V2Controller:
                 logger.debug("v2 identity retry failed", exc_info=True)
         return cid, mid, firmware
 
+    def _fixed_reply_unreviewed(self) -> bool:
+        return bool(
+            self.model is not None
+            and getattr(self.transport, "fixed_reply_seen", False) is True
+            and (self.info.vendor_id, self.info.product_id) not in self.model.usb_ids
+        )
+
+    def _apply_fixed_reply_downgrade(self, state: MouseState) -> None:
+        self.model = None
+        state.model_name = devices.fallback_name(self.info.product_name)
+        state.brand = "ATK"
+        state.sensor = "Unknown sensor"
+        state.profile = None
+        state.polling_observed = False
+        state.lod_code = None
+        state.lod_mm = None
+        state.debounce_ms = None
+        state.motion_sync = None
+        state.straight_line = None
+        state.ripple_control = None
+        state.sleep_seconds = None
+        state.dpi_toggle_enabled = None
+        state.stages = []
+        state.stages_observed = False
+        state.stage_colors = []
+        state.stage_count = 0
+        state.active_stage = 0
+        state.dpi = 0
+        state.dpi_y = 0
+        state.sensor_mode = None
+        state.performance_mode = None
+        state.led_mode = None
+        state.led_brightness = None
+        state.led_speed = None
+        state.buttons = []
+        capabilities.identify(state, None)
+        state.fixed_reply_seen = True
+        state.read_only = True
+        state.telemetry_only = True
+
+    def _downgrade_fixed_reply_model(self) -> bool:
+        if not self._fixed_reply_unreviewed():
+            return False
+        state = replace(self.state)
+        self._apply_fixed_reply_downgrade(state)
+        self.read_only = True
+        self.caps = capabilities.resolve(state, None, self.receiver)
+        self.state = state.without_feature_access()
+        return True
+
+    def _enforce_fixed_reply_model(self) -> None:
+        if self._downgrade_fixed_reply_model():
+            raise StaleSession(_FIXED_REPLY_DOWNGRADE_MESSAGE)
+
+    def _authorize_v2_write(self, _command: int) -> None:
+        self._enforce_fixed_reply_model()
+        if self.read_only or self.model is None:
+            raise ProtocolError("Writes are disabled for this mouse")
+
     def _set_model(self, cid: int | None, mid: int | None) -> None:
         self.model = devices.v2_model_for(
             cid, mid, self.info.vendor_id, self.info.product_id, self.info.product_name
         )
         # A fixed envelope does not echo the target. Only use a settings
         # codec explicitly reviewed for this receiver and the live CID/MID.
-        if (self.model and getattr(self.transport, "fixed_reply_seen", False) is True
-                and (self.info.vendor_id, self.info.product_id) not in self.model.usb_ids):
+        if self._fixed_reply_unreviewed():
             self.model = None
         self.receiver = devices.receiver_for(self.info.product_id, self.info.product_name)
 
@@ -1611,10 +1725,12 @@ class V2Controller:
         for attempt in range(PROFILE_CONFIRM_ATTEMPTS):
             if attempt:
                 _check_receiver(self)
+                self._enforce_fixed_reply_model()
             try:
                 profile = self._read_profile()
             except (ProtocolError, OSError):
                 profile = None
+            self._enforce_fixed_reply_model()
             if profile is not None:
                 return profile
             if attempt + 1 < PROFILE_CONFIRM_ATTEMPTS:
@@ -1623,6 +1739,7 @@ class V2Controller:
 
     def _confirmed_config(self) -> bytes:
         config = self.transport.read_config()
+        self._enforce_fixed_reply_model()
         if self._config_profile(config) != self.state.profile:
             self.state = self.state.without_feature_access()
             raise StaleSession("Cannot verify the active profile after the write")
@@ -1799,6 +1916,7 @@ class V2Controller:
                     except ProtocolError:
                         pass
             _check_receiver(self, state)
+            state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
             self.state = state
             self.read_only = True
             self.caps = capabilities.resolve(state, self.model, self.receiver)
@@ -1829,9 +1947,27 @@ class V2Controller:
             state.receiver_online = self.transport.read_online() if self.info.is_receiver else True
         except ProtocolError:
             state.receiver_online = None
-        if state.profile is not None and self._read_profile() != state.profile:
-            raise StaleSession("Profile changed during refresh")
+        state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
+        if self._fixed_reply_unreviewed():
+            _check_receiver(self, state)
+            self._apply_fixed_reply_downgrade(state)
+            self.caps = capabilities.resolve(state, None, self.receiver)
+            self.read_only = state.read_only
+            self.state = state
+            return state
+        if state.profile is not None:
+            try:
+                confirmed = self._read_profile()
+            except (ProtocolError, OSError):
+                self._downgrade_fixed_reply_model()
+                raise
+            if confirmed != state.profile:
+                self._downgrade_fixed_reply_model()
+                raise StaleSession("Profile changed during refresh")
         _check_receiver(self, state)
+        state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
+        if self._fixed_reply_unreviewed():
+            self._apply_fixed_reply_downgrade(state)
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         self.read_only = state.read_only
         self.state = state
@@ -1908,6 +2044,10 @@ class V2Controller:
         except ProtocolError:
             config = b""
         profile = self._config_profile(config)
+        state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
+        if self._fixed_reply_unreviewed():
+            self._downgrade_fixed_reply_model()
+            return self.read_full()
         if profile is not None and profile != state.profile:
             # Every cached record belongs to the old bank, even if the
             # active stage index happens to be identical.  Reading the
@@ -1915,6 +2055,10 @@ class V2Controller:
             return self.read_full()
         self._apply_config(state, config)
         _check_receiver(self, state)
+        state.fixed_reply_seen = getattr(self.transport, "fixed_reply_seen", False) is True
+        if self._fixed_reply_unreviewed():
+            self._downgrade_fixed_reply_model()
+            return self.read_full()
         self.state = state
         self.caps = capabilities.resolve(state, self.model, self.receiver)
         return state
@@ -1942,6 +2086,7 @@ class V2Controller:
             raise ProtocolError(restriction)
         if len(color) != 7 or not color.startswith("#") or pack_rgb(color) is None:
             raise ProtocolError("Colour must be #rrggbb")
+        self._enforce_fixed_reply_model()
         self.transport.set_dpi(index, x, y, color, active)
 
     def _verify_stage(self, index: int, x: int, y: int, color: str) -> None:
@@ -1975,6 +2120,7 @@ class V2Controller:
         """Set the resolution of whichever stage the mouse reports active now."""
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
         active_raw = self.transport.read_memory(1, 1)
+        self._enforce_fixed_reply_model()
         if not active_raw:
             raise ProtocolError("The mouse did not report its active DPI stage")
         active = active_raw[0]
@@ -2005,9 +2151,11 @@ class V2Controller:
         self.state.stages_observed = False
         try:
             self._apply_dpi(self.state, self.transport.read_dpi())
+            self._enforce_fixed_reply_model()
             self._require(self.state.stages_observed, "Invalid DPI table")
         finally:
-            self.caps = capabilities.resolve(self.state, self.model, self.receiver)
+            if not (self.model is None and self.read_only and self.state.fixed_reply_seen):
+                self.caps = capabilities.resolve(self.state, self.model, self.receiver)
 
     def set_stage_dpi(self, index: int, x: int, y: int | None = None) -> tuple[int, int]:
         self._require(not self.read_only, "DPI stages are read-only on this mouse")
@@ -2083,7 +2231,6 @@ class V2Controller:
         actual = self._confirmed_config()[7]
         self._require(actual == enabled, "The mouse did not retain angle snap")
         self.state.straight_line = enabled
-        self.state.angle_enabled = enabled
         return enabled
 
     def set_ripple(self, enabled: bool) -> bool:
@@ -2131,13 +2278,16 @@ class V2Controller:
         if index == 5 and not self.caps.bottom_button:
             raise ProtocolError("This mouse has no bottom button")
         self._read_buttons(self.state)
+        self._enforce_fixed_reply_model()
         if index >= len(self.state.buttons) or not self.state.buttons[index].readable:
             raise ProtocolError("Button record is unreadable")
         if not force and removes_last_left_click(self.state.buttons, index, action):
             raise LeftClickLockout(LEFT_CLICK_LOCKOUT_MESSAGE)
         _check_target(self)
         self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
+        self._enforce_fixed_reply_model()
         self._read_buttons(self.state)
+        self._enforce_fixed_reply_model()
         actual = self.state.buttons[index].action_id if index < len(self.state.buttons) else ""
         self._require(actual == action, "The mouse did not retain the button assignment")
         return V2_BUTTON_LABELS[action]
@@ -2146,6 +2296,7 @@ class V2Controller:
         self._require(not self.read_only, "Button remapping is read-only on this mouse")
         self._require(bool(self.state.buttons), "Button assignments are not readable on this mouse")
         self._read_buttons(self.state)
+        self._enforce_fixed_reply_model()
         snapshot = [button.action_id for button in self.state.buttons]
         self._require(all(action in V2_BUTTON_ACTIONS for action in snapshot),
                       "Cannot safely restore custom or unreadable button assignments")
@@ -2159,7 +2310,9 @@ class V2Controller:
                 # reached the mouse before the transport reported an error.
                 applied += 1
                 self.transport.set_button(index, V2_BUTTON_ACTIONS[action])
+                self._enforce_fixed_reply_model()
             self._read_buttons(self.state)
+            self._enforce_fixed_reply_model()
             for index, action in enumerate(DEFAULT_BUTTON_ACTIONS):
                 if index < len(self.state.buttons):
                     self._require(
@@ -2169,16 +2322,22 @@ class V2Controller:
         except StaleSession:
             raise
         except (ProtocolError, OSError) as exc:
+            self._enforce_fixed_reply_model()
             for button_index, action_id in enumerate(snapshot[:applied]):
                 _check_target(self)
                 try:
                     self.transport.set_button(button_index, V2_BUTTON_ACTIONS[action_id])
+                except StaleSession:
+                    raise
                 except (ProtocolError, OSError):
+                    self._enforce_fixed_reply_model()
                     break
+                self._enforce_fixed_reply_model()
             try:
                 self._read_buttons(self.state)
             except ProtocolError:
                 logger.debug("Could not verify button recovery", exc_info=True)
+            self._enforce_fixed_reply_model()
             raise ProtocolError(
                 f"Button reset stopped after {applied} attempted change(s); review the assignments. ({exc})"
             ) from exc
@@ -2253,6 +2412,7 @@ class V2Controller:
                 result[address] = self.transport.read_memory(address, length)
             except ProtocolError:
                 result[address] = None
+        self._downgrade_fixed_reply_model()
         return result
 
 

@@ -195,7 +195,7 @@ def check(window: MainWindow) -> None:
         assert dropdown.get_model().get_n_items() == 11
         submit.assert_not_called()
         dropdown.set_selected(10)
-        submit.assert_called_once_with("lift_off", 11)
+        submit.assert_called_once_with("lift_off", 11, guard=window._request_guard())
         submit.reset_mock()
         window.on_state(replace(fine, lod_code=12, lod_mm=None), set(), None)
         assert not dropdown.get_visible()
@@ -517,7 +517,7 @@ def check_game_profiles(application: Adw.Application) -> None:
             submit.assert_not_called()
             assert page.slots[0][0].get_sensitive()
             page.slots[0][0].emit("clicked")
-            submit.assert_called_once_with("profile", 1)
+            submit.assert_called_once_with("profile", 1, guard=window._request_guard())
         previous_names = service.names
         assert service.save_names(("", "", "", ""))
         page.refresh()

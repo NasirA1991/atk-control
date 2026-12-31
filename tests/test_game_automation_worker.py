@@ -4,13 +4,16 @@ import os
 import tempfile
 import unittest
 from dataclasses import replace
+from threading import Event, Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from atk_control import devices, session_recovery
-from atk_control.protocol import DeviceInfo
+from atk_control.controller import StaleSession
+from atk_control.protocol import DeviceInfo, ProtocolError
 from atk_control.state import MouseState
-from atk_control.worker import AutomationOutcome, DeviceWorker
+from atk_control.view_state import FORCE_STATE_REFRESH, state_needs_redraw, state_signature
+from atk_control.worker import AutomationOutcome, DeviceWorker, RequestGuard
 
 
 class _AutomationController:
@@ -207,6 +210,48 @@ class AutomationWorkerTests(unittest.TestCase):
             expected_identity=expected, callback=self.outcomes.append,
         ))
 
+    def test_same_model_swap_invalidates_edits_across_missing_rf_id(self):
+        self._pair()
+        self.worker._store_state(self.controller.state)
+        generation = self.worker.generation
+        guard = RequestGuard(generation, 1, 1)
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            self._pair("")
+            self.assertTrue(self.worker._poll(force_full=True))
+            self.assertEqual(self.worker.generation, generation)
+            self.worker.submit("polling", 500, guard=guard)
+            self._pair("DD EE FF")
+            self.assertTrue(self.worker._poll())
+        self.assertGreater(self.worker.generation, generation)
+        self.worker.submit("polling", 4000, guard=guard)
+        self.worker._apply_pending()
+        self.assertFalse([c for c in self.controller.calls if c[0] == "polling"])
+
+    def test_verified_refresh_rejects_same_model_swap(self):
+        self._pair()
+        self.worker._store_state(self.controller.state)
+        self._pair("DD EE FF")
+        with self.assertRaises(StaleSession):
+            self.worker._verified_refresh(self.controller)
+
+    def test_swap_during_switch_invalidates_guard_before_poll(self):
+        self._pair()
+        self.worker._store_state(self.controller.state)
+        generation = self.worker.generation
+        self.assertTrue(self._request("start", 2))
+        self.controller.banks[2].rf_id = "DD EE FF"
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "stale")
+        self.assertTrue(self.outcomes[-1].write_attempted)
+        self.assertGreater(self.worker.generation, generation)
+        self.controller.profile = 1
+        self._pair("DD EE FF")
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            self.assertTrue(self.worker._poll(force_full=True))
+        self.worker.submit("polling", 4000, guard=RequestGuard(generation, 1, 1))
+        self.worker._apply_pending()
+        self.assertNotIn(("polling", 4000), self.controller.calls)
+
     def test_same_model_swap_blocks_start(self):
         self._pair()
         self.worker._store_state(self.controller.state)
@@ -315,6 +360,280 @@ class AutomationWorkerTests(unittest.TestCase):
         self.assertEqual(self.outcomes[-1].status, "already_restored")
         self.assertFalse(self.outcomes[-1].write_attempted)
         self.assertNotIn(("set_profile", 1), self.controller.calls)
+
+    def _race_edit(self, action, guarded, *, verifying=False):
+        self._wire()
+        self.worker._store_state(self.controller.state)
+        if action == "restore":
+            self.assertTrue(self._request("start", 2, source="linked"))
+            self.worker._apply_automation()
+            self.assertTrue(self._request("restore", 1, 2, source="linked"))
+        else:
+            self.assertTrue(self._request("start", 2, source="linked"))
+        entered, resume = Event(), Event()
+        original = self.controller.set_profile
+        generation = self.worker.generation
+        state = self.worker.state
+        guard = RequestGuard(generation, state.profile, state.stage_count) if guarded else None
+        notices = []
+        self.worker.on_toast = notices.append
+
+        def paused(profile):
+            entered.set()
+            if not resume.wait(5):
+                raise TimeoutError
+            return original(profile)
+
+        if verifying:
+            def pause_read(controller):
+                if controller.profile != state.profile:
+                    entered.set()
+                    if not resume.wait(5):
+                        raise TimeoutError
+            self.controller.read_hook = pause_read
+        else:
+            self.controller.set_profile = paused
+        thread = Thread(target=self.worker._apply_automation)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(3))
+            self.worker.submit("polling", 4000, guard=guard)
+        finally:
+            resume.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.worker._apply_pending()
+        self.assertFalse([c for c in self.controller.calls if c[0] in ("polling", "commit")])
+        self.assertTrue(notices)
+        self.assertEqual(self.worker.generation, generation)
+        self.assertEqual(self.outcomes[-1].status, "applied")
+        self.assertFalse(self.outcomes[-1].interference)
+        self.assertEqual(session_recovery.record_exists(), action == "start")
+
+    def test_unguarded_edit_during_linked_start(self):
+        self._race_edit("start", False)
+
+    def test_guarded_edit_during_linked_restore(self):
+        self._race_edit("restore", True)
+
+    def test_guarded_edit_during_post_write_read(self):
+        self._race_edit("start", True, verifying=True)
+
+    def test_regular_poll_retries_full_read_after_failed_refreshes(self):
+        def fail_after_switch(controller):
+            if controller.profile == 2:
+                raise ProtocolError("timeout")
+
+        self.controller.read_hook = fail_after_switch
+        self.assertTrue(self._request("start", 2))
+        with self.assertLogs("atk_control.worker", level="ERROR"):
+            self.worker._apply_automation()
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with self.assertLogs("atk_control.worker", level="WARNING"):
+                for _ in range(3):
+                    self.assertFalse(self.worker._poll(force_full=True))
+            self.worker._force_full = False  # _run has exhausted its retry budget.
+            self.assertFalse(self._request("restore", 1, 2))
+            self.controller.read_hook = None
+            with patch.object(self.controller, "read_live") as live:
+                self.assertTrue(self.worker._poll())
+                live.assert_not_called()
+        self.assertEqual(self.worker.state.profile, 2)
+        self.assertTrue(self._request("restore", 1, 2))
+
+    def test_recovery_repaints_refused_edit_even_when_profile_is_unchanged(self):
+        displayed = state_signature(self.worker.state)
+        self.worker.submit("profile", 2)
+        with (
+            patch.object(self.controller, "set_profile", side_effect=ProtocolError("timeout")),
+            patch.object(self.controller, "read_full", side_effect=ProtocolError("offline")),
+            self.assertLogs("atk_control.worker", level="ERROR"),
+        ):
+            self.worker._apply_pending()
+        self.worker.submit("polling", 500)
+        self.assertFalse(self.worker._pending)
+        self.worker._force_full = False  # Forced retries exhausted.
+        updates = []
+        self.worker.on_state = lambda state, changed: updates.append((state_signature(state), changed))
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        (recovered, changes), (live, live_changes) = updates
+        self.assertEqual(recovered, displayed)
+        self.assertTrue(state_needs_redraw(recovered, displayed, changes))
+        self.assertFalse(state_needs_redraw(live, recovered, live_changes))
+
+    def test_stale_guard_refusal_repaints_after_forced_refresh_retries_exhausted(self):
+        self.assertFalse(self.worker._profile_unverified)
+        displayed = state_signature(self.worker.state)
+        notices = []
+        self.worker.on_toast = notices.append
+        stale_guard = RequestGuard(
+            self.worker.generation - 1,
+            self.worker.state.profile,
+            self.worker.state.stage_count,
+        )
+        self.worker.submit("polling", 500, guard=stale_guard)
+        self.assertFalse(self.worker._pending)
+        self.assertTrue(self.worker._force_full)
+        self.assertIn("stale edit", notices[-1])
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with (
+                patch.object(self.controller, "read_full", side_effect=ProtocolError("timeout")),
+                self.assertLogs("atk_control.worker", level="WARNING"),
+            ):
+                for _ in range(3):
+                    self.assertFalse(self.worker._poll(force_full=True))
+            self.worker._force_full = False  # _run() clears this after 3 failures.
+            self.worker._query_misses = 0
+            updates = []
+            self.worker.on_state = lambda state, changed: updates.append(
+                (state_signature(state), changed)
+            )
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        (recovered, changes), (live, live_changes) = updates
+        self.assertEqual(recovered, displayed)
+        self.assertTrue(state_needs_redraw(recovered, displayed, changes))
+        self.assertFalse(state_needs_redraw(live, recovered, live_changes))
+
+    def test_failed_forced_refresh_repaints_once_on_recovery(self):
+        changes = []
+        self.worker.on_state = lambda _state, changed: changes.append(changed)
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with patch.object(self.controller, "read_full", side_effect=ProtocolError("offline")):
+                for _ in range(3):
+                    self.assertFalse(self.worker._poll(force_full=True))
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        self.assertIn(FORCE_STATE_REFRESH, changes[0])
+        self.assertNotIn(FORCE_STATE_REFRESH, changes[1])
+
+    def test_pending_repaint_survives_failed_state_callback_until_success(self):
+        displayed = state_signature(self.worker.state)
+        stale_guard = RequestGuard(
+            self.worker.generation - 1,
+            self.worker.state.profile,
+            self.worker.state.stage_count,
+        )
+        self.worker.submit("polling", 500, guard=stale_guard)
+        self.worker._force_full = False
+        calls = {"count": 0}
+        updates = []
+
+        def flaky_on_state(state, changed):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("transient ui error")
+            updates.append((state_signature(state), changed))
+
+        self.worker.on_state = flaky_on_state
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with self.assertLogs("atk_control.worker", level="ERROR"):
+                self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        (recovered, changes), (live, live_changes) = updates
+        self.assertEqual(recovered, displayed)
+        self.assertTrue(state_needs_redraw(recovered, displayed, changes))
+        self.assertFalse(state_needs_redraw(live, recovered, live_changes))
+
+    def test_partial_verification_and_live_state_do_not_reopen_edits(self):
+        self.controller.banks[2].profile = None
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "failed")
+        self.assertTrue(self.worker._force_full)
+        self.assertTrue(self.worker._profile_unverified)
+        self.worker._store_state(replace(self.controller.state, profile=2))
+        self.assertFalse(self._request("restore", 1, 2))
+        self.worker.submit("polling", 500)
+        self.assertFalse(self.manual)
+
+    def test_manual_timeout_refuses_old_edits_until_confirmed(self):
+        guard = RequestGuard(self.worker.generation, 1, 1)
+        notices = []
+        self.worker.on_toast = notices.append
+        self.worker.submit("profile", 2, guard=guard)
+        with patch.object(self.controller, "read_full", side_effect=ProtocolError("timeout")):
+            self.worker._apply_pending()
+        self.worker.submit("polling", 500, guard=guard)
+        self.assertIn("Profile not confirmed yet", notices[-1])
+        self.assertEqual(self.manual, ["profile"])
+        self.assertFalse(self._request("start", 3))
+        self.worker._apply_pending()
+        self.assertNotIn(("polling", 500), self.controller.calls)
+        self.assertNotIn(("close",), self.controller.calls)
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            self.assertTrue(self.worker._poll(force_full=True))
+        self.assertTrue(self._request("start", 3))
+
+    def test_edit_queued_just_before_manual_write_cannot_run_after_timeout(self):
+        guard = RequestGuard(self.worker.generation, 1, 1)
+        switch = self.worker._switch_profile
+
+        def enqueue_then_switch(*args):
+            self.worker.submit("polling", 500, guard=guard)
+            return switch(*args)
+
+        self.worker.submit("profile", 2, guard=guard)
+        with patch.object(self.worker, "_switch_profile", enqueue_then_switch), patch.object(
+            self.controller, "read_full", side_effect=ProtocolError("timeout")
+        ):
+            self.worker._apply_pending()
+        self.assertEqual(self.manual, ["profile", "polling"])
+        self.worker._apply_pending()
+        self.assertNotIn(("polling", 500), self.controller.calls)
+        self.assertNotIn(("close",), self.controller.calls)
+        self.assertFalse(self.worker._pending)
+
+    def test_manual_os_error_recovers_baseline(self):
+        self.worker.submit("profile", 2)
+        with patch.object(self.controller, "set_profile", side_effect=OSError("failed")):
+            self.worker._apply_pending()
+        self.assertIn(("read", 1), self.controller.calls)
+        self.assertTrue(self.worker._force_full)
+        self.assertTrue(self._request("start", 3))
+
+    def test_failed_recovery_reports_unknown_profile(self):
+        self.assertTrue(self._request("start", 2))
+        with patch.object(self.controller, "set_profile", side_effect=OSError("failed")), patch.object(
+            self.controller, "read_full", side_effect=[self.controller.state, ProtocolError("timeout")]
+        ), self.assertLogs("atk_control.worker", level="ERROR"):
+            self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "failed")
+        self.assertIsNone(self.outcomes[-1].current_profile)
+
+    def test_failed_verification_blocks_edits_until_full_refresh(self):
+        def fail_after_switch(controller):
+            if controller.profile == 2:
+                raise OSError("verification interrupted")
+
+        self.controller.read_hook = fail_after_switch
+        self.assertTrue(self._request("start", 2))
+        with self.assertLogs("atk_control.worker", level="ERROR"):
+            self.worker._apply_automation()
+        self.assertEqual(self.outcomes[-1].status, "failed")
+        self.assertFalse(self._request("restore", 1, 2))
+        self.worker.submit("polling", 500)
+        self.worker._apply_pending()
+        self.assertNotIn(("polling", 500), self.controller.calls)
+        self.controller.read_hook = None
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            self.assertTrue(self.worker._poll(force_full=True))
+        self.worker.submit("polling", 500)
+        self.worker._apply_pending()
+        self.assertIn(("polling", 500), self.controller.calls)
+
+    def test_late_edit_from_previous_profile_does_not_abandon_session(self):
+        guard = RequestGuard(self.worker.generation, 1, 1)
+        self.assertTrue(self._request("start", 2))
+        self.worker._apply_automation()
+        self.worker.submit("polling", 500, guard=guard)
+        self.worker._apply_pending()
+        self.assertFalse(self.manual)
+        self.assertNotIn(("polling", 500), self.controller.calls)
+        self.assertTrue(session_recovery.record_exists())
 
     def test_manual_submit_cancels_a_queued_request_without_a_write(self) -> None:
         self.assertTrue(self._request("start", 2))

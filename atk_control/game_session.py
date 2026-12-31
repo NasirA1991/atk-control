@@ -1469,9 +1469,9 @@ class GameSessionManager:
             return False
         rule = self._rule
         enrollment = record.get("enrollment_id")
-        if enrollment and (rule is None or rule.enrollment_id != enrollment):
-            return False
-        return True
+        # Older records without an enrollment can be reviewed and dismissed,
+        # but they cannot establish which mouse should receive a restore.
+        return bool(enrollment and enrollment.strip() and rule and rule.enrollment_id == enrollment)
 
     def _can_dismiss_recovery(self) -> bool:
         return bool(
