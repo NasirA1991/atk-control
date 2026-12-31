@@ -31,6 +31,7 @@ class GameIconLoader:
         self._cache: OrderedDict[str, Gdk.Texture | None] = OrderedDict()
         self._pending: dict[str, list[Callable[[Gdk.Texture | None], None]]] = {}
         self._versions: dict[str, int] = {}
+        self._generation = 0
         self._closed = False
 
     def request(
@@ -55,19 +56,22 @@ class GameIconLoader:
             self._pending[value].append(callback)
             return
         self._pending[value] = [callback]
+        generation = self._generation
         version = self._versions.get(value, 0)
         future = self._executor.submit(
             game_icons.load_icon_pixbuf, Path(value), size=32
         )
         def finished(completed) -> None:
-            GLib.idle_add(self._finished, value, completed, version)
+            GLib.idle_add(self._finished, value, completed, generation, version)
 
         future.add_done_callback(finished)
 
-    def _finished(self, key: str, future, version: int) -> bool:
-        if self._closed:
-            return False
-        if version != self._versions.get(key, 0):
+    def _finished(self, key: str, future, generation: int, version: int) -> bool:
+        if (
+            self._closed
+            or generation != self._generation
+            or version != self._versions.get(key, 0)
+        ):
             return False
         texture: Gdk.Texture | None = None
         try:
@@ -77,12 +81,24 @@ class GameIconLoader:
         except Exception as exc:  # a bad local image must keep the initials
             logger.debug("game icon could not be loaded: %s", exc)
             texture = None
+        if (
+            self._closed
+            or generation != self._generation
+            or version != self._versions.get(key, 0)
+        ):
+            return False
         callbacks = self._pending.pop(key, [])
         self._cache[key] = texture
         self._cache.move_to_end(key)
         while len(self._cache) > 256:
             self._cache.popitem(last=False)
         for callback in callbacks:
+            if (
+                self._closed
+                or generation != self._generation
+                or version != self._versions.get(key, 0)
+            ):
+                break
             try:
                 callback(texture)
             except Exception:
@@ -96,26 +112,35 @@ class GameIconLoader:
     def invalidate(self, value: str | None = None) -> None:
         """Drop one cached path, or all paths after a library rescan."""
         if value is None:
+            self._generation += 1
             self._cache.clear()
-            keys = list(self._pending)
-        else:
-            self._cache.pop(value, None)
-            keys = [value] if value in self._pending else []
-        for key in keys:
-            self._versions[key] = self._versions.get(key, 0) + 1
-            callbacks = self._pending.pop(key, [])
-            for callback in callbacks:
-                try:
-                    callback(None)
-                except Exception:
-                    logger.exception("game icon callback failed during invalidation")
+            self._versions.clear()
+            pending_lists = list(self._pending.values())
+            self._pending.clear()
+            for callbacks in pending_lists:
+                for callback in callbacks:
+                    try:
+                        callback(None)
+                    except Exception:
+                        logger.exception("game icon callback failed during invalidation")
+            return
+        self._cache.pop(value, None)
+        self._versions[value] = self._versions.get(value, 0) + 1
+        callbacks = self._pending.pop(value, [])
+        for callback in callbacks:
+            try:
+                callback(None)
+            except Exception:
+                logger.exception("game icon callback failed during invalidation")
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        self._generation += 1
         self._pending.clear()
         self._cache.clear()
+        self._versions.clear()
         self._executor.shutdown(wait=False, cancel_futures=True)
 
 

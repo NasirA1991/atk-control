@@ -156,6 +156,96 @@ class GameIconLoaderTests(unittest.TestCase):
         self.assertEqual(second, [texture])
         self.assertIs(loader._cache[icon["value"]], texture)
 
+    def test_full_invalidation_discards_late_future_and_clears_versions(self) -> None:
+        loader = GameIconLoader()
+        real_executor = loader._executor
+        loader._executor = _Executor()
+        self.addCleanup(real_executor.shutdown, wait=False)
+        self.addCleanup(loader.close)
+        icon = {"kind": "file", "value": "/games/rescan.png"}
+        first: list[object] = []
+        second: list[object] = []
+        texture = object()
+        with patch(
+            "atk_control.game_icon_ui.game_icons.load_icon_pixbuf",
+            return_value=object(),
+        ), patch.object(
+            GameIconLoader, "_texture_from_pixbuf", return_value=texture
+        ), patch(
+            "atk_control.game_icon_ui.GLib.idle_add",
+            side_effect=lambda callback, *args: callback(*args),
+        ):
+            loader.request(icon, first.append)
+            old = loader._executor.futures[0]
+            loader._versions[icon["value"]] = 3
+            loader.invalidate()
+            self.assertEqual(loader._versions, {})
+            loader.request(icon, second.append)
+            new = loader._executor.futures[1]
+            old.complete(object())
+            self.assertEqual(first, [None])
+            self.assertEqual(second, [])
+            self.assertNotIn(icon["value"], loader._cache)
+            new.complete(object())
+        self.assertEqual(second, [texture])
+        self.assertIs(loader._cache[icon["value"]], texture)
+
+    def test_reentrant_invalidate_stops_remaining_callbacks(self) -> None:
+        loader = GameIconLoader()
+        real_executor = loader._executor
+        loader._executor = _Executor()
+        self.addCleanup(real_executor.shutdown, wait=False)
+        self.addCleanup(loader.close)
+        icon = {"kind": "file", "value": "/games/reentrant.png"}
+        first: list[object] = []
+        second: list[object] = []
+        texture = object()
+
+        def first_callback(result: object) -> None:
+            first.append(result)
+            loader.invalidate(icon["value"])
+
+        with patch(
+            "atk_control.game_icon_ui.game_icons.load_icon_pixbuf",
+            return_value=object(),
+        ), patch.object(
+            GameIconLoader, "_texture_from_pixbuf", return_value=texture
+        ), patch(
+            "atk_control.game_icon_ui.GLib.idle_add",
+            side_effect=lambda callback, *args: callback(*args),
+        ):
+            loader.request(icon, first_callback)
+            loader.request(icon, second.append)
+            loader._executor.futures[0].complete(object())
+        self.assertEqual(first, [texture])
+        self.assertEqual(second, [])
+        self.assertNotIn(icon["value"], loader._cache)
+
+    def test_invalidate_then_close_discards_late_future(self) -> None:
+        loader = GameIconLoader()
+        real_executor = loader._executor
+        loader._executor = _Executor()
+        self.addCleanup(real_executor.shutdown, wait=False)
+        icon = {"kind": "file", "value": "/games/closed.png"}
+        results: list[object] = []
+        with patch(
+            "atk_control.game_icon_ui.game_icons.load_icon_pixbuf",
+            return_value=object(),
+        ), patch.object(
+            GameIconLoader, "_texture_from_pixbuf", return_value=object()
+        ), patch(
+            "atk_control.game_icon_ui.GLib.idle_add",
+            side_effect=lambda callback, *args: callback(*args),
+        ):
+            loader.request(icon, results.append)
+            future = loader._executor.futures[0]
+            loader.invalidate(icon["value"])
+            loader.close()
+            self.assertEqual(loader._versions, {})
+            future.complete(object())
+        self.assertEqual(results, [None])
+        self.assertNotIn(icon["value"], loader._cache)
+
 
 if __name__ == "__main__":
     unittest.main()
