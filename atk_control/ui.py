@@ -2489,7 +2489,8 @@ class MainWindow(Adw.ApplicationWindow):
             body,
         )
 
-        self.full_refresh = Gtk.SpinButton.new_with_range(10, 1800, 1)
+        live_default = float(preferences.get("live_refresh_seconds", 3.0))
+        self.full_refresh = Gtk.SpinButton.new_with_range(max(10.0, live_default), 1800, 1)
         self.full_refresh.set_numeric(True)
         self.full_refresh.set_width_chars(5)
         self.full_refresh.set_value(
@@ -2973,6 +2974,9 @@ class MainWindow(Adw.ApplicationWindow):
                 self._loading = False
             self.toast("Could not save the low battery threshold.")
 
+    def _sync_full_refresh_bounds(self, live: float) -> None:
+        self.full_refresh.get_adjustment().set_lower(max(10.0, live))
+
     def _refresh_intervals_changed(self, _spin: Gtk.SpinButton) -> None:
         if self._loading:
             return
@@ -2983,11 +2987,30 @@ class MainWindow(Adw.ApplicationWindow):
             float(data["live_refresh_seconds"]),
             float(data["full_refresh_seconds"]),
         )
+        candidate = config.sanitize({
+            **data,
+            "live_refresh_seconds": live,
+            "full_refresh_seconds": full,
+        })
+        sanitized = (
+            float(candidate["live_refresh_seconds"]),
+            float(candidate["full_refresh_seconds"]),
+        )
+        if sanitized == previous:
+            self._loading = True
+            try:
+                self._sync_full_refresh_bounds(previous[0])
+                self.live_refresh.set_value(previous[0])
+                self.full_refresh.set_value(previous[1])
+            finally:
+                self._loading = False
+            return
         data["live_refresh_seconds"] = live
         data["full_refresh_seconds"] = full
         if not config.save(data):
             self._loading = True
             try:
+                self._sync_full_refresh_bounds(previous[0])
                 self.live_refresh.set_value(previous[0])
                 self.full_refresh.set_value(previous[1])
             finally:
@@ -2997,14 +3020,15 @@ class MainWindow(Adw.ApplicationWindow):
         saved = config.load()
         live = float(saved["live_refresh_seconds"])
         full = float(saved["full_refresh_seconds"])
-        if (live, full) != (float(self.live_refresh.get_value()),
-                            float(self.full_refresh.get_value())):
-            self._loading = True
-            try:
+        self._loading = True
+        try:
+            self._sync_full_refresh_bounds(live)
+            if (live, full) != (float(self.live_refresh.get_value()),
+                                float(self.full_refresh.get_value())):
                 self.live_refresh.set_value(live)
                 self.full_refresh.set_value(full)
-            finally:
-                self._loading = False
+        finally:
+            self._loading = False
         setter = getattr(self.worker, "set_refresh_intervals", None)
         if setter is not None:
             setter(live, full)

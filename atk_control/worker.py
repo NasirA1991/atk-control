@@ -145,7 +145,7 @@ class DeviceWorker:
         self.on_link = on_link
         self.on_toast = on_toast
         self.live_seconds = max(1.0, live_seconds)
-        self.full_seconds = max(10.0, full_seconds)
+        self.full_seconds = max(10.0, full_seconds, self.live_seconds)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -552,7 +552,7 @@ class DeviceWorker:
     def set_refresh_intervals(self, live: float, full: float) -> None:
         with self._lock:
             self.live_seconds = max(1.0, live)
-            self.full_seconds = max(10.0, full)
+            self.full_seconds = max(10.0, full, self.live_seconds)
             self._force_full = True
             self._refresh_id += 1
             self._refresh_failures = 0

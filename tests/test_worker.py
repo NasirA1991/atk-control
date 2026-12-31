@@ -220,6 +220,17 @@ class WorkerSafetyTests(unittest.TestCase):
         worker.set_refresh_intervals(5, 60)
         self.assertEqual(worker._intervals(), (5, 60))
 
+    def test_refresh_intervals_clamp_full_to_at_least_live(self) -> None:
+        worker = DeviceWorker(
+            lambda *_: None, lambda *_: None, live_seconds=60, full_seconds=30
+        )
+        worker.set_foreground(True)
+        self.assertEqual(worker._intervals(), (60.0, 60.0))
+        worker.set_refresh_intervals(90, 30)
+        self.assertEqual(worker._intervals(), (90.0, 90.0))
+        worker.set_refresh_intervals(0.5, 5)
+        self.assertEqual(worker._intervals(), (1.0, 10.0))
+
     def test_poll_permission_denied_sets_permission_state(self) -> None:
         worker = DeviceWorker(lambda *_: None, lambda *_: None)
         controller = Mock()
