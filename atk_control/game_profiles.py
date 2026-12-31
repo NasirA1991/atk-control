@@ -836,6 +836,7 @@ class GameProfileStore:
     ) -> None:
         self.path = Path(path)
         self._data = data
+        self._revision = 0
         self.library_revision = 0
         self.writable = writable
         self.error = error
@@ -925,6 +926,7 @@ class GameProfileStore:
         if self._data["games"] != validated["games"]:
             self.library_revision += 1
         self._data = validated
+        self._revision += 1
         self.error = None
         return True
 
@@ -1630,6 +1632,8 @@ class GameProfileService:
         self._names = default_profile_names()
         self._confirmed: str | None = None
         self._creation_attempted: DeviceIdentity | None = None
+        self._last_observe_key: tuple[object, ...] | None = None
+        self._last_snapshot_key: tuple[object, ...] | None = None
         self._view = self._make_view()
 
     # -- read API ----------------------------------------------------------
@@ -1682,6 +1686,9 @@ class GameProfileService:
         self._view = after
         if changed:
             self.revision += 1
+        if notify:
+            self._last_observe_key = None
+            self._last_snapshot_key = None
         if notify and self.on_change is not None:
             self.on_change()
         return changed
@@ -1729,6 +1736,76 @@ class GameProfileService:
         self._automatic = automatic
         self._names = self.store.names(active) or default_profile_names()
 
+    def _observe_key(
+        self,
+        state: MouseState,
+        info: DeviceInfo | None,
+        generation: int | None,
+    ) -> tuple[object, ...]:
+        info_key: tuple[object, ...] | None
+        if info is None:
+            info_key = None
+        else:
+            info_key = (
+                getattr(info, "vendor_id", 0),
+                getattr(info, "product_id", 0),
+                getattr(info, "product_name", ""),
+                bool(getattr(info, "is_receiver", False)),
+                getattr(info, "unique_id", ""),
+            )
+        return (
+            generation,
+            state.protocol,
+            state.vendor_id,
+            state.product_id,
+            state.cid,
+            state.mid,
+            state.via_receiver,
+            state.rf_id,
+            state.receiver_pid,
+            state.wired,
+            info_key,
+            self.store._revision,
+            self.store.writable,
+            self.store.error,
+        )
+
+    def _snapshot_key(self, state: MouseState) -> tuple[object, ...]:
+        return (
+            self._active,
+            self.store._revision,
+            self.store.writable,
+            state.profile,
+            state.firmware,
+            state.receiver_pid,
+            state.protocol,
+            state.dpi,
+            state.dpi_y,
+            state.active_stage,
+            state.stage_count,
+            state.polling_rate,
+            tuple(state.stages[:8]),
+            tuple(state.stage_colors[:8]),
+            state.lod_code,
+            state.debounce_ms,
+            state.sleep_seconds,
+            state.sensor_mode,
+            state.led_mode,
+            state.led_brightness,
+            state.led_speed,
+            state.lod_mm,
+            state.motion_sync,
+            state.ripple_control,
+            state.straight_line,
+            state.angle_enabled,
+            state.performance_mode,
+            state.angle_degrees,
+            tuple(
+                (button.name, button.action, button.action_id, button.readable)
+                for button in state.buttons[:8]
+            ),
+        )
+
     def observe(
         self,
         state: MouseState,
@@ -1740,6 +1817,9 @@ class GameProfileService:
         Returns True when the rendered local-profile view changed.  It never
         calls ``on_change`` because it runs inside the app's state callback.
         """
+        observe_key = self._observe_key(state, info, generation)
+        if observe_key == self._last_observe_key:
+            return False
         if generation != self._generation:
             self._generation = generation
             self._confirmed = None
@@ -1749,13 +1829,17 @@ class GameProfileService:
             self._creation_attempted = None
             self._confirmed = None
         self._resolve()
-        return self._publish(notify=False)
+        changed = self._publish(notify=False)
+        self._last_observe_key = self._observe_key(state, info, generation)
+        return changed
 
     def disconnect(self) -> bool:
         self._identity = None
         self._generation = None
         self._confirmed = None
         self._creation_attempted = None
+        self._last_observe_key = None
+        self._last_snapshot_key = None
         self._resolution = Resolution(None, (), False)
         self._active = None
         self._automatic = False
@@ -1768,6 +1852,8 @@ class GameProfileService:
             return False
         self._confirmed = enrollment_id
         self._creation_attempted = None
+        self._last_observe_key = None
+        self._last_snapshot_key = None
         self._resolve()
         self._publish(notify=True)
         return True
@@ -1786,6 +1872,8 @@ class GameProfileService:
             self._publish(notify=True)
             return None
         self._creation_attempted = self._identity
+        self._last_observe_key = None
+        self._last_snapshot_key = None
         created = self.store.create_enrollment(self._identity)
         if created is None:
             self._publish(notify=True)
@@ -1974,7 +2062,20 @@ class GameProfileService:
     ) -> bool:
         if self._active is None:
             return False
-        return self.store.capture_snapshot(self._active, state, now=now)
+        snap_key: tuple[object, ...] | None = None
+        if (
+            self.store.writable
+            and state.profile in (1, 2, 3, 4)
+            and not state.telemetry_only
+        ):
+            snap_key = self._snapshot_key(state)
+            if snap_key == self._last_snapshot_key:
+                self.store.error = None
+                return True
+        ok = self.store.capture_snapshot(self._active, state, now=now)
+        if ok and snap_key is not None:
+            self._last_snapshot_key = self._snapshot_key(state)
+        return ok
 
 
 def names_for_device(
