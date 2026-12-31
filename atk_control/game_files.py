@@ -48,7 +48,7 @@ _DESKTOP_FIELD_CODES = frozenset({
 
 
 def suggestion_only(path: str) -> bool:
-    suffix = Path(path).suffix.lower()
+    suffix = os.path.splitext(path)[1].lower()
     return suffix == ".exe" or suffix in _ROM
 
 
@@ -63,7 +63,7 @@ def _archive_member(path: str) -> tuple[str, str] | None:
     if (
         separator
         and member
-        and Path(container).suffix.lower() in {".zip", ".7z"}
+        and os.path.splitext(container)[1].lower() in {".zip", ".7z"}
     ):
         return container, member
     return None
@@ -84,7 +84,7 @@ def unsupported_launch_form(path: str) -> bool:
     runs through an interpreter.  Exact /proc/exe matching can never identify
     those selections, so do not promise automatic or suggested detection.
     """
-    if Path(path).suffix.casefold() == ".appimage":
+    if os.path.splitext(path)[1].casefold() == ".appimage":
         return True
     try:
         info = os.stat(path)
@@ -133,7 +133,7 @@ def shortcut_file(command: str) -> str:
     runner = os.path.basename(args[0]).casefold()
     if runner in _WINE | _EMULATORS:
         files = [arg for arg in args[1:] if game_file(arg)
-                 and Path(arg).suffix.lower() in (_ROM if runner in _EMULATORS else {".exe"})]
+                 and os.path.splitext(arg)[1].lower() in (_ROM if runner in _EMULATORS else {".exe"})]
         return files[0] if len(files) == 1 else ""
     # Additional non-field arguments select content inside a shared runner.
     # Without a recognized runner rule, that content is the game identity,
@@ -155,13 +155,17 @@ def running_files(
         raise OSError("Process information unavailable")
     matched: set[str] = set()
     wanted = frozenset(path for path in paths if detectable_file(path))
+    if not wanted:
+        if tracked is not None:
+            tracked.clear()
+        return frozenset(), frozenset()
     canonical: dict[str, set[str]] = {}
     for path in wanted:
         canonical.setdefault(os.path.realpath(path), set()).add(path)
     runners = set()
     if any(path.lower().endswith(".exe") for path in wanted):
         runners.update(_WINE)
-    if any(Path(path).suffix.lower() in _ROM for path in wanted):
+    if any(os.path.splitext(path)[1].lower() in _ROM for path in wanted):
         runners.update(_EMULATORS)
     argument_cache: dict[str, set[str] | None] = {}
     found: set[str] = set()
@@ -180,7 +184,6 @@ def running_files(
                     continue
                 directory = entry.path
                 exe = os.readlink(directory + "/exe")
-                runner = os.path.basename(exe).casefold()
                 if exe.endswith(" (deleted)") and tracked and entry.name in tracked:
                     raise OSError("Game executable changed")
                 aliases = canonical.get(exe)
@@ -194,7 +197,10 @@ def running_files(
                         # argument-based emulator/Wine evidence is a suggestion.
                         if not path.casefold().endswith(".exe"):
                             native.add(path)
-                elif runner in runners:
+                elif runners:
+                    runner = os.path.basename(exe).casefold()
+                    if runner not in runners:
+                        continue
                     with open(directory + "/cmdline", "rb") as stream:
                         argv = stream.read(16384).split(b"\0")[:-1]
                     for raw in argv:
@@ -248,26 +254,49 @@ class GameObserver:
         self.fallback = fallback
         self.seen_steam = False
         self._tracked: set[str] = set()
+        self._thread: threading.Thread | None = None
+        self._trigger = threading.Event()
+        self._stop_event = threading.Event()
 
     def start(self) -> None:
         if self.steam:
             self.steam.start()
         if self.files and not self.stopped:
+            self._ensure_thread()
             self.timer = GLib.timeout_add_seconds(4, self._sample)
             self._sample()
 
     def stop(self) -> None:
         self.stopped = True
+        self._stop_event.set()
+        self._trigger.set()
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
         if self.steam:
             self.steam.stop()
 
+    def _ensure_thread(self) -> None:
+        if self._thread is None or not self._thread.is_alive():
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._loop, daemon=True, name="atk-game-files"
+            )
+            self._thread.start()
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            self._trigger.wait()
+            self._trigger.clear()
+            if self._stop_event.is_set():
+                return
+            self._read()
+
     def _sample(self) -> bool:
         if not self.busy and not self.stopped:
             self.busy = True
-            threading.Thread(target=self._read, daemon=True, name="atk-game-files").start()
+            self._ensure_thread()
+            self._trigger.set()
         return not self.stopped
 
     def _read(self) -> None:
