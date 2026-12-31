@@ -59,6 +59,24 @@ class MouseState:
         return (not self.read_only and not self.telemetry_only
                 and self.feature_access.get(feature) == "writable")
 
+    def copy(self) -> "MouseState":
+        """Return an isolated copy without generic deepcopy overhead."""
+        return replace(
+            self,
+            feature_access=self.feature_access.copy(),
+            feature_reasons=self.feature_reasons.copy(),
+            vendor_flags=self.vendor_flags.copy(),
+            advertised=self.advertised.copy(),
+            stages=self.stages.copy(),
+            stage_colors=self.stage_colors.copy(),
+            buttons=self.buttons.copy(),
+        )
+
+    def __deepcopy__(self, memo: dict) -> "MouseState":
+        cloned = self.copy()
+        memo[id(self)] = cloned
+        return cloned
+
     def without_feature_access(self) -> "MouseState":
         """Return a snapshot with observations and write permissions cleared."""
         return replace(

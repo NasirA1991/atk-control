@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import functools
 import logging
 import time
@@ -1421,7 +1420,7 @@ def _guard_read_only(method):
             "commit_settings", "set_active_stage_dpi", "set_performance_mode",
         }
         if verify or method.__name__ == "set_active_stage_dpi":
-            self.state = copy.deepcopy(previous)
+            self.state = previous.copy()
         try:
             result = method(self, *args, **kwargs)
             if verify:

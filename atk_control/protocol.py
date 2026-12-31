@@ -14,7 +14,9 @@ public ATK HUB web driver; this project is not affiliated with ATK or VXE.
 
 from __future__ import annotations
 
+import bisect
 import errno
+import functools
 import logging
 import math
 import os
@@ -439,8 +441,8 @@ def unpack_dpi_stage(data: bytes, family: str = "step50") -> tuple[int, int] | N
         return None
 
 
-def dpi_values(min_dpi: int, max_dpi: int, family: str) -> list[int]:
-    """The vendor's selectable DPI values for a sensor."""
+@functools.lru_cache(maxsize=32)
+def _dpi_values_cached(min_dpi: int, max_dpi: int, family: str) -> tuple[int, ...]:
     values: list[int] = []
     if family == "ultra":
         values.extend(range(min_dpi, min(max_dpi, 10000) + 1, 10))
@@ -450,13 +452,25 @@ def dpi_values(min_dpi: int, max_dpi: int, family: str) -> list[int]:
         values.extend(range(min_dpi, min(max_dpi, 10000) + 1, 50))
         values.extend(range(10050, min(max_dpi, 30000) + 1, 50))
         values.extend(range(30100, max_dpi + 1, 100))
-    return [v for v in values if v >= min_dpi]
+    return tuple(v for v in values if v >= min_dpi)
+
+
+def dpi_values(min_dpi: int, max_dpi: int, family: str) -> list[int]:
+    """The vendor's selectable DPI values for a sensor."""
+    return list(_dpi_values_cached(min_dpi, max_dpi, family))
 
 
 def clamp_dpi(value: int, options: list[int]) -> int:
     if not options:
         return value
-    return min(options, key=lambda item: abs(item - value))
+    idx = bisect.bisect_left(options, value)
+    if idx == 0:
+        return options[0]
+    if idx == len(options):
+        return options[-1]
+    left = options[idx - 1]
+    right = options[idx]
+    return left if value - left <= right - value else right
 
 
 def snap_dpi(value: int, previous: int | None, options: list[int], step: int) -> int:
@@ -467,14 +481,15 @@ def snap_dpi(value: int, previous: int | None, options: list[int], step: int) ->
     press or scroll, so it moves to the next selectable value in that
     direction; anything larger (typed input) goes to the nearest value.
     """
-    if not options or value in options:
+    if not options:
+        return value
+    idx = bisect.bisect_left(options, value)
+    if idx < len(options) and options[idx] == value:
         return value
     if previous is not None and 0 < abs(value - previous) <= step:
         if value > previous:
-            above = [item for item in options if item >= value]
-            return above[0] if above else options[-1]
-        below = [item for item in options if item <= value]
-        return below[-1] if below else options[0]
+            return options[idx] if idx < len(options) else options[-1]
+        return options[idx - 1] if idx > 0 else options[0]
     return clamp_dpi(value, options)
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import os
 import threading
@@ -216,7 +215,7 @@ class DeviceWorker:
     @property
     def state(self) -> MouseState:
         with self._lock:
-            return copy.deepcopy(self._state)
+            return self._state.copy()
 
     @property
     def permission_denied(self) -> bool:
@@ -255,35 +254,35 @@ class DeviceWorker:
         capability flags) and let the window, the tray and the CLI disagree.
         """
         with self._lock:
-            return copy.deepcopy(self._caps)
+            return self._caps.copy()
 
     @property
     def can_switch_profiles(self) -> bool:
         """Whether this connected state can be guarded into a profile change."""
         with self._lock:
             controller = self._controller
-            state = copy.deepcopy(self._state)
-            caps = copy.deepcopy(self._caps)
-        if controller is None or getattr(controller, "read_only", False):
-            return False
-        if (
-            state.cid is None
-            or state.profile not in (1, 2, 3, 4)
-            or state.read_only
-            or state.telemetry_only
-            or not caps.profiles
-        ):
-            return False
-        if not state.can_write("profile"):
-            return False
-        return True
+            state = self._state
+            caps = self._caps
+            if controller is None or getattr(controller, "read_only", False):
+                return False
+            if (
+                state.cid is None
+                or state.profile not in (1, 2, 3, 4)
+                or state.read_only
+                or state.telemetry_only
+                or not caps.profiles
+            ):
+                return False
+            if not state.can_write("profile"):
+                return False
+            return True
 
     def _store_state(self, state: MouseState, *, confirmed: bool = False) -> None:
         """Publish state and capabilities together, under one lock."""
         controller = self._controller
-        caps = copy.deepcopy(controller.caps) if controller is not None else None
+        caps = controller.caps.copy() if controller is not None else None
         with self._lock:
-            self._state = copy.deepcopy(state)
+            self._state = state.copy()
             # A missed receiver reply must not erase the last known pairing.
             if state.rf_id:
                 self._last_rf_id = state.rf_id
@@ -623,7 +622,7 @@ class DeviceWorker:
         if force:
             effective.add(FORCE_STATE_REFRESH)
         try:
-            self.on_state(copy.deepcopy(state), effective)
+            self.on_state(state.copy(), effective)
         except Exception:
             logger.exception("state callback failed")
 
@@ -1960,7 +1959,7 @@ class DemoWorker:
 
     @property
     def state(self) -> MouseState:
-        return copy.deepcopy(self._state)
+        return self._state.copy()
 
     @property
     def device_path(self) -> str | None:
@@ -1972,7 +1971,7 @@ class DemoWorker:
 
     @property
     def capabilities(self):
-        state = copy.deepcopy(self._state)
+        state = self._state.copy()
         return capabilities.resolve(
             state,
             devices.MODEL_BY_CIDMID.get((2, 54)),
@@ -1981,13 +1980,13 @@ class DemoWorker:
 
     def start(self) -> None:
         self.on_link(True, None)
-        self.on_state(copy.deepcopy(self._state), set())
+        self.on_state(self._state.copy(), set())
 
     def stop(self, timeout: float = 2.5) -> None:
         self._stop.set()
 
     def refresh(self, full: bool = True) -> None:
-        self.on_state(copy.deepcopy(self._state), set())
+        self.on_state(self._state.copy(), set())
 
     def request_profile_transition(
         self,
@@ -2023,7 +2022,7 @@ class DemoWorker:
                 baseline_profile = target
             else:
                 self._state.profile = target
-                self.on_state(copy.deepcopy(self._state), set())
+                self.on_state(self._state.copy(), set())
                 status = "applied"
                 baseline_profile = baseline
                 write_attempted = True
@@ -2042,7 +2041,7 @@ class DemoWorker:
                 baseline_profile = target
             else:
                 self._state.profile = target
-                self.on_state(copy.deepcopy(self._state), set())
+                self.on_state(self._state.copy(), set())
                 status = "applied"
                 baseline_profile = target
                 write_attempted = True
@@ -2202,4 +2201,4 @@ class DemoWorker:
         except (IndexError, TypeError, ValueError):
             return
         self._state = state
-        self.on_state(copy.deepcopy(state), set())
+        self.on_state(state.copy(), set())

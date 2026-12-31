@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .protocol import (
     DEFAULT_DEBOUNCE_OPTIONS,
@@ -591,6 +591,22 @@ class Capabilities:
 
     def lift_off_mm(self, code: int | None) -> float | None:
         return next((mm for level, mm in self.lift_off_choices if level == code), None)
+
+    def copy(self) -> "Capabilities":
+        """Return an isolated copy without generic deepcopy overhead."""
+        return replace(
+            self,
+            polling_rates=self.polling_rates.copy(),
+            lift_off_choices=self.lift_off_choices.copy(),
+            debounce_options=self.debounce_options.copy(),
+            sleep_options=self.sleep_options.copy(),
+            dpi_options=self.dpi_options.copy(),
+        )
+
+    def __deepcopy__(self, memo: dict) -> "Capabilities":
+        cloned = self.copy()
+        memo[id(self)] = cloned
+        return cloned
 
 
 def capabilities_for(
