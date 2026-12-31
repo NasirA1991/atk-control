@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
+import subprocess
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1049,7 +1051,7 @@ class MainWindow(Adw.ApplicationWindow):
                 "row-sub", wrap=True,
             ))
         elif portable:
-            if include_fix and _lazy_module("shutil").which("pkexec"):
+            if include_fix and shutil.which("pkexec"):
                 portable_text = (
                     "Use Fix permissions below for automatic installation. "
                     "Otherwise save the rule file below and run these commands "
@@ -1062,7 +1064,7 @@ class MainWindow(Adw.ApplicationWindow):
                     "from that folder:"
                 )
             content.append(self._label(portable_text, "row-sub", wrap=True))
-        elif rule_exists and include_fix and _lazy_module("shutil").which("pkexec"):
+        elif rule_exists and include_fix and shutil.which("pkexec"):
             content.append(self._label(
                 "Use Fix permissions below, or run these commands in a terminal:",
                 "row-sub", wrap=True,
@@ -1108,7 +1110,7 @@ class MainWindow(Adw.ApplicationWindow):
             actions.append(link)
         if (
             not flatpak and not portable and rule_exists
-            and include_fix and _lazy_module("shutil").which("pkexec")
+            and include_fix and shutil.which("pkexec")
         ):
             content.append(self._label(
                 "The Fix permissions button asks for one administrator password "
@@ -1137,7 +1139,7 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.set_extra_child(self._permission_content(flatpak, include_fix=True))
         dialog.add_response("close", "Close")
         dialog.set_close_response("close")
-        if not flatpak and _lazy_module("shutil").which("pkexec"):
+        if not flatpak and shutil.which("pkexec"):
             dialog.add_response("fix", "Fix permissions")
             dialog.set_response_appearance("fix", Adw.ResponseAppearance.SUGGESTED)
         dialog.connect("closed", self._permission_dialog_closed)
@@ -1209,7 +1211,7 @@ class MainWindow(Adw.ApplicationWindow):
         if config.in_flatpak():
             self._show_manual_permissions("Flatpak cannot modify host udev rules.")
             return
-        if _lazy_module("shutil").which("pkexec") is None:
+        if shutil.which("pkexec") is None:
             self._show_manual_permissions("pkexec is not installed.")
             return
         source = self._permission_rule_path()
@@ -1233,7 +1235,7 @@ class MainWindow(Adw.ApplicationWindow):
             from .privileges import udev_install_script
 
             rule_text = source.read_text(encoding="utf-8")
-            result = _lazy_module("subprocess").run(
+            result = subprocess.run(
                 ["pkexec", "sh", "-c", udev_install_script(rule_text), "sh"],
                 capture_output=True,
                 text=True,
@@ -3915,10 +3917,6 @@ class MainWindow(Adw.ApplicationWindow):
 def __getattr__(name: str) -> Any:
     if name == "shlex":
         import shlex as _mod
-    elif name == "shutil":
-        import shutil as _mod
-    elif name == "subprocess":
-        import subprocess as _mod
     elif name == "diagnostics":
         from . import diagnostics as _mod
     else:

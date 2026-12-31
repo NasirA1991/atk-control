@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -405,8 +406,6 @@ class DeviceWorker:
             current_generation = self._generation
             if generation is not None and generation != current_generation:
                 return False
-            import uuid
-
             request = _AutomationRequest(
                 request_id=uuid.uuid4().hex,
                 session_id=session_id,
@@ -2046,8 +2045,6 @@ class DemoWorker:
                 status = "applied"
                 baseline_profile = target
                 write_attempted = True
-        import uuid
-
         outcome = AutomationOutcome(
             request_id=uuid.uuid4().hex,
             session_id=session_id,

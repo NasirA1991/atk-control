@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from atk_control import capabilities, config, devices, protocol, ui, worker
+from atk_control import capabilities, devices, protocol, ui, worker
 from atk_control.game_files import GameObserver, running_files
 from atk_control.game_profiles import GameProfileService, GameProfileStore
 from atk_control.protocol import DeviceInfo
@@ -182,7 +182,7 @@ class TestLazyImports(unittest.TestCase):
         checks = (
             ("atk_control.cli", ("atk_control.diagnostics", "platform")),
             ("atk_control.worker", ("atk_control.diagnostics",)),
-            ("atk_control.ui", ("shlex", "atk_control.diagnostics")),
+            ("atk_control.ui", ("shlex", "atk_control.diagnostics", "atk_control.privileges")),
         )
         for module, forbidden in checks:
             code = (
@@ -195,12 +195,12 @@ class TestLazyImports(unittest.TestCase):
             self.assertEqual(json.loads(out), [], msg=f"{module} eagerly imported {out}")
 
     def test_lazy_attribute_patching_still_works(self) -> None:
-        with patch("atk_control.config.shutil.which", return_value="/custom/atk-control"):
-            self.assertEqual(config._shutil().which("atk-control"), "/custom/atk-control")
         with patch("atk_control.worker.diagnostics.write_discovery_report") as writer:
             self.assertIs(worker._diagnostics().write_discovery_report, writer)
-        with patch("atk_control.ui.subprocess.run") as run:
-            self.assertIs(ui._lazy_module("subprocess").run, run)
+        with patch("atk_control.ui.diagnostics.default_filename", return_value="report.md"):
+            self.assertEqual(ui._lazy_module("diagnostics").default_filename(), "report.md")
+        with patch("atk_control.ui.shlex.quote", return_value="'quoted'"):
+            self.assertEqual(ui._lazy_module("shlex").quote("x"), "'quoted'")
 
 
 class TestDeferredGameDetection(unittest.TestCase):
