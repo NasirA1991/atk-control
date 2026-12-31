@@ -16,8 +16,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .game_files import game_file
-from .game_library import _clean_title, _digest, _read_bytes
 from .game_profiles import GameCandidate
+from .game_scan_utils import clean_title, read_bounded_bytes, sha256_digest
 
 MAX_ITEMS = 5000
 MAX_METADATA = 8 * 1024 * 1024
@@ -25,7 +25,7 @@ CLIENTS = {"ea-app", "ubisoft-connect", "epic-games", "battle-net", "battlenet",
 
 
 def _text(path: Path, limit: int = 256 * 1024) -> str:
-    return (_read_bytes(path, limit) or b"").decode("utf-8-sig", errors="replace")
+    return (read_bounded_bytes(path, limit) or b"").decode("utf-8-sig", errors="replace")
 
 
 def _json(path: Path):
@@ -77,11 +77,11 @@ HEROIC_STORES = {"legendary": "Epic Games Store", "gog": "GOG", "nile": "Amazon 
 
 
 def _candidate(source, root, key, title, exe=None, icon=None, *, storefront=""):
-    name = _clean_title(title)
-    if not name or not _clean_title(key):
+    name = clean_title(title)
+    if not name or not clean_title(key):
         return
-    context = _digest(str(root))[:16]
-    ident = f"launcher:{source.lower()}:{context}:{_digest(key)[:24]}"
+    context = sha256_digest(str(root))[:16]
+    ident = f"launcher:{source.lower()}:{context}:{sha256_digest(key)[:24]}"
     path = str(exe) if exe and game_file(str(exe)) and len(str(exe)) <= 4096 and exe.is_file() else ""
     # Keep the existing desktop provider compatible with older local stores.
     yield GameCandidate(ident, name, source, "desktop", key, context, icon, path, storefront=storefront)
@@ -271,7 +271,7 @@ def _lutris(root: Path, config: Path):
 def _lutris_settings(root: Path, config: Path) -> dict[str, str]:
     """Read the user's pga_path override without following config symlinks."""
     for directory in (config, root):
-        data = _read_bytes(directory / "lutris.conf", 64 * 1024)
+        data = read_bounded_bytes(directory / "lutris.conf", 64 * 1024)
         if data is None:
             continue
         parser = configparser.ConfigParser(interpolation=None)
@@ -378,12 +378,12 @@ def _gog_icon(directory: Path, caches: tuple[Path, ...], key: str) -> dict[str, 
 def _gog_local_title(directory: Path, key: str) -> str | None:
     data = _json(directory / f"goggame-{key}.info")
     if isinstance(data, dict):
-        title = _clean_title(data.get("name"))
+        title = clean_title(data.get("name"))
         if title:
             return title
     info = _text(directory / "gameinfo").splitlines()
     if len(info) >= 5 and info[4] == key:
-        return _clean_title(info[0])
+        return clean_title(info[0])
     return None
 
 
@@ -413,7 +413,7 @@ def _gog(root: Path, caches: tuple[Path, ...] = ()):
 
 def _sfo_title(path: Path) -> str | None:
     """Read a UTF-8 TITLE value from a bounded PS3 PARAM.SFO."""
-    data = _read_bytes(path, 512 * 1024)
+    data = read_bounded_bytes(path, 512 * 1024)
     if data is None or len(data) < 20 or data[:4] != b"\x00PSF":
         return None
     try:
@@ -443,7 +443,7 @@ def _sfo_title(path: Path) -> str | None:
         if key != "TITLE" and not key.startswith("TITLE_"):
             continue
         value = data[value_begin:value_begin + length].split(b"\x00", 1)[0]
-        title = _clean_title(value.decode("utf-8-sig", errors="replace"))
+        title = clean_title(value.decode("utf-8-sig", errors="replace"))
         if title:
             titles[key] = title
     return titles.get("TITLE") or titles.get("TITLE_0") or next(iter(titles.values()), None)
@@ -457,7 +457,7 @@ def _rpcs3(config: Path):
             continue
         title = (
             _sfo_title(directory / "PS3_GAME/PARAM.SFO")
-            or _clean_title(directory.name)
+            or clean_title(directory.name)
             or title_id
         )
         icon = _icon(

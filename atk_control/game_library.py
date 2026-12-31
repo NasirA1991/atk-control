@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shlex
-import stat
 import time
 import unicodedata
 from dataclasses import dataclass
@@ -23,7 +22,13 @@ import gi
 gi.require_version("GLib", "2.0")
 from gi.repository import GLib  # noqa: E402
 
+from . import game_inventory  # noqa: E402
 from .game_profiles import GameCandidate  # noqa: E402
+from .game_scan_utils import (  # noqa: E402
+    clean_title as _clean_title,
+    read_bounded_bytes as _read_bytes,
+    sha256_digest as _digest,
+)
 
 MAX_METADATA_BYTES = 2 * 1024 * 1024
 MAX_DESKTOP_BYTES = 64 * 1024
@@ -132,24 +137,6 @@ class LibraryScan:
 # Bounded local reads and Valve key-value parsing
 
 
-def _read_bytes(path: Path, limit: int) -> bytes | None:
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        return None
-    try:
-        with os.fdopen(fd, "rb") as handle:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-                return None
-            data = handle.read(limit + 1)
-    except OSError:
-        return None
-    if len(data) > limit:
-        return None
-    return data
-
-
 def _vdf_tokens(text: str) -> Iterable[object]:
     index = 0
     length = len(text)
@@ -254,17 +241,6 @@ def _parse_vdf_file(path: Path, limit: int = MAX_METADATA_BYTES) -> dict[str, ob
         return parse_vdf(data.decode("utf-8", errors="strict"))
     except (UnicodeError, ValueError, RecursionError):
         return None
-
-
-def _clean_title(value: object, limit: int = 200) -> str | None:
-    if not isinstance(value, str):
-        return None
-    text = unicodedata.normalize("NFC", value.strip())
-    if not text or len(text) > limit:
-        return None
-    if any(unicodedata.category(char) in {"Cc", "Cs", "Cf"} for char in text):
-        return None
-    return text
 
 
 # ---------------------------------------------------------------------------
@@ -584,8 +560,7 @@ def _scan_desktop_file(path: Path, directory: Path, desktop_id: str) -> GameCand
     if title is None or len(f"desktop:{desktop_id}".encode("utf-8")) > 200:
         return None
     from .game_files import shortcut_file
-    from .game_inventory import shortcut_info
-    key, storefront = shortcut_info(source, exec_value)
+    key, storefront = game_inventory.shortcut_info(source, exec_value)
     return GameCandidate(
         context=key,
         storefront=storefront,
@@ -772,12 +747,6 @@ def scan_retroarch_directories(
 # Combined on-demand scan
 
 
-def _digest(value: str) -> str:
-    import hashlib
-
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
 def _shortcut_rows(data: bytes) -> list[dict[bytes, bytes]]:
     """Read Steam's binary KeyValues subset, retaining only inventory fields."""
     offset = 0
@@ -913,11 +882,9 @@ def scan_installed_games(
     desktop_games, desktop_warnings = scan_desktop_directories(
         _desktop_application_dirs(home_dir, environment)
     )
-    from .game_inventory import combine_shortcuts, scan_launchers
-
-    installed, launcher_warnings = scan_launchers(home_dir, environment)
+    installed, launcher_warnings = game_inventory.scan_launchers(home_dir, environment)
     warnings.extend(launcher_warnings)
-    for candidate in combine_shortcuts(desktop_games, installed):
+    for candidate in game_inventory.combine_shortcuts(desktop_games, installed):
         games.setdefault(candidate.id, candidate)
     warnings.extend(desktop_warnings)
     retroarch_games, retroarch_warnings = scan_retroarch_directories(

@@ -389,3 +389,43 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse(any(g.source == "Legendary" for g in result.games))
         self.assertTrue(any(g.source == "Bottles" for g in result.games))
         self.assertFalse(next(g for g in result.games if g.source == "Lutris").context_path)
+
+    def test_game_inventory_imports_without_game_library_and_helpers_work(self):
+        import subprocess
+        import sys
+
+        from atk_control.game_scan_utils import (
+            clean_title,
+            read_bounded_bytes,
+            sha256_digest,
+        )
+
+        check = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; import atk_control.game_inventory; "
+                "assert 'atk_control.game_library' not in sys.modules",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(check.returncode, 0, check.stderr)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            good = root / "good.txt"
+            good.write_bytes(b"hello")
+            self.assertEqual(read_bounded_bytes(good, 5), b"hello")
+            self.assertIsNone(read_bounded_bytes(good, 4))
+            empty = root / "empty.txt"
+            empty.touch()
+            self.assertIsNone(read_bounded_bytes(empty, 10))
+            link = root / "link.txt"
+            link.symlink_to(good)
+            self.assertIsNone(read_bounded_bytes(link, 10))
+        self.assertEqual(clean_title("  Test\u0065\u0301  "), "Test\u00e9")
+        self.assertIsNone(clean_title("bad\x00title"))
+        self.assertIsNone(clean_title("x" * 201))
+        self.assertEqual(len(sha256_digest("atk-control")), 64)
+        self.assertEqual(sha256_digest("atk-control"), sha256_digest("atk-control"))
