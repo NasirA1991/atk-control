@@ -1505,6 +1505,13 @@ class GameProfileStore:
             return _default_detection()
         return dict(record["detection"])
 
+    def has_detection_enabled(self) -> bool:
+        """True if any enrolled mouse has local title detection enabled."""
+        return any(
+            bool(record["detection"].get("enabled"))
+            for record in self._data["enrollments"].values()
+        )
+
     def set_launch_mode(self, enrollment_id: str, mode: int, *, consent: bool) -> bool:
         if not self.writable or enrollment_id not in self._data["enrollments"]:
             return False

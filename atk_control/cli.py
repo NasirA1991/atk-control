@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import capabilities, config, devices, diagnostics
+from . import capabilities, config, devices
 from .controller import (
     BUTTON_ACTION_ORDER,
     Controller,
@@ -150,14 +150,15 @@ def _print_scan(all_devices: bool = False) -> int:
 
 
 def _write_discovery(args, reason: str) -> int:
+    diag = _diagnostics()
     interfaces = discover_all()
-    text = diagnostics.discovery_report_text(reason=reason, interfaces=interfaces)
+    text = diag.discovery_report_text(reason=reason, interfaces=interfaces)
     automatic = args.command == "support" and not args.output
     if automatic:
-        args.output = diagnostics.discovery_filename()
+        args.output = diag.discovery_filename()
     if args.output:
         try:
-            path = diagnostics.write_discovery_report(
+            path = diag.write_discovery_report(
                 args.output,
                 reason=reason,
                 interfaces=interfaces,
@@ -731,16 +732,17 @@ def main(argv: list[str] | None = None) -> int:
                 controller, "_inner", controller
             )
             state = probe_range_for_report(report_target)
+            diag = _diagnostics()
             raw = controller.collect_raw_registers() if getattr(args, "raw", False) else None
-            text = diagnostics.report_text(
+            text = diag.report_text(
                 state, controller.path, controller.caps, raw_registers=raw
             )
             automatic = args.command == "support" and not args.output
             if automatic:
-                args.output = diagnostics.default_filename()
+                args.output = diag.default_filename()
             if args.output:
                 try:
-                    path = diagnostics.write_report(
+                    path = diag.write_report(
                         args.output,
                         state,
                         controller.path,
@@ -910,3 +912,16 @@ def _set_lod(controller: Controller | V2Controller, value: str) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def __getattr__(name: str) -> Any:
+    if name == "diagnostics":
+        from . import diagnostics as _diagnostics_mod
+
+        globals()["diagnostics"] = _diagnostics_mod
+        return _diagnostics_mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _diagnostics():
+    return globals().get("diagnostics") or __getattr__("diagnostics")

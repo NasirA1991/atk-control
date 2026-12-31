@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import math
 import os
-import shlex
-import shutil
-import subprocess
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,7 +16,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import capabilities, config, devices, diagnostics  # noqa: E402
+from . import capabilities, config, devices  # noqa: E402
 from .controller import (  # noqa: E402
     BUTTON_ACTION_ORDER,
     BUTTON_ACTIONS,
@@ -32,7 +29,6 @@ from .game_profiles import (  # noqa: E402
     profile_choice_label,
     profile_name,
 )
-from .privileges import udev_install_script  # noqa: E402
 from .protocol import clamp_dpi, snap_dpi  # noqa: E402
 from .state import MouseState, read_only_reason  # noqa: E402
 from .view_state import state_needs_redraw, state_signature  # noqa: E402
@@ -1025,7 +1021,7 @@ class MainWindow(Adw.ApplicationWindow):
                 "folder, then run:\n"
             )
         commands = (
-            f"sudo install -Dm644 {shlex.quote(source)} "
+            f"sudo install -Dm644 {_lazy_module('shlex').quote(source)} "
             f"/etc/udev/rules.d/{self.RULE_NAME}\n"
             "sudo udevadm control --reload-rules && "
             "sudo udevadm trigger --subsystem-match=hidraw"
@@ -1053,7 +1049,7 @@ class MainWindow(Adw.ApplicationWindow):
                 "row-sub", wrap=True,
             ))
         elif portable:
-            if include_fix and shutil.which("pkexec"):
+            if include_fix and _lazy_module("shutil").which("pkexec"):
                 portable_text = (
                     "Use Fix permissions below for automatic installation. "
                     "Otherwise save the rule file below and run these commands "
@@ -1066,7 +1062,7 @@ class MainWindow(Adw.ApplicationWindow):
                     "from that folder:"
                 )
             content.append(self._label(portable_text, "row-sub", wrap=True))
-        elif rule_exists and include_fix and shutil.which("pkexec"):
+        elif rule_exists and include_fix and _lazy_module("shutil").which("pkexec"):
             content.append(self._label(
                 "Use Fix permissions below, or run these commands in a terminal:",
                 "row-sub", wrap=True,
@@ -1112,7 +1108,7 @@ class MainWindow(Adw.ApplicationWindow):
             actions.append(link)
         if (
             not flatpak and not portable and rule_exists
-            and include_fix and shutil.which("pkexec")
+            and include_fix and _lazy_module("shutil").which("pkexec")
         ):
             content.append(self._label(
                 "The Fix permissions button asks for one administrator password "
@@ -1141,7 +1137,7 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.set_extra_child(self._permission_content(flatpak, include_fix=True))
         dialog.add_response("close", "Close")
         dialog.set_close_response("close")
-        if not flatpak and shutil.which("pkexec"):
+        if not flatpak and _lazy_module("shutil").which("pkexec"):
             dialog.add_response("fix", "Fix permissions")
             dialog.set_response_appearance("fix", Adw.ResponseAppearance.SUGGESTED)
         dialog.connect("closed", self._permission_dialog_closed)
@@ -1213,7 +1209,7 @@ class MainWindow(Adw.ApplicationWindow):
         if config.in_flatpak():
             self._show_manual_permissions("Flatpak cannot modify host udev rules.")
             return
-        if shutil.which("pkexec") is None:
+        if _lazy_module("shutil").which("pkexec") is None:
             self._show_manual_permissions("pkexec is not installed.")
             return
         source = self._permission_rule_path()
@@ -1234,8 +1230,10 @@ class MainWindow(Adw.ApplicationWindow):
         # closes the window where another process could replace a /tmp copy
         # while the password prompt is open.
         try:
+            from .privileges import udev_install_script
+
             rule_text = source.read_text(encoding="utf-8")
-            result = subprocess.run(
+            result = _lazy_module("subprocess").run(
                 ["pkexec", "sh", "-c", udev_install_script(rule_text), "sh"],
                 capture_output=True,
                 text=True,
@@ -1555,6 +1553,11 @@ class MainWindow(Adw.ApplicationWindow):
         """Build Game Profiles only when it is first opened."""
         if self.game_profiles_page is not None:
             return self.game_profiles_page
+        if self.game_detection is None:
+            app = self.get_application()
+            ensure = getattr(app, "ensure_game_detection", None) if app is not None else None
+            if callable(ensure):
+                self.game_detection = ensure()
         from .game_profiles_ui import GameProfilesPage
 
         page = GameProfilesPage(self)
@@ -3853,10 +3856,11 @@ class MainWindow(Adw.ApplicationWindow):
     def _save_report(self) -> None:
         dialog = Gtk.FileDialog()
         dialog.set_title("Save ATK Control support report")
+        diag = _lazy_module("diagnostics")
         name = (
-            diagnostics.default_filename()
+            diag.default_filename()
             if getattr(self.worker, "connected", False)
-            else diagnostics.discovery_filename()
+            else diag.discovery_filename()
         )
         dialog.set_initial_name(name)
         dialog.save(self, None, self._report_saved)
@@ -3888,12 +3892,12 @@ class MainWindow(Adw.ApplicationWindow):
                 )
                 self.toast("Generating support report…")
             elif self._state is not None:
-                path = diagnostics.write_report(
+                path = _lazy_module("diagnostics").write_report(
                     gfile.get_path(), self._state, self.worker.device_path, self.worker.capabilities
                 )
                 self.toast(f"Saved {Path(path).name}")
             else:
-                path = diagnostics.write_discovery_report(gfile.get_path())
+                path = _lazy_module("diagnostics").write_discovery_report(gfile.get_path())
                 self.toast(f"Discovery report saved: {Path(path).name}")
         except Exception as exc:
             self.toast(f"Could not save report: {exc}")
@@ -3906,3 +3910,25 @@ class MainWindow(Adw.ApplicationWindow):
         toast = Adw.Toast.new(message)
         toast.set_timeout(3)
         self.toast_overlay.add_toast(toast)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "shlex":
+        import shlex as _mod
+    elif name == "shutil":
+        import shutil as _mod
+    elif name == "subprocess":
+        import subprocess as _mod
+    elif name == "diagnostics":
+        from . import diagnostics as _mod
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = _mod
+    return _mod
+
+
+def _lazy_module(name: str) -> Any:
+    mod = globals().get(name)
+    if mod is None:
+        mod = __getattr__(name)
+    return mod

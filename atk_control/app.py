@@ -78,7 +78,7 @@ class AtkApplication(Adw.Application):
         self._add_actions()
         if not self.demo:
             config.migrate_autostart()
-        preferences = config.load()
+        preferences = self._preferences()
         try:
             store = GameProfileStore.load()
             service = GameProfileService(store)
@@ -115,26 +115,13 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("game-session controller unavailable")
                 self.game_session = None
-            if not self.demo and not config.in_flatpak():
-                # The title-detection observer chain is only reachable in this
-                # branch, so import it here instead of at module load: demo and
-                # Flatpak sessions never construct it and should not pay the
-                # import cost on the first-window path.
-                from .game_detection import TitleDetectionController
-                from .game_files import GameObserver
-
-                try:
-                    self.game_detection = TitleDetectionController(
-                        rule_provider=self._game_detection_rule,
-                        on_change=self._game_detection_changed,
-                        observer_factories=(
-                            GameObserver,
-                            lambda callback, wanted: GameObserver(callback, wanted, fallback=True),
-                        ),
-                    )
-                except Exception:
-                    logger.exception("game-detection observer unavailable")
-                    self.game_detection = None
+            if (
+                not self.demo
+                and not config.in_flatpak()
+                and self.profile_store is not None
+                and self.profile_store.has_detection_enabled()
+            ):
+                self.ensure_game_detection()
         self.worker.start()
 
         if not self.use_tray:
@@ -142,7 +129,7 @@ class AtkApplication(Adw.Application):
         try:
             from .tray import Tray
 
-            preferences = config.load()
+            preferences = self._preferences()
             tray = Tray(
                 app_name=config.APP_NAME,
                 on_open=self._show_window,
@@ -209,7 +196,7 @@ class AtkApplication(Adw.Application):
         style = Gio.SimpleAction.new_stateful(
             "tray-style",
             GLib.VariantType.new("s"),
-            GLib.Variant.new_string(config.load().get("tray_icon_style", config.DEFAULT_TRAY_STYLE)),
+            GLib.Variant.new_string(self._preferences().get("tray_icon_style", config.DEFAULT_TRAY_STYLE)),
         )
         style.connect("activate", self._on_tray_style_action)
         self.add_action(style)
@@ -344,6 +331,9 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("could not refresh the game-session rule")
         detection = getattr(self, "game_detection", None)
+        service = self._profile_service()
+        if detection is None and service is not None and service.detection_enabled():
+            detection = self.ensure_game_detection()
         if detection is not None:
             try:
                 detection.set_link(self._latest_link[0])
@@ -380,6 +370,39 @@ class AtkApplication(Adw.Application):
             target=effective_target_slot(automation.get("target"), current),
             source="linked" if linked else "gamemode",
         )
+
+    def ensure_game_detection(self) -> TitleDetectionController | None:
+        """Lazily create the title-detection controller when needed."""
+        existing = getattr(self, "game_detection", None)
+        if existing is not None:
+            return existing
+        if self.demo or config.in_flatpak() or self._profile_service() is None:
+            return None
+        from .game_detection import TitleDetectionController
+        from .game_files import GameObserver
+
+        try:
+            controller = TitleDetectionController(
+                rule_provider=self._game_detection_rule,
+                on_change=self._game_detection_changed,
+                observer_factories=(
+                    GameObserver,
+                    lambda callback, wanted: GameObserver(callback, wanted, fallback=True),
+                ),
+            )
+        except Exception:
+            logger.exception("game-detection observer unavailable")
+            self.game_detection = None
+            return None
+        self.game_detection = controller
+        try:
+            controller.set_link(self._latest_link[0])
+            controller.refresh_rule()
+        except Exception:
+            logger.exception("could not synchronize the game-detection rule")
+        if self.window is not None:
+            self.window.game_detection = controller
+        return controller
 
     def _game_detection_rule(self) -> TitleDetectionRule:
         """Return the active enrollment's opt-in and linked games."""
@@ -530,6 +553,13 @@ class AtkApplication(Adw.Application):
             except Exception:
                 logger.exception("could not update the game-session state")
         detection = getattr(self, "game_detection", None)
+        if (
+            detection is None
+            and view_changed
+            and service is not None
+            and service.detection_enabled()
+        ):
+            detection = self.ensure_game_detection()
         if detection is not None and view_changed:
             try:
                 detection.refresh_rule()

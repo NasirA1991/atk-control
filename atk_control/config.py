@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import shutil
 import stat
 import tempfile
 from pathlib import Path
@@ -233,7 +232,7 @@ def _launcher_command() -> str:
         value = os.environ.get(variable)
         if value:
             return value
-    found = shutil.which("atk-control")
+    found = _shutil().which("atk-control")
     if found:
         return found
     candidates = (
@@ -363,3 +362,16 @@ def data_dir() -> Path:
 def in_flatpak() -> bool:
     """Check the runtime marker even if the launch environment was cleared."""
     return bool(os.environ.get("FLATPAK_ID") or Path("/.flatpak-info").is_file())
+
+
+def __getattr__(name: str) -> Any:
+    if name == "shutil":
+        import shutil as _shutil
+
+        globals()["shutil"] = _shutil
+        return _shutil
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _shutil():
+    return globals().get("shutil") or __getattr__("shutil")

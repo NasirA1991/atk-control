@@ -6,12 +6,11 @@ import logging
 import os
 import threading
 import time
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import capabilities, devices, diagnostics, session_recovery
+from . import capabilities, devices, session_recovery
 from .controller import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_ACTIONS,
@@ -406,6 +405,8 @@ class DeviceWorker:
             current_generation = self._generation
             if generation is not None and generation != current_generation:
                 return False
+            import uuid
+
             request = _AutomationRequest(
                 request_id=uuid.uuid4().hex,
                 session_id=session_id,
@@ -1520,7 +1521,7 @@ class DeviceWorker:
         target = Path(path).expanduser()
         if controller is None:
             try:
-                saved = diagnostics.write_discovery_report(
+                saved = _diagnostics().write_discovery_report(
                     target,
                     interfaces=None,
                 )
@@ -1541,7 +1542,7 @@ class DeviceWorker:
                 state = controller.state
             state = probe_range_for_report(controller)
             raw = controller.collect_raw_registers() if include_raw else None
-            saved = diagnostics.write_report(
+            saved = _diagnostics().write_report(
                 target,
                 state,
                 controller.path,
@@ -2045,6 +2046,8 @@ class DemoWorker:
                 status = "applied"
                 baseline_profile = target
                 write_attempted = True
+        import uuid
+
         outcome = AutomationOutcome(
             request_id=uuid.uuid4().hex,
             session_id=session_id,
@@ -2085,7 +2088,7 @@ class DemoWorker:
 
     def save_support_report(self, path: str, include_raw: bool = False) -> None:
         target = Path(path).expanduser()
-        saved = diagnostics.write_report(
+        saved = _diagnostics().write_report(
             target,
             self._state,
             "/dev/hidraw-demo",
@@ -2202,3 +2205,16 @@ class DemoWorker:
             return
         self._state = state
         self.on_state(state.copy(), set())
+
+
+def __getattr__(name: str) -> Any:
+    if name == "diagnostics":
+        from . import diagnostics as _diagnostics_mod
+
+        globals()["diagnostics"] = _diagnostics_mod
+        return _diagnostics_mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _diagnostics():
+    return globals().get("diagnostics") or __getattr__("diagnostics")
