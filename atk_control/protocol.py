@@ -23,6 +23,7 @@ import select
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .locking import DeviceLock, LockBusy
 
@@ -979,12 +980,14 @@ class V2Transport(CompxTransport):
     def __init__(self, path: str, wireless: bool = False,
                  timeout: float = 0.6, debug: bool = False,
                  lock_scope: str | None = None, *,
-                 nearlink_nano: bool = False) -> None:
+                 nearlink_nano: bool = False,
+                 write_guard: Callable[[int], None] | None = None) -> None:
         super().__init__(path, timeout=timeout, debug=debug, lock_scope=lock_scope)
         self.wireless = wireless
         self.nearlink_nano = wireless and nearlink_nano
         self.fixed_reply_seen = False
         self.identity_issue = ""
+        self._write_guard = write_guard
 
     def _write_report(self, report: bytes) -> None:
         if self.fd < 0:
@@ -1004,6 +1007,8 @@ class V2Transport(CompxTransport):
                  data: bytes = b"", target: int | None = None) -> bytes:
         if target is None:
             target = V2_TARGET_MOUSE if self.wireless else V2_TARGET_DONGLE
+        if command not in _V2_RETRYABLE_READS and self._write_guard is not None:
+            self._write_guard(command)
         last: ProtocolError | None = None
         attempts = 3 if command in _V2_RETRYABLE_READS else 1
         for _attempt in range(attempts):

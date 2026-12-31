@@ -161,6 +161,8 @@ class DeviceWorker:
         self._connection_generation = 0
         self._force_full = False
         self._force_live = False
+        self._repaint_requested = 0
+        self._repaint_emitted = 0
         self._refresh_id = 0
         self._refresh_failures = 0
         self._refresh_retry_at = 0.0
@@ -324,6 +326,7 @@ class DeviceWorker:
                 self._queue_locked(operation)
             if refused:
                 self._force_full = True
+                self._repaint_requested += 1
         if refused:
             self._wake.set()
             self._toast(refused)
@@ -619,13 +622,21 @@ class DeviceWorker:
         *,
         force: bool = False,
     ) -> None:
+        with self._lock:
+            repaint_target = self._repaint_requested
+            pending_repaint = repaint_target > self._repaint_emitted
         effective = set(changed or ())
-        if force:
+        if force or pending_repaint:
             effective.add(FORCE_STATE_REFRESH)
         try:
             self.on_state(copy.deepcopy(state), effective)
         except Exception:
             logger.exception("state callback failed")
+        else:
+            if pending_repaint:
+                with self._lock:
+                    if self._repaint_emitted < repaint_target:
+                        self._repaint_emitted = repaint_target
 
     def _emit_link(self, connected: bool, error: str | None = None) -> None:
         key = (connected, error, self.waiting_for_mouse)
@@ -1214,6 +1225,7 @@ class DeviceWorker:
             self._pending.clear()
             if refused:
                 self._force_full = True
+                self._repaint_requested += 1
                 pending = [op for op in pending if op.method in _READ_ONLY_METHODS]
         if refused:
             self._toast(_UNVERIFIED_MESSAGE)

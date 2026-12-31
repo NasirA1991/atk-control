@@ -463,6 +463,69 @@ class AutomationWorkerTests(unittest.TestCase):
         self.assertTrue(state_needs_redraw(recovered, displayed, changes))
         self.assertFalse(state_needs_redraw(live, recovered, live_changes))
 
+    def test_stale_guard_refusal_repaints_after_forced_refresh_retries_exhausted(self):
+        self.assertFalse(self.worker._profile_unverified)
+        displayed = state_signature(self.worker.state)
+        notices = []
+        self.worker.on_toast = notices.append
+        stale_guard = RequestGuard(
+            self.worker.generation - 1,
+            self.worker.state.profile,
+            self.worker.state.stage_count,
+        )
+        self.worker.submit("polling", 500, guard=stale_guard)
+        self.assertFalse(self.worker._pending)
+        self.assertTrue(self.worker._force_full)
+        self.assertIn("stale edit", notices[-1])
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with (
+                patch.object(self.controller, "read_full", side_effect=ProtocolError("timeout")),
+                self.assertLogs("atk_control.worker", level="WARNING"),
+            ):
+                for _ in range(3):
+                    self.assertFalse(self.worker._poll(force_full=True))
+            self.worker._force_full = False  # _run() clears this after 3 failures.
+            self.worker._query_misses = 0
+            updates = []
+            self.worker.on_state = lambda state, changed: updates.append(
+                (state_signature(state), changed)
+            )
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        (recovered, changes), (live, live_changes) = updates
+        self.assertEqual(recovered, displayed)
+        self.assertTrue(state_needs_redraw(recovered, displayed, changes))
+        self.assertFalse(state_needs_redraw(live, recovered, live_changes))
+
+    def test_pending_repaint_survives_failed_state_callback_until_success(self):
+        displayed = state_signature(self.worker.state)
+        stale_guard = RequestGuard(
+            self.worker.generation - 1,
+            self.worker.state.profile,
+            self.worker.state.stage_count,
+        )
+        self.worker.submit("polling", 500, guard=stale_guard)
+        self.worker._force_full = False
+        calls = {"count": 0}
+        updates = []
+
+        def flaky_on_state(state, changed):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("transient ui error")
+            updates.append((state_signature(state), changed))
+
+        self.worker.on_state = flaky_on_state
+        with patch("atk_control.worker.os.path.exists", return_value=True):
+            with self.assertLogs("atk_control.worker", level="ERROR"):
+                self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+            self.assertTrue(self.worker._poll())
+        (recovered, changes), (live, live_changes) = updates
+        self.assertEqual(recovered, displayed)
+        self.assertTrue(state_needs_redraw(recovered, displayed, changes))
+        self.assertFalse(state_needs_redraw(live, recovered, live_changes))
+
     def test_partial_verification_and_live_state_do_not_reopen_edits(self):
         self.controller.banks[2].profile = None
         self.assertTrue(self._request("start", 2))
