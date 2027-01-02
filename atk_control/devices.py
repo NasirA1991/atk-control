@@ -115,11 +115,6 @@ class Model:
 # The MAD R family and common VXE R1 variants.  Values are deliberately
 # conservative: a control appears only when the family is known to expose it.
 MODELS: tuple[Model, ...] = (
-    Model(2, 42, "ATK F1 Ultimate", "ATK", "PAW3950Ultra", 8000,
-          bottom_button=False, dpi_lighting=False, stage_colors=False,
-          sensor_max=True, button_remap=True, support=SUPPORT_EXPERIMENTAL,
-          evidence="Issue #46, 373b:1031 8K receiver, firmware 3.01, 44 reversible "
-                   "checks and reconnect persistence, 2027-01-02 (docs/PROTOCOL.md#f1-ultimate)"),
     Model(2, 47, "MAD R MAJOR", "ATK", "PAW3950", 8000, bottom_button=False,
           usb_ids=((0x373B, 0x103E),)),
     Model(2, 49, "MAD R", "ATK", "PAW3395", 8000, bottom_button=False,
@@ -262,6 +257,8 @@ EXPERIMENTAL_MODELS: tuple[Model, ...] = (
     Model(2, 38, "ATK X1 Pro", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 40, "ATK Z1 Pro", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 41, "ATK Z1 Pro Max", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
+    Model(2, 42, "ATK F1 Ultimate", "ATK", "PAW3950Ultra", 8000,
+          bottom_button=False, stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 43, "ATK X1 Ultra", "ATK", "PAW3950Ultra", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 45, "ATK F1 Ultra", "ATK", "PAW3950Ultra", 8000,
           bottom_button=False, stage_colors=False, support=SUPPORT_RECOGNISED),

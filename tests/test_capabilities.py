@@ -54,7 +54,7 @@ class IdentityTests(unittest.TestCase):
                 self.assertFalse(ctl.transport.mock_calls)
         self.assertEqual(extra, 162)
 
-    def test_f1_ultimate_8k_experimental_writes(self):
+    def test_f1_ultimate_8k_verified_writes(self):
         ctl = session("v1", (2, 42))
         ctl.info.product_id = 0x1031
         ctl.transport.read_firmware = Mock(return_value="3.01")
@@ -65,7 +65,7 @@ class IdentityTests(unittest.TestCase):
         ctl.read_full()
         ctl.probe_features()
         state = ctl.state
-        self.assertEqual(state.support, devices.SUPPORT_EXPERIMENTAL)
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
         self.assertEqual(state.stages, [(800, 800), (1600, 1600)])
         self.assertEqual(len(state.buttons), 5)
         for feature in ("sensor_max", "buttons", "xy_dpi", "polling", "ultra_long_range"):

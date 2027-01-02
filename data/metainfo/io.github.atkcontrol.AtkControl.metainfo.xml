@@ -93,7 +93,7 @@
   <releases>
     <release version="0.11.2" date="2027-01-02">
       <description>
-        <p>Enable experimental settings for the ATK F1 Ultimate with the 8K receiver.</p>
+        <p>Add verified ATK F1 Ultimate support on the 8K receiver and a Sync DPI checkbox.</p>
       </description>
     </release>
     <release version="0.11.1" date="2026-12-31">

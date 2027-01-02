@@ -2,7 +2,8 @@
 
 ## 0.11.2 — 2027-01-02
 
-- Enable experimental settings for the ATK F1 Ultimate (0xFF02, ID 2,42), including split DPI, 8K polling, Max sensor mode and button remapping. The owner tested the 8K receiver. USB cable operation remains untested.
+- Add verified ATK F1 Ultimate support (0xFF02, ID 2,42) on the 8K receiver. USB cable operation remains untested. Thanks to @Trafficonded for the hardware checks and both contributions.
+- Add a Sync DPI (X = Y) checkbox. It starts off for profiles with separate horizontal and vertical values.
 
 ## 0.11.1 — 2026-12-31
 

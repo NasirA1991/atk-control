@@ -40,7 +40,6 @@ The [full list](devices.csv) includes the MAD R family, other R1 variants, X1 Pr
 | Dragonfly A9 Pro Max 2.0 | USB and 8K receiver. The sensor varies by ID. Stage count is fixed and rotation is unavailable. |
 | R1 NK, ID 2,8 on `0xFF05` | USB and 1K receiver. No lighting, rotation or performance mode. |
 | R1 SE+, IDs 2,31 and 2,32 | 1K receiver. Polling and DPI were tested on 2,31. The 2,32 entry is based on a report; owner-sequence feedback reported one intermittent sensor-mode save error, so it remains experimental pending a targeted retest. |
-| ATK F1 Ultimate, ID 2,42 on `0xFF02` | [8K receiver](PROTOCOL.md#f1-ultimate) tested. USB cable untested. F1 Ultimate 2.0 remains read-only. |
 | F1 V3 Ultimate+ | 8K receiver. PAW3955 DPI support awaits owner verification of changes. |
 | A9 NB Ultra | 8K receiver. No performance mode. |
 
