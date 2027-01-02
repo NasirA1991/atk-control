@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2 — 2027-01-02
+
+- Enable experimental settings for the ATK F1 Ultimate (0xFF02, ID 2,42), including split DPI, 8K polling, Max sensor mode and button remapping. The owner tested the 8K receiver. USB cable operation remains untested.
+
 ## 0.11.1 — 2026-12-31
 
 - Keep window and tray edits tied to the displayed mouse and profile. Discard pending edits when the receiver reports a different pairing.

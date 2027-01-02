@@ -325,6 +325,12 @@ this range stay locked. Existing identity, profile and readback checks apply.
 Tests exercise all eleven levels with a simulated transport. Real hardware
 confirmation of the scale is pending. V2 keeps its own offset interpretation.
 
+### F1 Ultimate
+
+On 2027-01-02 the [owner in #46](https://github.com/NasirA1991/atk-control/issues/46) reported 44 reversible checks, GUI testing and persistence after reconnect on firmware 3.01 with the 373b:1031 8K receiver (rev 2.15). This is the `0xFF02` PAW3950Ultra identity `2,42`. The 800 and 1600 DPI stages matched ATK HUB.
+
+The owner restored the original settings after testing polling up to 8 kHz, all three sensor modes, split DPI, stage selection and count, Motion Sync, ripple and straight-line correction, debounce including 0 ms, lift-off codes 1–11, sleep (120 and 600 seconds), rotation, Ultra Long Range (10-byte reply), Forward to Back remapping and profile switching. Support is experimental pending confirmation on the released build. USB cable operation and receiver RGB were untested.
+
 ### F1 Ultimate 2.0 inspection
 
 The [OpenMouse model list](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/drivers/atk/products.ts)
