@@ -514,6 +514,16 @@ The report shows polling 8000 Hz, five stages (400/800/1600/3200/3200, active st
 
 The later raw report decodes the stage bytes (`07`/`0f`/`1f`/`3f`) as 400/800/1600/3200 under the step-50 table, matching the PAW3955 Master specification.
 
+### ATK F1 Ultimate
+
+CID/MID `2,42`, firmware `3.01`, `0xFF02`, 8K receiver `373b:1031` (rev `2.15`).
+
+The raw report matches the PAW3950Ultra encoding (`4f 4f 00 b7` = 800x800, `9f 9f 00 17` = 1600x1600, active stage 2 of 2, matching the official ATK HUB UI), polling 1000 Hz, lift-off code `1` (0.7 mm on the fine 0.7–1.7 mm scale), 0 ms debounce, Motion Sync off, ripple off, straight-line off, 60 s sleep, rotation `0` / off, Ultra Long Range Mode off (10-byte reply), profile 4 and five standard button records (no bottom button). ATK HUB marks `DpiRgb` and `BottomButton` false; the separate 8K receiver LED is not controlled here.
+
+On the receiver on 2027-01-02, 44/44 reversible write/read-back checks passed and returned to the baseline state: polling (1000 to 2000/4000/8000 and back), all three sensor modes (Basic, Competitive and Max), DPI (1600 to 1650 and X/Y 1600x1500 and back), active stage (2 to 1 to 2), stage count (2 to 3 to 2), Motion Sync, ripple, straight-line correction, debounce (0 to 4 to 0 ms), all 11 fine lift-off codes (1–11, 0.7–1.7 mm), sleep (60 to 120/600 to 60 s), rotation (10 deg on and back), Ultra Long Range Mode toggle, button 5 (Forward to Back to Forward, exact raw bytes restored) and profile switching (4 to 3 to 4). Note: ATK HUB displays `25 min` instead of `10 min` in its sleep picker, though firmware accepted and read back `600 s`.
+
+The owner completed the full GUI checklist and confirmed settings worked and persisted after reconnect on the 8K receiver on 2027-01-02. USB cable operation was not separately reported.
+
 ### VXE R2 SE NK
 
 CID/MID `2,19`, firmware `1.0.18`, `0xFF05`, 1K receiver `373b:1216`.
