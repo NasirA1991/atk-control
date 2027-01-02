@@ -91,6 +91,11 @@
     <color type="primary" scheme_preference="dark">#ff6b3d</color>
   </branding>
   <releases>
+    <release version="0.11.2" date="2027-01-02">
+      <description>
+        <p>Add verified ATK F1 Ultimate support on the 8K receiver and a Sync DPI checkbox.</p>
+      </description>
+    </release>
     <release version="0.11.1" date="2026-12-31">
       <description>
         <p>Protect pending edits during profile switches and receiver pairing changes.

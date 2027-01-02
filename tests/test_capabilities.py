@@ -54,6 +54,30 @@ class IdentityTests(unittest.TestCase):
                 self.assertFalse(ctl.transport.mock_calls)
         self.assertEqual(extra, 162)
 
+    def test_f1_ultimate_8k_verified_writes(self):
+        ctl = session("v1", (2, 42))
+        ctl.info.product_id = 0x1031
+        ctl.transport.read_firmware = Mock(return_value="3.01")
+        ctl.transport.mem[2:6] = pack_pair(2) + pack_pair(1)
+        for offset, dpi in ((12, 800), (16, 1600)):
+            ctl.transport.mem[offset:offset + 4] = protocol.pack_dpi_stage(dpi, dpi, "ultra")
+        ctl.transport.read_far_distance = Mock(return_value=(False, 10))
+        ctl.read_full()
+        ctl.probe_features()
+        state = ctl.state
+        self.assertEqual(state.support, devices.SUPPORT_VERIFIED)
+        self.assertEqual(state.stages, [(800, 800), (1600, 1600)])
+        self.assertEqual(len(state.buttons), 5)
+        for feature in ("sensor_max", "buttons", "xy_dpi", "polling", "ultra_long_range"):
+            self.assertEqual(state.feature_access[feature], "writable", feature)
+        for feature in ("lighting", "stage_colors"):
+            self.assertNotEqual(state.feature_access[feature], "writable")
+        self.assertEqual(ctl.set_stage_dpi(1, 1600, 1500), (1600, 1500))
+        self.assertEqual(ctl.read_full().stages[1], (1600, 1500))
+        self.assertEqual(ctl.set_sensor_mode(2), 2)
+        self.assertEqual(ctl.set_button_action(4, "back"), "Back")
+        self.assertTrue(session("v2", (2, 42)).read_full().read_only)
+
     def test_f1_ultimate_20_inspects_only_valid_compx_settings(self):
         ctl = session("v1", (1, 8))
         ctl.transport.mem[12:16] = protocol.pack_dpi_stage(400, 400, "ultra")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.2 — 2027-01-02
+
+- **ATK F1 Ultimate** is now verified with the 8K receiver. You can adjust DPI, polling rate, button assignments and more. USB cable support is untested.
+- **Sync DPI** lets you change horizontal and vertical sensitivity together. If you already use different values, Sync starts off.
+
+Thanks to @Trafficonded for testing the mouse and contributing both [F1 Ultimate support](https://github.com/NasirA1991/atk-control/pull/47) and [Sync DPI](https://github.com/NasirA1991/atk-control/pull/48)!
+
 ## 0.11.1 — 2026-12-31
 
 - Keep window and tray edits tied to the displayed mouse and profile. Discard pending edits when the receiver reports a different pairing.
