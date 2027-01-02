@@ -451,6 +451,25 @@ class CapabilityTests(unittest.TestCase):
         for pid, ceiling in ((0x1040, 8000), (0x11A9, 4000), (0xF58E, 1000)):
             self.assertEqual(protocol.RECEIVER_CEILINGS[pid], ceiling)
 
+    def test_atk_f1_ultimate_profile(self) -> None:
+        model = devices.MODEL_BY_CIDMID[(2, 42)]
+        self.assertEqual(model.name, "ATK F1 Ultimate")
+        self.assertEqual(model.sensor, "PAW3950Ultra")
+        self.assertEqual(model.max_polling, 8000)
+        self.assertEqual(model.support, devices.SUPPORT_VERIFIED)
+        self.assertTrue(model.evidence)
+        self.assertFalse(model.dpi_lighting)
+        self.assertFalse(model.stage_colors)
+        self.assertFalse(model.bottom_button)
+        self.assertTrue(model.performance_mode)
+        self.assertTrue(model.sensor_max)
+        self.assertTrue(model.button_remap)
+        caps = devices.capabilities_for(model=model, receiver=None)
+        self.assertEqual(
+            caps.lift_off_choices,
+            [(code, round(0.6 + code * 0.1, 1)) for code in range(1, 12)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

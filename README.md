@@ -33,11 +33,11 @@
 
 **[Search the device list](docs/devices.csv)** · [Compare models and receivers](docs/HARDWARE.md) · [Request support](docs/DEVICE_REPORTS.md)
 
-Type part of your mouse name, such as `R1` or `A9`, in the filter above the device list. The list includes 231 named variants, including 69 with local profiles and 162 recognised by name only. A match does not guarantee a compatible USB interface. Owners have tested the following eight variants.
+Type part of your mouse name, such as `R1` or `A9`, in the filter above the device list. The list includes 231 named variants, including 69 with local profiles and 162 recognised by name only. A match does not guarantee a compatible USB interface. Owners have tested the following nine variants.
 
 | Brand | Verified variants |
 | --- | --- |
-| **ATK** | MAD R+ · A9 Ultimate · A9 Ultra Max 2.0 Tri-Mode · A9 Plus 3.0 |
+| **ATK** | MAD R+ · A9 Ultimate · A9 Ultra Max 2.0 Tri-Mode · A9 Plus 3.0 · F1 Ultimate |
 | **VXE** | R1 Pro (1K and 4K receivers, ID 2,8) · R1 NK (NearLink, ID 2,67) · R1 S NK (USB and 1K receiver, ID 2,9) · R1 SE+ (HyperCore 26K) |
 
 Other variants may be **experimental** (changes enabled with limited testing) or **read-only** (inspection only). If your mouse shares a name with several entries, [check its exact variant](docs/HARDWARE.md#identify-your-variant).

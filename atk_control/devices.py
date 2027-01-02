@@ -234,6 +234,27 @@ MODELS: tuple[Model, ...] = (
     Model(1, 62, "ATK F1 V3 Ultimate+", "ATK", "PAW3955", 8000,
           button_remap=True, performance_mode=True,
           support=SUPPORT_EXPERIMENTAL),
+    # ATK F1 Ultimate (CID/MID 2,42) over the 373b:1031 8K receiver (rev 2.15,
+    # firmware 3.01).  Confirmed 44/44 reversible write/readback checks across
+    # polling (up to 8000 Hz), all three sensor modes (Basic/Competitive/Max),
+    # ultra DPI and X/Y split, stage switch/count, Motion Sync, ripple,
+    # straight-line, debounce (0 ms supported), all 11 fine lift-off steps
+    # (0.7-1.7 mm), sleep (60/120/600 s), rotation, Ultra Long Range Mode,
+    # Forward button remap and profile switching, plus owner GUI verification
+    # and dongle reconnect persistence.
+    Model(2, 42, "ATK F1 Ultimate", "ATK", "PAW3950Ultra", 8000,
+          dpi_lighting=False, stage_colors=False, performance_mode=True,
+          sensor_max=True, button_remap=True, bottom_button=False,
+          support=SUPPORT_VERIFIED,
+          evidence="Owner-tested on 373b:1031 8K receiver (rev 2.15), "
+                   "firmware 3.01; 44/44 reversible write/readback checks "
+                   "(polling up to 8000 Hz, Basic/Competitive/Max sensor modes, "
+                   "ultra DPI and X/Y split, stage switch/count, Motion Sync, "
+                   "ripple, straight-line, debounce 0 ms, lift-off 0.7-1.7 mm, "
+                   "sleep 60/120/600 s, rotation, Ultra Long Range Mode, "
+                   "Forward button remap, profile 4->3->4) and GUI checklist "
+                   "confirmed working including reconnect persistence, "
+                   "2027-01-02 (docs/PROTOCOL.md#model-notes)."),
     Model(2, 114, "VXE R1 Ultra", "VXE", "PAW3395", 8000),
 )
 
@@ -257,8 +278,6 @@ EXPERIMENTAL_MODELS: tuple[Model, ...] = (
     Model(2, 38, "ATK X1 Pro", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 40, "ATK Z1 Pro", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 41, "ATK Z1 Pro Max", "ATK", "PAW3950", 8000, support=SUPPORT_RECOGNISED),
-    Model(2, 42, "ATK F1 Ultimate", "ATK", "PAW3950Ultra", 8000,
-          bottom_button=False, stage_colors=False, support=SUPPORT_RECOGNISED),
     Model(2, 43, "ATK X1 Ultra", "ATK", "PAW3950Ultra", 8000, support=SUPPORT_RECOGNISED),
     Model(2, 45, "ATK F1 Ultra", "ATK", "PAW3950Ultra", 8000,
           bottom_button=False, stage_colors=False, support=SUPPORT_RECOGNISED),
