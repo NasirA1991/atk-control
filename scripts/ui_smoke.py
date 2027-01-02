@@ -88,6 +88,26 @@ def check(window: MainWindow) -> None:
     assert window.stack.get_visible_child_name() == "preferences"
     assert all(button.get_sensitive() for button in window.nav_buttons.values())
 
+    # Sync follows the profile on first load. Toggling alone never writes.
+    sync = window.sync_dpi_check
+    row = window.dpi_rows[0]
+    assert sync.get_active() and sync.get_sensitive()
+    assert not row["y"].get_sensitive()
+    with patch.object(window, "_submit_edit") as submit:
+        row["x"].set_value(900)
+        assert window._dpi_row_values(0) == (900, 900)
+        window._send_dpi(0)
+        submit.assert_called_once()
+        assert submit.call_args.args == ("stage_dpi", 0, 900, 900)
+        split = replace(state, profile=3, stages=[(900, 800), *state.stages[1:]])
+        window.on_state(split, set(), None)
+        assert not sync.get_active() and row["y"].get_sensitive()
+        sync.set_active(True)
+        assert not row["y"].get_sensitive()
+        assert not window._dpi_pending
+        submit.assert_called_once()
+    window.on_state(state, set(), None)
+
     extras = replace(state, cid=1, mid=62, model_name="ATK F1 V3 Ultimate+",
                      sensor="PAW3955", wheel_guard_ms=30, dpi_toggle_enabled=False,
                      supports_lighting=False, motion_sync=None, dpi_y=800)
@@ -127,6 +147,7 @@ def check(window: MainWindow) -> None:
     assert not window.rate_box.get_sensitive()
     assert window.polling_lock.get_visible() and "receiver limit" in window.polling_lock.get_text()
     assert window.dash_motion.get_sensitive()
+    assert sync.get_active() and not sync.get_sensitive()
     assert not window.dpi_rows[0]["y"].get_sensitive()
     assert "X and Y move together" in window.dpi_active_note.get_text()
     locked = replace(limited, feature_access={"angle": "read-only", "lighting": "read-only"},

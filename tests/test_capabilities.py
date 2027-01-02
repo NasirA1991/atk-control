@@ -74,6 +74,8 @@ class IdentityTests(unittest.TestCase):
             self.assertNotEqual(state.feature_access[feature], "writable")
         self.assertEqual(ctl.set_stage_dpi(1, 1600, 1500), (1600, 1500))
         self.assertEqual(ctl.read_full().stages[1], (1600, 1500))
+        self.assertEqual(ctl.set_sensor_mode(2), 2)
+        self.assertEqual(ctl.set_button_action(4, "back"), "Back")
         self.assertTrue(session("v2", (2, 42)).read_full().read_only)
 
     def test_f1_ultimate_20_inspects_only_valid_compx_settings(self):

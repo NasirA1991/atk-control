@@ -516,7 +516,7 @@ The later raw report decodes the stage bytes (`07`/`0f`/`1f`/`3f`) as 400/800/16
 
 ### ATK F1 Ultimate
 
-CID/MID `2,42`, firmware `3.01`, `0xFF02`, 8K receiver `373b:1031` (rev `2.15`).
+[Owner report #46](https://github.com/NasirA1991/atk-control/issues/46) covers CID/MID `2,42`, firmware `3.01`, `0xFF02`, 8K receiver `373b:1031` (rev `2.15`).
 
 The raw report matches the PAW3950Ultra encoding (`4f 4f 00 b7` = 800x800, `9f 9f 00 17` = 1600x1600, active stage 2 of 2, matching the official ATK HUB UI), polling 1000 Hz, lift-off code `1` (0.7 mm on the fine 0.7–1.7 mm scale), 0 ms debounce, Motion Sync off, ripple off, straight-line off, 60 s sleep, rotation `0` / off, Ultra Long Range Mode off (10-byte reply), profile 4 and five standard button records (no bottom button). ATK HUB marks `DpiRgb` and `BottomButton` false; the separate 8K receiver LED is not controlled here.
 

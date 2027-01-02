@@ -103,7 +103,7 @@ See [methods and feature gates](hub.md) before using this table. Each row is a s
 | 2,39 | ATK X1 PRO MAX | 373b:1017 | PAW3950 | — | — | ATK X1 Pro Max (experimental) |
 | 2,40 | ATK Z1 PRO | 373b:1018 | PAW3950 | — | — | ATK Z1 Pro (recognised) |
 | 2,41 | ATK Z1 PRO MAX | 373b:1019 | PAW3950 | — | — | ATK Z1 Pro Max (recognised) |
-| 2,42 | ATK F1 Ultimate | 373b:102e | PAW3950Ultra | — | BottomButton, DpiRgb | ATK F1 Ultimate (recognised) |
+| 2,42 | ATK F1 Ultimate | 373b:102e | PAW3950Ultra | — | BottomButton, DpiRgb | ATK F1 Ultimate (verified) |
 | 2,43 | ATK X1 Ultra | 373b:102f | PAW3950Ultra | — | — | ATK X1 Ultra (recognised) |
 | 2,44 | ATK FIERCE X | 373b:1030 | PAW3950Ultra | — | — | Unlisted |
 | 2,45 | ATK F1 Ultra | 373b:103c | PAW3950Ultra | — | BottomButton, DpiRgb | ATK F1 Ultra (recognised) |

@@ -254,7 +254,7 @@ MODELS: tuple[Model, ...] = (
                    "sleep 60/120/600 s, rotation, Ultra Long Range Mode, "
                    "Forward button remap, profile 4->3->4) and GUI checklist "
                    "confirmed working including reconnect persistence, "
-                   "2027-01-02 (docs/PROTOCOL.md#model-notes)."),
+                   "2027-01-02 (docs/PROTOCOL.md#atk-f1-ultimate)."),
     Model(2, 114, "VXE R1 Ultra", "VXE", "PAW3395", 8000),
 )
 
