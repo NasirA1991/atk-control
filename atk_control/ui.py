@@ -927,6 +927,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._dpi_timers: dict[tuple[int, str], int] = {}
         self._dpi_last: dict[tuple[int, str], int] = {}
         self._dpi_pending: dict[int, tuple[int, int]] = {}
+        self._dpi_sync_target: tuple[int | None, int | None, int | None, int | None] | None = None
         self._dpi_guards: dict[int, RequestGuard | None] = {}
         self._color_timers: dict[int, int] = {}
         self._color_guards: dict[int, RequestGuard | None] = {}
@@ -2052,6 +2053,15 @@ class MainWindow(Adw.ApplicationWindow):
         self.remove_stage_button.connect("clicked", lambda *_: self._stage_count_action("remove_stage"))
         stage_actions.append(self.add_stage_button)
         stage_actions.append(self.remove_stage_button)
+        stage_spacer = Gtk.Box()
+        stage_spacer.set_hexpand(True)
+        stage_actions.append(stage_spacer)
+        self.sync_dpi_check = Gtk.CheckButton(label="Sync DPI (X = Y)")
+        self.sync_dpi_check.set_active(True)
+        self.sync_dpi_check.set_tooltip_text("Keep X and Y DPI equal when editing")
+        self.sync_dpi_check.set_valign(Gtk.Align.CENTER)
+        self.sync_dpi_check.connect("toggled", self._dpi_sync_toggled)
+        stage_actions.append(self.sync_dpi_check)
         active_body.append(stage_actions)
         root.append(active)
 
@@ -2649,12 +2659,14 @@ class MainWindow(Adw.ApplicationWindow):
                 spin.set_value(snapped)
             finally:
                 self._loading = False
-        if self._state and self._state.feature_access and not self._state.can_write("xy_dpi"):
+        if self._dpi_sync_enabled():
+            other_axis = "y" if axis == "x" else "x"
             self._loading = True
             try:
-                self.dpi_rows[index]["y"].set_value(snapped)
+                self.dpi_rows[index][other_axis].set_value(snapped)
             finally:
                 self._loading = False
+            self._dpi_last[(index, other_axis)] = snapped
         self._dpi_last[key] = snapped
         self._dpi_pending[index] = self._dpi_row_values(index)
         self._dpi_guards[index] = self._request_guard()
@@ -3572,19 +3584,56 @@ class MainWindow(Adw.ApplicationWindow):
             return []
         return [model.get_string(i) for i in range(model.get_n_items())]
 
+    def _dpi_sync_enabled(self) -> bool:
+        if self._state and self._state.feature_access and not self._state.can_write("xy_dpi"):
+            return True
+        return bool(self.sync_dpi_check.get_active())
+
+    def _set_dpi_sync_checked(self, checked: bool) -> None:
+        previous = self._loading
+        self._loading = True
+        try:
+            self.sync_dpi_check.set_active(checked)
+        finally:
+            self._loading = previous
+
+    def _apply_dpi_sync_controls(self, state: MouseState, caps) -> None:
+        writable = bool(state.dpi_writable)
+        xy_writable = not (state.feature_access and not state.can_write("xy_dpi"))
+        synced = not xy_writable or bool(self.sync_dpi_check.get_active())
+        note = f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
+        if writable and synced:
+            note += " · X and Y move together"
+        elif not writable:
+            note += " · read-only"
+        self.dpi_active_note.set_text(note)
+        for index, row in enumerate(self.dpi_rows):
+            if index < state.stage_count:
+                row["y"].set_sensitive(writable and not synced)
+
+    def _dpi_sync_toggled(self, _check: Gtk.CheckButton) -> None:
+        if self._loading or self._state is None:
+            return
+        self._apply_dpi_sync_controls(self._state, self._caps())
+
     def _update_dpi(self, state: MouseState, caps) -> None:
         writable = bool(state.dpi_writable)
         self.dpi_active_number.set_text(f"{state.dpi:,}")
         self.dpi_active_meta.set_text(
             f"Stage {state.active_stage + 1} of {state.stage_count} · {state.dpi:,} × {state.dpi_y:,}"
         )
-        linked = bool(writable and state.feature_access and not state.can_write("xy_dpi"))
-        note = f"{caps.sensor.name} · {caps.sensor.min_dpi:,}–{caps.sensor.max_dpi:,} DPI"
-        if linked:
-            note += " · X and Y move together"
-        elif not writable:
-            note += " · read-only"
-        self.dpi_active_note.set_text(note)
+        xy_writable = not (state.feature_access and not state.can_write("xy_dpi"))
+        if not xy_writable:
+            self._set_dpi_sync_checked(True)
+            self.sync_dpi_check.set_sensitive(False)
+        else:
+            target = (self._state_generation, state.cid, state.mid, state.profile)
+            if target != self._dpi_sync_target and state.stages:
+                all_equal = all(x == y for x, y in state.stages[:state.stage_count])
+                self._set_dpi_sync_checked(all_equal)
+                self._dpi_sync_target = target
+            self.sync_dpi_check.set_sensitive(writable)
+        self._apply_dpi_sync_controls(state, caps)
         can_change_count = bool(state.supports_stage_count)
         restriction = (capabilities.dpi_restriction(state, caps, *state.stages[-1])
                        if state.stages and state.feature_access and can_change_count else None)
@@ -3612,8 +3661,7 @@ class MainWindow(Adw.ApplicationWindow):
                 if not spin.has_focus() and int(spin.get_value()) != value:
                     spin.set_value(value)
                 spin.set_sensitive(writable)
-            if state.feature_access and not state.can_write("xy_dpi"):
-                row["y"].set_sensitive(False)
+            row["y"].set_sensitive(writable and xy_writable and not self.sync_dpi_check.get_active())
             self._dpi_last[(index, "x")] = int(row["x"].get_value())
             self._dpi_last[(index, "y")] = int(row["y"].get_value())
             if writable and caps.stage_colors and state.supports_stage_colors:
