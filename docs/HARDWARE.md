@@ -26,6 +26,7 @@ The [vendor inventory](audit/catalog.md) includes 231 named identities and 23 ge
 | ATK A9 Ultimate | USB cable and 8K receiver | ID 1,3. The tested cable reported 4,000 Hz. |
 | ATK A9 Ultra Max 2.0 Tri-Mode | 8K NANO receiver | ID 1,37. No DPI lighting or 0 ms debounce. Cable operation remains unverified. |
 | ATK A9 Plus 3.0 | USB cable and 1K receiver | ID 2,34. No rotation, lighting or performance mode. |
+| ATK F1 Ultimate | 8K receiver | ID 2,42. Firmware 3.01. All 3 sensor modes (Basic/Competitive/Max), 0 ms debounce, fine 0.7–1.7 mm lift-off and Ultra Long Range Mode. No DPI lighting, stage colours or bottom button. Cable operation not separately confirmed. |
 | VXE R1 Pro | 1K and 4K receivers | ID 2,8 on `0xFF02`. Other R1 Pro variants are experimental. |
 | VXE R1 NK (NearLink) | USB cable and 1K receiver | ID 2,67. X and Y DPI must match in 0.10. Lighting and stage colours are available. The other R1 NK below differs. |
 | VXE R1 S NK | USB cable and 1K receiver | ID 2,9 on `0xFF05`. PAW3311. No lighting, stage colours, rotation, performance mode, split-axis DPI or 0 ms debounce. Button reset and observed physical movement remain untested. |
